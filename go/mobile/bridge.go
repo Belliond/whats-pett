@@ -854,7 +854,7 @@ func (b *Bridge) handleMessage(v *events.Message) {
 		return
 	}
 
-	// Protocol lain (pin, keep, dsb) tidak disimpan.
+	// Protocol lain (keep, dsb) tidak disimpan.
 	if v.Message.GetProtocolMessage() != nil {
 		return
 	}
