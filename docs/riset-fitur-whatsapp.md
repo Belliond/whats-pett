@@ -1,0 +1,83 @@
+# Riset: repo WhatsApp 2026 & backlog fitur
+
+Dibuat 1 Des 2026. Tujuan: cari sumber referensi fitur yang matang tanpa
+menyalin kode, lalu menyusun backlog untuk WhatsPett.
+
+## Metode & keamanan
+
+- Hanya membaca metadata, README, daftar berkas, dan skrip instalasi lewat
+  GitHub API. Tidak ada repo yang di-clone, dijalankan, atau binernya diunduh.
+- Audit heuristik: cek biner/script ter-commit, hook `postinstall`, dan isi
+  skrip instalasi.
+- Kesimpulan: tidak ditemukan indikator malware pada kandidat utama. Ini bukan
+  jaminan 100%; kode tidak diaudit baris per baris. Semua dipakai sebagai
+  **referensi fitur**, bukan sumber kode.
+
+## Kandidat (semua aktif 2026)
+
+| Repo | ★ | Bahasa | Lisensi | Catatan keamanan | Kegunaan |
+|---|---:|---|---|---|---|
+| `aldinokemal/go-whatsapp-web-multidevice` | 5.1k | Go | MIT | Tanpa biner/script; sejak 2022 | **Paling relevan**: Go + whatsmeow, fitur API lengkap |
+| `tulir/whatsmeow` | 8.0k | Go | MPL-2.0 | Pustaka yang sudah dipakai | Acuan kemampuan protokol |
+| `crmne/zapfast` | 5.4k | Rust | MIT | Tanpa biner; hanya skrip CI | Klien native, daftar fitur UX bagus (baru Agu 2026) |
+| `Andiveli/wptui` | 204 | Rust | MIT | `install.sh` mengunduh rilis resminya sendiri | Pencarian, arsip, format pesan, notifikasi (baru Agu 2026) |
+| `keshavbhatt/whatsie` | 3.5k | C++ | MIT | Tanpa biner | Integrasi desktop, app lock, privasi |
+| `amanharwara/altus` | 714 | TS | GPL-3.0 | Tanpa biner | Multi-akun, tema, tray |
+| `Auties00/Cobalt` | 936 | Java | MIT | Membawa native JNI (`libcobalt-native.*`) + Maven wrapper | Referensi fitur protokol paling lengkap |
+| `rmyndharis/OpenWA` | 17.5k | TS | MIT | Baru Feb 2026; `postinstall` menjalankan `npm ci` + patch script (sudah diperiksa, wajar); berbasis Baileys + whatsapp-web.js + Puppeteer | Referensi API & dashboard, berat |
+| `devlikeapro/waha` | 8.0k | TS | Apache-2.0 | Tanpa biner; sebagian fitur komersial | Referensi API |
+| `evolution-foundation/evolution-api` | 10.2k | TS | NOASSERTION | Ada bagian telemetri (perlu dimatikan) | Referensi integrasi |
+
+Klien Android native yang matang **tidak ditemukan** di GitHub (yang ada hanya
+wrapper web/desktop atau pustaka protokol). Karena itu backlog disusun dari
+klien desktop + pustaka protokol.
+
+## Yang sudah ada di WhatsPett
+
+Teks, media (gambar/video/audio/dokumen/stiker), lokasi, kartu kontak, PTT,
+pemutar media, balas, teruskan, sunting, hapus untuk semua, reaksi, bintang,
+arsip, bisu, hapus lokal, mode pilih, simpan stiker, centang berjenjang,
+mengetik, online, polling, pencarian, sematkan, belum dibaca, foto profil,
+grup (info/anggota/admin/pengaturan/keluar/gabung), profil, buku alamat, cek
+nomor, blokir, view-once permanen, tahan-tarik.
+
+## Backlog (prioritas)
+
+### Batch 1 — cepat, risiko rendah
+- Draf pesan per chat.
+- Pembatas "belum dibaca" + lompat ke pesan belum dibaca pertama.
+- Tombol gulir ke bawah.
+- Layar pesan berbintang + filter pencarian (media/tautan/dokumen).
+- Info pesan (status baca per penerima di grup).
+- Format composer (`*tebal*`, `_miring_`, `~coret~`, `` `kode` ``).
+- Pratinjau tautan (judul/deskripsi/thumbnail dari metadata WhatsApp).
+- Sematkan pesan & "simpan di chat".
+
+### Batch 2 — media & stiker
+- Video bulat (round video) dan GIF.
+- Caption untuk dokumen.
+- Import paket stiker `.wastickers`.
+- Buat stiker dari gambar (crop + 512×512 WebP).
+- Pengaturan unduh otomatis media + manajemen penyimpanan.
+
+### Batch 3 — grup & privasi
+- Reset/cabut tautan undangan, permintaan bergabung.
+- Pesan sistem grup (anggota masuk/keluar, ganti ikon).
+- Komunitas.
+- Kunci aplikasi (biometrik/PIN), kunci chat, blokir tangkapan layar.
+- Pengaturan privasi (last seen, centang baca, foto profil, about, grup).
+- Verifikasi dua langkah + kelola perangkat tertaut.
+
+### Batch 4 — data & daya
+- Ekspor chat (teks/ZIP + media).
+- Backup/restore basis data lokal.
+- Pesan terjadwal.
+- Broadcast list & label.
+- Multi-akun.
+- Balas cepat & tandai dibaca dari notifikasi.
+
+## Batas
+
+- Panggilan suara/video: whatsmeow tidak punya call stack. Jangan dijadwalkan.
+- Status/Story unggah: jalur berisiko/tidak stabil di whatsmeow. Tunda.
+- Saluran/Newsletter: tetap terbatas sampai pengurai "argo" membaik.
