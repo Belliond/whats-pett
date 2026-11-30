@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -54,6 +55,7 @@ import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -604,6 +606,7 @@ private fun Beranda(
     var saring by rememberSaveable { mutableIntStateOf(0) }
     var modeCari by rememberSaveable { mutableStateOf(false) }
     var cari by rememberSaveable { mutableStateOf("") }
+    var saringCari by rememberSaveable { mutableIntStateOf(0) }
     var modeBintang by rememberSaveable { mutableStateOf(false) }
 
     BackHandler(enabled = modeCari || modeBintang) {
@@ -670,6 +673,8 @@ private fun Beranda(
                     namaChat = { jid -> k.chats.firstOrNull { it.jid == jid }?.nama.orEmpty() },
                     onBuka = onBuka,
                     modifier = Modifier.weight(1f),
+                    saring = saringCari,
+                    onSaring = { saringCari = it },
                 )
 
                 Tab.entries[tab] == Tab.CHAT -> DaftarChat(
@@ -949,6 +954,28 @@ private val IkonChat: ImageVector = ImageVector.Builder(
 
 // ---------------- Hasil lintas percakapan (cari & bintang) ----------------
 
+/** Bilah saring pada layar hasil pencarian. */
+private enum class SaringCari(val label: String) {
+    SEMUA("Semua"),
+    MEDIA("Media"),
+    TAUTAN("Tautan"),
+    DOKUMEN("Dokumen"),
+}
+
+/**
+ * Benar bila [p] cocok dengan saringan [saring] (indeks [SaringCari]).
+ *
+ * Penyaringan di sisi tampilan karena hasil pencarian dari Go sudah
+ * dibatasi jumlahnya; memfilter ulang di SQL tidak menambah apa pun.
+ */
+internal fun cocokSaring(p: Pesan, saring: Int): Boolean = when (saring) {
+    SaringCari.MEDIA.ordinal -> p.jenis == "gambar" || p.jenis == "video" || p.jenis == "stiker"
+    SaringCari.TAUTAN.ordinal -> p.teks.contains("http://") ||
+        p.teks.contains("https://") || p.teks.contains("www.")
+    SaringCari.DOKUMEN.ordinal -> p.jenis == "dokumen"
+    else -> true
+}
+
 /**
  * Daftar pesan dari SEMUA percakapan, dipakai oleh pencarian dan
  * daftar pesan berbintang.
@@ -966,7 +993,11 @@ private fun DaftarPesanLintas(
     namaChat: (String) -> String,
     onBuka: (String, String) -> Unit,
     modifier: Modifier = Modifier,
+    saring: Int = -1,
+    onSaring: (Int) -> Unit = {},
 ) {
+    // `saring < 0` berarti tanpa bilah saring (dipakai daftar bintang).
+    val tampil = if (saring >= 0) pesan.filter { cocokSaring(it, saring) } else pesan
     Column(modifier.fillMaxSize()) {
         Text(
             judul,
@@ -975,11 +1006,38 @@ private fun DaftarPesanLintas(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
         )
 
-        if (pesan.isEmpty()) {
+        if (saring >= 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                SaringCari.entries.forEach { s ->
+                    val hidup = s.ordinal == saring
+                    Surface(
+                        onClick = { onSaring(s.ordinal) },
+                        shape = CircleShape,
+                        color = if (hidup) W_Pil else Color.Transparent,
+                        contentColor = if (hidup) W_LangitTua else W_TeksKedua,
+                        border = if (hidup) null else BorderStroke(1.dp, W_KacaTepi),
+                    ) {
+                        Text(
+                            s.label,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (tampil.isEmpty()) {
             KosongKaca(judul = "Tidak ada hasil", isi = kosong)
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp)) {
-                items(pesan, key = { "${it.chatJid}|${it.id}" }) { p ->
+                items(tampil, key = { "${it.chatJid}|${it.id}" }) { p ->
                     Surface(
                         color = W_Kaca,
                         shape = RoundedCornerShape(16.dp),
