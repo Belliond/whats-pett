@@ -1,0 +1,1162 @@
+// =========================================================
+//  WhatsPett — penyimpanan (SQLite)
+//
+//  Skema ini adalah padanan Go dari `Project 1.1/server/db.mjs`.
+//  Yang dipindah: riwayat pesan, daftar chat, reaksi, media,
+//  dan dua fitur yang paling dijaga:
+//
+//    - TAHAN pesan ditarik (kolom `ditahan` + `cadangan_*`)
+//    - pesan SEKALI LIHAT (kolom `sekali_*`)
+//
+//  Alasan tiap kolom ada dijelaskan di db.mjs; di sini hanya
+//  ringkasnya supaya kode tetap terbaca.
+// =========================================================
+
+package mobile
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Chat adalah satu baris daftar percakapan.
+type Chat struct {
+	JID         string `json:"jid"`
+	Nama        string `json:"nama"`
+	Terakhir    string `json:"terakhir"`
+	Waktu       int64  `json:"waktu"`
+	Diarsip     bool   `json:"diarsip"`
+	Dibisukan   bool   `json:"dibisukan"`
+	Grup        bool   `json:"grup"`
+	Disematkan  bool   `json:"disematkan"`
+	BelumDibaca int    `json:"belumDibaca"`
+	FotoBerkas  string `json:"fotoBerkas,omitempty"`
+	Tentang     string `json:"tentang,omitempty"`
+	Anggota     int    `json:"anggota,omitempty"`
+
+	// NamaKustom adalah nama percakapan yang DIKETIK PENGGUNA.
+	//
+	// Tidak ikut dikirim ke UI (`json:"-"`), hanya dipakai di dalam
+	// Go untuk memutuskan apakah nama boleh disegarkan dari tabel
+	// `kontak`. Tanpa penanda ini, penyegaran nama akan menimpa nama
+	// pilihan pengguna sendiri.
+	NamaKustom string `json:"-"`
+}
+
+// Pesan adalah satu gelembung percakapan, sudah dalam bentuk
+// TAMPILAN: pesan yang ditahan memakai isi cadangan, dan isi
+// pesan sekali lihat disembunyikan sampai dibuka.
+type Pesan struct {
+	ChatJID       string `json:"chatJid"`
+	ID            string `json:"id"`
+	Pengirim      string `json:"pengirim"`
+	Nama          string `json:"nama"`
+	DariSaya      bool   `json:"dariSaya"`
+	Waktu         int64  `json:"waktu"`
+	Jenis         string `json:"jenis"`
+	Teks          string `json:"teks"`
+	BalasID       string `json:"balasId,omitempty"`
+	BalasPengirim string `json:"balasPengirim,omitempty"`
+	BalasTeks     string `json:"balasTeks,omitempty"`
+	MediaMime     string `json:"mediaMime,omitempty"`
+	MediaBerkas   string `json:"mediaBerkas,omitempty"`
+	MediaNama     string `json:"mediaNama,omitempty"`
+	MediaUkuran   int64  `json:"mediaUkuran,omitempty"`
+	PTT           bool   `json:"ptt"`
+	Durasi        int64  `json:"durasi,omitempty"`
+	Bintang       bool   `json:"bintang"`
+	Diteruskan    bool   `json:"diteruskan"`
+	Dihapus       bool   `json:"dihapus"`
+	Ditahan       bool   `json:"ditahan"`
+	SekaliLihat   bool   `json:"sekaliLihat"`
+	SekaliIsi     bool   `json:"sekaliIsi"`
+	SekaliDibuka  bool   `json:"sekaliDibuka"`
+
+	// --- Fitur WhatsApp yang lebih luas ---------------------
+	//
+	// Semua field di bawah ini bersifat tambahan. Tidak ada yang
+	// mengubah cara sekali-lihat atau tahan-tarik dibaca/ditulis.
+
+	// Status pengiriman: 0=menunggu, 1=terkirim, 2=diterima,
+	// 3=dibaca. Hanya bermakna untuk pesan kita sendiri.
+	Status int `json:"status,omitempty"`
+	// Waktu pesan diedit; 0 berarti belum pernah.
+	EditWaktu int64 `json:"editWaktu,omitempty"`
+	// Reaksi yang menempel di pesan ini.
+	Reaksi []Reaksi `json:"reaksi,omitempty"`
+	// Titik peta untuk pesan lokasi.
+	Lintang float64 `json:"lintang,omitempty"`
+	Bujur   float64 `json:"bujur,omitempty"`
+	// Isi vCard untuk pesan kontak.
+	VCard string `json:"vcard,omitempty"`
+	// Pertanyaan polling; kosong untuk pesan biasa.
+	Poll *Poll `json:"poll,omitempty"`
+}
+
+// Reaksi adalah satu emoji dari satu pengirim.
+type Reaksi struct {
+	Pengirim string `json:"pengirim"`
+	Nama     string `json:"nama,omitempty"`
+	Emoji    string `json:"emoji"`
+	DariSaya bool   `json:"dariSaya,omitempty"`
+}
+
+// Poll adalah pertanyaan polling beserta pilihan dan suaranya.
+type Poll struct {
+	Nama       string      `json:"nama"`
+	Pilihan    []string    `json:"pilihan"`
+	BisaBanyak bool        `json:"bisaBanyak"`
+	Suara      []PollSuara `json:"suara,omitempty"`
+}
+
+// PollSuara adalah suara satu orang. `Pilihan` berisi indeks
+// (0-based) pilihan yang dipilih.
+type PollSuara struct {
+	Pemilih string `json:"pemilih"`
+	Pilihan []int  `json:"pilihan"`
+}
+
+// AnggotaGrup adalah satu baris keanggotaan grup.
+type AnggotaGrup struct {
+	JID      string `json:"jid"`
+	Nama     string `json:"nama,omitempty"`
+	Admin    bool   `json:"admin"`
+	DariSaya bool   `json:"dariSaya,omitempty"`
+}
+
+// HasilSekaliLihat dikembalikan saat pemakai menekan "buka".
+// `Sebab` kosong berarti berhasil; kalau tidak kosong, isinya
+// menjelaskan kenapa tidak bisa dibuka.
+type HasilSekaliLihat struct {
+	Sebab  string `json:"sebab"`
+	Jenis  string `json:"jenis"`
+	Teks   string `json:"teks"`
+	Mime   string `json:"mediaMime"`
+	Berkas string `json:"mediaBerkas"`
+	Nama   string `json:"mediaNama"`
+}
+
+// Store memegang koneksi SQLite.
+type Store struct{ db *sql.DB }
+
+// Skema. Satu migrasi saja: aplikasi baru, tidak ada basis data
+// lama yang harus di-upgrade.
+var skema = []string{
+	`create table if not exists chat (
+		jid            text primary key,
+		nama           text not null default '',
+		nama_kustom    text,
+		terakhir       text,
+		terakhir_waktu integer not null default 0,
+		diarsip        integer not null default 0,
+		dibisukan      integer not null default 0
+	)`,
+
+	`create table if not exists pesan (
+		chat_jid             text not null,
+		id                   text not null,
+		pengirim             text not null default '',
+		pengirim_nama        text,
+		dari_saya            integer not null default 0,
+		waktu                integer not null default 0,
+		jenis                text not null default 'teks',
+		teks                 text,
+		media_mime           text,
+		media_berkas         text,
+		media_ukuran         integer,
+		media_nama           text,
+		media_path           text,
+		media_kunci          blob,
+		media_sha            blob,
+		media_enc_sha        blob,
+		ptt                  integer not null default 0,
+		media_durasi         integer,
+		balas_id             text,
+		balas_pengirim       text,
+		balas_teks           text,
+		dihapus              integer not null default 0,
+		bintang              integer not null default 0,
+		diteruskan           integer not null default 0,
+		sementara_ms         integer,
+		ditahan              integer not null default 0,
+		cadangan_teks        text,
+		cadangan_jenis       text,
+		cadangan_media_berkas text,
+		cadangan_media_mime  text,
+		cadangan_media_ukuran integer,
+		cadangan_media_nama  text,
+		ditahan_waktu        integer,
+		sekali_lihat         integer not null default 0,
+		sekali_isi           integer not null default 0,
+		sekali_dibuka        integer not null default 0,
+		sekali_dibuka_waktu  integer,
+		pernah_sekali_lihat  integer not null default 0,
+		primary key (chat_jid, id)
+	)`,
+
+	`create index if not exists idx_pesan_waktu on pesan (chat_jid, waktu desc)`,
+	`create index if not exists idx_pesan_bintang on pesan (bintang, waktu desc)`,
+
+	`create table if not exists reaksi (
+		chat_jid text not null,
+		pesan_id text not null,
+		pengirim text not null,
+		emoji    text not null,
+		waktu    integer not null,
+		primary key (chat_jid, pesan_id, pengirim)
+	)`,
+
+	`create table if not exists nama_pengirim (
+		jid           text primary key,
+		nama          text not null,
+		nama_whatsapp text,
+		kustom        integer not null default 0,
+		diperbarui    integer
+	)`,
+
+	// ---------------------------------------------------------
+	//  Tabel untuk fitur WhatsApp yang lebih luas.
+	//
+	//  Semuanya BARU dan berdiri sendiri: tidak ada satu pun yang
+	//  menyentuh kolom sekali-lihat atau cadangan_* milik fitur
+	//  tahan-tarik. Kalau tabel ini rusak, fitur inti tetap utuh.
+	// ---------------------------------------------------------
+
+	// kontak menyimpan buku alamat: nama, status, foto, blokir.
+	`create table if not exists kontak (
+		jid           text primary key,
+		nama          text not null default '',
+		nama_whatsapp text,
+		kustom        integer not null default 0,
+		tentang       text,
+		foto_id       text,
+		foto_berkas   text,
+		foto_diperbarui integer,
+		diblokir      integer not null default 0,
+		diperbarui    integer
+	)`,
+
+	// poll menyimpan pertanyaan; pilihannya JSON array.
+	`create table if not exists poll (
+		chat_jid    text not null,
+		pesan_id    text not null,
+		nama        text not null default '',
+		pilihan     text not null default '[]',
+		pilih_banyak integer not null default 0,
+		primary key (chat_jid, pesan_id)
+	)`,
+
+	// poll_vote menyimpan suara; `pilihan` JSON array indeks.
+	`create table if not exists poll_vote (
+		chat_jid text not null,
+		pesan_id text not null,
+		pemilih  text not null,
+		pilihan  text not null default '[]',
+		waktu    integer not null default 0,
+		primary key (chat_jid, pesan_id, pemilih)
+	)`,
+
+	// anggota_grup menyimpan keanggotaan + status admin.
+	`create table if not exists anggota_grup (
+		chat_jid text not null,
+		jid      text not null,
+		admin    integer not null default 0,
+		primary key (chat_jid, jid)
+	)`,
+
+	`create index if not exists idx_poll_vote on poll_vote (chat_jid, pesan_id)`,
+	`create index if not exists idx_anggota on anggota_grup (chat_jid)`,
+
+	// Status (pembaruan) disimpan TERPISAH dari chat. Dulu status
+	// orang ditulis ke tabel `pesan` dengan chat_jid
+	// `status@broadcast`, sehingga ikut muncul di daftar chat.
+	`create table if not exists status (
+		pengirim   text not null,
+		id         text not null,
+		waktu      integer not null default 0,
+		jenis      text not null default 'teks',
+		teks       text,
+		media_mime text,
+		media_nama text,
+		dari_saya  integer not null default 0,
+		primary key (pengirim, id)
+	)`,
+
+	// pasangan_jid mencatat bahwa dua bentuk JID adalah ORANG YANG
+	// SAMA: nomor telepon (`6281@s.whatsapp.net`) dan LID
+	// (`1041@lid`).
+	//
+	// Mengapa perlu tabel sendiri: WhatsApp makin sering memakai LID
+	// sebagai alamat percakapan. Satu orang lalu punya DUA baris chat
+	// — satu dari masa pesan memakai nomor, satu dari masa pesan
+	// memakai LID — dan daftar percakapan menampilkan orang yang sama
+	// dua kali. whatsmeow punya peta LID↔nomor, tapi isinya hanya
+	// terisi dari metadata yang kebetulan lewat; pesan yang datang
+	// membawa pasangannya sendiri di `SenderAlt`/`RecipientAlt`, dan
+	// itu kita simpan di sini supaya penggabungan tidak bergantung
+	// pada kelengkapan peta pihak lain.
+	//
+	// `lid` dan `pn` disimpan dalam bentuk TANPA akhiran perangkat
+	// (`:63`) dan tanpa server, karena nomor perangkat bukan orang
+	// lain.
+	`create table if not exists pasangan_jid (
+		lid     text primary key,
+		pn      text not null,
+		sumber  text not null default '',
+		dibuat  integer not null default 0
+	)`,
+	`create index if not exists idx_pasangan_pn on pasangan_jid (pn)`,
+}
+
+// migrasi dijalankan SETELAH skema, setiap kali basis data dibuka.
+// Semua perintah di sini WAJIB idempoten: aplikasi membukanya
+// berulang kali sepanjang umur basis data.
+var migrasi = []string{
+	// Dulu pesan teks biasa tersimpan berjenis 'lain', karena
+	// pemetaan hanya mengenali media dan sisanya jatuh ke nilai
+	// bawaan. Akibatnya daftar chat menampilkan "[media]" untuk
+	// percakapan yang isinya teks, dan UI tidak bisa membedakan
+	// pesan teks dari jenis yang belum dikenal.
+	`update pesan set jenis = 'teks'
+	  where jenis = 'lain' and coalesce(teks, '') <> ''`,
+
+	// Status lama sempat tersimpan sebagai percakapan
+	// `status@broadcast`. Pindahkan isinya ke tabel status, lalu
+	// buang percakapan semu itu supaya tidak lagi tampil di chat.
+	`insert or ignore into status (pengirim, id, waktu, jenis, teks, media_mime, media_nama, dari_saya)
+	   select pengirim, id, waktu, jenis, teks, media_mime, media_nama, dari_saya
+	     from pesan where chat_jid = 'status@broadcast'`,
+	`delete from pesan where chat_jid = 'status@broadcast'`,
+	`delete from chat where jid = 'status@broadcast'`,
+}
+
+// kolomTambahan adalah kolom yang ditambahkan setelah rilis pertama.
+// `create table if not exists` tidak menambah kolom ke tabel yang
+// sudah ada, jadi tiap kolom baru harus lewat ALTER TABLE — dan
+// ALTER TABLE menolak kolom yang sudah ada, maka kita periksa dulu.
+//
+// Bentuk: {tabel, kolom, definisi}
+var kolomTambahan = []struct{ tabel, kolom, definisi string }{
+	// Status pengiriman untuk centang: 0=menunggu, 1=terkirim,
+	// 2=diterima, 3=dibaca.
+	{"pesan", "status", "integer not null default 0"},
+	// Waktu pesan diedit (0 = belum pernah).
+	{"pesan", "edit_waktu", "integer not null default 0"},
+	// Titik peta untuk pesan lokasi.
+	{"pesan", "lintang", "real"},
+	{"pesan", "bujur", "real"},
+	// Isi vCard untuk pesan kontak.
+	{"pesan", "vcard", "text"},
+	// Penanda pesan suara (PTT) dan durasinya dalam detik.
+	// Keduanya ditambahkan bersama fitur rekam suara; tanpa baris
+	// di sini, basis data lama tetap tanpa kolom `ptt` dan SETIAP
+	// query pesan gagal ("no such column: p.ptt") sehingga semua
+	// percakapan tampil kosong setelah pembaruan aplikasi.
+	{"pesan", "ptt", "integer not null default 0"},
+	{"pesan", "media_durasi", "integer"},
+
+	// Percakapan disematkan di atas daftar.
+	{"chat", "disematkan", "integer not null default 0"},
+	// Jumlah pesan belum dibaca.
+	{"chat", "belum_dibaca", "integer not null default 0"},
+	// Foto profil percakapan/grup yang sudah diunduh.
+	{"chat", "foto_berkas", "text"},
+	{"chat", "foto_id", "text"},
+	// Deskripsi grup.
+	{"chat", "tentang", "text"},
+
+	// Nama dari buku telepon HP. Dipisah dari `nama` dan
+	// `nama_whatsapp` karena sumbernya berbeda dan prioritasnya
+	// berbeda: WhatsApp sendiri menampilkan nama buku telepon,
+	// bukan push name. Tanpa kolom ini, sinkronisasi buku telepon
+	// akan langsung tertimpa lagi setiap kali WhatsApp mengirim
+	// push name — persis bug yang membuat nama kontak berbeda dari
+	// WhatsApp asli.
+	{"kontak", "nama_hp", "text"},
+
+	// Bahan mentah untuk MENGUNDUH media yang belum tersimpan.
+	//
+	// Riwayat sengaja tidak mengunduh media (satu potongan bisa
+	// berisi ratusan berkas), jadi barisnya tersimpan tanpa
+	// `media_berkas`. Sebelum kolom ini ada, kunci unduhannya ikut
+	// terbuang: `petakanPesan` hanya menyimpan jenis, MIME, dan
+	// ukuran. Akibatnya media dari riwayat TIDAK PERNAH bisa
+	// diunduh — bukan gagal, memang tidak ada bahannya. Itulah
+	// sebab stiker tampil "belum terunduh" selamanya.
+	{"pesan", "media_path", "text"},
+	{"pesan", "media_kunci", "blob"},
+	{"pesan", "media_sha", "blob"},
+	{"pesan", "media_enc_sha", "blob"},
+}
+
+// adaKolom melaporkan apakah `tabel`.`kolom` sudah ada.
+func adaKolom(db *sql.DB, tabel, kolom string) (bool, error) {
+	rows, err := db.Query(`select name from pragma_table_info(?)`, tabel)
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var nama string
+		if err := rows.Scan(&nama); err != nil {
+			return false, err
+		}
+		if nama == kolom {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// tambahKolomBaru menjalankan ALTER TABLE hanya untuk kolom yang
+// belum ada. Aman dipanggil setiap kali basis data dibuka.
+func tambahKolomBaru(db *sql.DB) error {
+	for _, k := range kolomTambahan {
+		ada, err := adaKolom(db, k.tabel, k.kolom)
+		if err != nil {
+			return fmt.Errorf("periksa kolom %s.%s: %w", k.tabel, k.kolom, err)
+		}
+		if ada {
+			continue
+		}
+		_, err = db.Exec(fmt.Sprintf(
+			`alter table %s add column %s %s`, k.tabel, k.kolom, k.definisi))
+		if err != nil {
+			return fmt.Errorf("tambah kolom %s.%s: %w", k.tabel, k.kolom, err)
+		}
+	}
+	return nil
+}
+
+// bukaStore membuka (atau membuat) basis data aplikasi.
+func bukaStore(berkas string) (*Store, error) {
+	dsn := "file:" + berkas +
+		"?_pragma=busy_timeout(10000)" +
+		"&_pragma=foreign_keys(1)" +
+		"&_pragma=journal_mode(WAL)" +
+		"&_pragma=synchronous(NORMAL)"
+
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("buka store: %w", err)
+	}
+
+	// Satu koneksi: SQLite hanya punya satu penulis, dan dengan
+	// satu koneksi urutan tulis pasti terjaga.
+	db.SetMaxOpenConns(1)
+
+	for _, s := range skema {
+		if _, err := db.Exec(s); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("skema: %w", err)
+		}
+	}
+
+	for _, m := range migrasi {
+		if _, err := db.Exec(m); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("migrasi: %w", err)
+		}
+	}
+
+	if err := tambahKolomBaru(db); err != nil {
+		db.Close()
+		return nil, err
+	}
+
+	// Buang nama tersamar yang terlanjur tersimpan sebelum bug ini
+	// diperbaiki. Dijalankan di sini (bukan di `migrasi`) karena
+	// aturannya ada di Go: yang dinilai "tersamar" adalah deretan
+	// karakter yang mustahil ada di nomor telepon, dan itu tidak bisa
+	// dinyatakan sebagai perintah SQL biasa.
+	if err := (&Store{db: db}).bersihkanNamaSamar(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("bersihkan nama tersamar: %w", err)
+	}
+
+	return &Store{db: db}, nil
+}
+
+func (s *Store) tutup() { _ = s.db.Close() }
+
+func sekar() int64 { return time.Now().UnixMilli() }
+
+// ---------------------------------------------------------
+//  Daftar chat
+// ---------------------------------------------------------
+
+func (s *Store) simpanChat(jid, nama, terakhir string, waktu int64) error {
+	_, err := s.db.Exec(`
+		insert into chat (jid, nama, terakhir, terakhir_waktu) values (?, ?, ?, ?)
+		on conflict(jid) do update set
+			nama = case
+				when coalesce(chat.nama_kustom, '') = '' and excluded.nama <> '' then excluded.nama
+				else chat.nama end,
+			terakhir = case
+				when excluded.terakhir_waktu >= chat.terakhir_waktu then excluded.terakhir
+				else chat.terakhir end,
+			terakhir_waktu = case
+				when excluded.terakhir_waktu >= chat.terakhir_waktu then excluded.terakhir_waktu
+				else chat.terakhir_waktu end`,
+		jid, nama, terakhir, waktu)
+	return err
+}
+
+// jumlahPesan menghitung seluruh pesan tersimpan. Dipakai /diagnosa
+// untuk membuktikan riwayat benar-benar masuk, bukan hanya chat-nya.
+func (s *Store) jumlahPesan() (int, error) {
+	var n int
+	err := s.db.QueryRow(`select count(*) from pesan`).Scan(&n)
+	return n, err
+}
+
+// pesanTertua mengembalikan pesan paling lama yang tersimpan di
+// sebuah percakapan. Dipakai sebagai titik mundur saat meminta
+// riwayat: HP primer akan mengirim pesan yang LEBIH LAMA dari ini.
+//
+// Catatan: ambilPesan() TIDAK bisa dipakai untuk ini — ia mengurutkan
+// dari yang terbaru, jadi ps[0] adalah pesan paling BARU. Memakai
+// pesan terbaru sebagai titik mundur membuat permintaan riwayat
+// dijawab kosong.
+func (s *Store) pesanTertua(chat string) (Pesan, bool) {
+	rows, err := s.db.Query(`select `+kolomTampil+`
+		  from pesan p where p.chat_jid = ? order by p.waktu asc limit 1`, chat)
+	if err != nil {
+		return Pesan{}, false
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		return Pesan{}, false
+	}
+	p, err := bacaPesan(rows)
+	if err != nil {
+		return Pesan{}, false
+	}
+	p.ChatJID = chat
+	return p, true
+}
+
+// chatTerbaru mengembalikan JID percakapan yang paling akhir
+// aktif, atau string kosong kalau belum ada.
+func (s *Store) chatTerbaru() (string, error) {
+	var jid string
+	err := s.db.QueryRow(
+		`select jid from chat order by terakhir_waktu desc limit 1`).Scan(&jid)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", nil
+		}
+		return "", err
+	}
+	return jid, nil
+}
+
+// daftarChat mengembalikan percakapan terurut dari yang terbaru.
+func (s *Store) daftarChat() ([]Chat, error) {
+	rows, err := s.db.Query(`
+		select c.jid,
+		       coalesce(nullif(coalesce(c.nama_kustom, ''), ''), c.nama, ''),
+		       coalesce(c.terakhir, ''),
+		       c.terakhir_waktu,
+		       c.diarsip, c.dibisukan,
+		       coalesce(c.disematkan, 0), coalesce(c.belum_dibaca, 0),
+		       coalesce(c.foto_berkas, ''), coalesce(c.tentang, ''),
+		       (select count(*) from anggota_grup a where a.chat_jid = c.jid),
+		       coalesce(c.nama_kustom, '')
+		  from chat c
+		 order by c.disematkan desc, c.terakhir_waktu desc`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Chat, 0, 16)
+	for rows.Next() {
+		var c Chat
+		var diarsip, dibisukan, disematkan int
+		if err := rows.Scan(&c.JID, &c.Nama, &c.Terakhir, &c.Waktu,
+			&diarsip, &dibisukan, &disematkan, &c.BelumDibaca,
+			&c.FotoBerkas, &c.Tentang, &c.Anggota, &c.NamaKustom); err != nil {
+			return nil, err
+		}
+		c.Diarsip = diarsip == 1
+		c.Dibisukan = dibisukan == 1
+		c.Disematkan = disematkan == 1
+		c.Grup = strings.HasSuffix(c.JID, "@g.us")
+		out = append(out, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	// Satu orang bisa punya dua baris chat (nomor telepon dan LID).
+	// Satukan supaya daftar percakapan tidak menampilkannya dua kali.
+	// Lihat gabung.go.
+	return gabungChat(out, s.petaPasangan()), nil
+}
+
+// simpanStatus mencatat satu pembaruan status. Status TIDAK
+// menyentuh tabel chat sama sekali.
+func (s *Store) simpanStatus(p Pesan) error {
+	_, err := s.db.Exec(`
+		insert into status (pengirim, id, waktu, jenis, teks, media_mime, media_nama, dari_saya)
+		values (?, ?, ?, ?, ?, ?, ?, ?)
+		on conflict(pengirim, id) do update set
+			waktu = excluded.waktu, jenis = excluded.jenis, teks = excluded.teks,
+			media_mime = excluded.media_mime, media_nama = excluded.media_nama`,
+		p.Pengirim, p.ID, p.Waktu, p.Jenis, p.Teks, p.MediaMime, p.MediaNama, b2i(p.DariSaya))
+	return err
+}
+
+// daftarStatus mengembalikan seluruh status, terbaru dulu.
+func (s *Store) daftarStatus() ([]Pesan, error) {
+	rows, err := s.db.Query(`
+		select pengirim, id, waktu, jenis, coalesce(teks, ''),
+		       coalesce(media_mime, ''), coalesce(media_nama, ''), dari_saya
+		  from status order by waktu desc`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Pesan, 0, 16)
+	for rows.Next() {
+		var p Pesan
+		var dariSaya int
+		if err := rows.Scan(&p.Pengirim, &p.ID, &p.Waktu, &p.Jenis,
+			&p.Teks, &p.MediaMime, &p.MediaNama, &dariSaya); err != nil {
+			return nil, err
+		}
+		p.DariSaya = dariSaya == 1
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// setSematan menyematkan percakapan di atas daftar chat.
+func (s *Store) setSematan(jid string, on bool) error {
+	_, err := s.db.Exec(`update chat set disematkan = ? where jid = ?`, b2i(on), jid)
+	return err
+}
+
+// setBelumDibaca menyimpan jumlah pesan belum dibaca.
+func (s *Store) setBelumDibaca(jid string, n int) error {
+	_, err := s.db.Exec(`update chat set belum_dibaca = ? where jid = ?`, n, jid)
+	return err
+}
+
+// nolkanBelumDibaca dipanggil saat percakapan dibuka.
+func (s *Store) nolkanBelumDibaca(jid string) error {
+	_, err := s.db.Exec(`update chat set belum_dibaca = 0 where jid = ?`, jid)
+	return err
+}
+
+// tambahBelumDibaca menaikkan hitungan untuk satu pesan masuk.
+func (s *Store) tambahBelumDibaca(jid string) error {
+	_, err := s.db.Exec(
+		`update chat set belum_dibaca = coalesce(belum_dibaca, 0) + 1 where jid = ?`, jid)
+	return err
+}
+
+func (s *Store) setArsip(jid string, on bool) error {
+	_, err := s.db.Exec(`update chat set diarsip = ? where jid = ?`, b2i(on), jid)
+	return err
+}
+
+func (s *Store) setBisu(jid string, on bool) error {
+	_, err := s.db.Exec(`update chat set dibisukan = ? where jid = ?`, b2i(on), jid)
+	return err
+}
+
+// ---------------------------------------------------------
+//  Pesan
+// ---------------------------------------------------------
+
+// simpanPesan mencatat pesan baru. Kalau barisnya sudah ada
+// (kiriman ulang dari antrean), isinya dibiarkan -- terutama
+// penanda sekali-lihat dan tahanan.
+func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
+	res, err := s.db.Exec(`
+		insert into pesan (
+			chat_jid, id, pengirim, pengirim_nama, dari_saya, waktu,
+			jenis, teks, ptt, media_durasi,
+			balas_id, balas_pengirim, balas_teks, diteruskan,
+			sekali_lihat, pernah_sekali_lihat,
+			lintang, bujur, vcard, status)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		on conflict(chat_jid, id) do update set
+			pengirim = excluded.pengirim,
+			pengirim_nama = excluded.pengirim_nama,
+			dari_saya = excluded.dari_saya,
+			waktu = excluded.waktu,
+			jenis = excluded.jenis,
+			teks = excluded.teks,
+			ptt = excluded.ptt,
+			media_durasi = excluded.media_durasi,
+			balas_id = excluded.balas_id,
+			balas_pengirim = excluded.balas_pengirim,
+			balas_teks = excluded.balas_teks,
+			diteruskan = excluded.diteruskan,
+			-- Lokasi & kartu kontak tidak punya berkas: isinya
+			-- hanya ada di kolom-kolom ini. Tanpa ikut diperbarui,
+			-- pesan hasil teruskan kehilangan koordinat/vCard-nya.
+			lintang = coalesce(excluded.lintang, pesan.lintang),
+			bujur = coalesce(excluded.bujur, pesan.bujur),
+			vcard = coalesce(nullif(excluded.vcard, ''), pesan.vcard),
+			-- Centang hanya boleh NAIK. Pesan yang sudah ditandai
+			-- "dibaca" tidak boleh mundur ke "terkirim" hanya
+			-- karena barisnya disimpan ulang (mis. media selesai
+			-- diunduh).
+			status = max(pesan.status, excluded.status)
+		where (pesan.sekali_lihat = 1 and pesan.sekali_isi = 0)
+		   or pesan.jenis = 'tak-terbaca'`,
+		p.ChatJID, p.ID, p.Pengirim, p.Nama, b2i(p.DariSaya), p.Waktu,
+		p.Jenis, nullStr(p.Teks), b2i(p.PTT), nullInt(p.Durasi),
+		nullStr(p.BalasID), nullStr(p.BalasPengirim), nullStr(p.BalasTeks),
+		b2i(diteruskan),
+		b2i(p.SekaliLihat), b2i(p.SekaliLihat),
+		nullLintang(p.Lintang), nullLintang(p.Bujur), nullStr(p.VCard),
+		p.Status)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// setMedia menempelkan berkas hasil unduhan ke pesannya.
+//
+// Unduhan bisa selesai SESUDAH pesannya ditarik pengirim. Kalau
+// begitu, isinya ditulis ke kolom `cadangan_*` -- di sanalah
+// pesan yang ditahan membaca isinya -- supaya isi yang sudah
+// diselamatkan tidak tertinggal di kolom yang salah.
+func (s *Store) setMedia(chat, id, mime, nama string, ukuran int64, sekaliLihat bool) error {
+	if _, err := s.db.Exec(`
+		update pesan
+		   set media_mime = ?, media_berkas = ?, media_ukuran = ?,
+		       media_nama = coalesce(media_nama, ?),
+		       sekali_isi = case when sekali_lihat = 1 then 1 else sekali_isi end
+		 where chat_jid = ? and id = ? and ditahan = 0`,
+		mime, nama, ukuran, nama, chat, id); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(`
+		update pesan
+		   set cadangan_media_mime = ?, cadangan_media_berkas = ?,
+		       cadangan_media_ukuran = ?, cadangan_media_nama = coalesce(cadangan_media_nama, ?)
+		 where chat_jid = ? and id = ? and ditahan = 1`,
+		mime, nama, ukuran, nama, chat, id); err != nil {
+		return err
+	}
+	return nil
+}
+
+// simpanMediaInfo mencatat KETERANGAN media tanpa mengunduh
+// berkasnya. Dipakai saat menyerap riwayat: satu potongan bisa
+// berisi ratusan media, dan mengunduh semuanya sekaligus menghabiskan
+// kuota. Barisnya tetap tahu ini gambar/video apa dan berapa
+// ukurannya; isinya diunduh hanya kalau dibuka.
+//
+// Kolom `media_berkas` sengaja TIDAK disentuh — masih kosong berarti
+// "belum diunduh", dan UI memakai itu untuk menampilkan placeholder.
+//
+// Yang WAJIB ikut disimpan adalah `kunci`: jalur langsung, media key,
+// dan kedua hash-nya. Tanpa itu media dari riwayat tidak akan pernah
+// bisa diunduh — bukan karena gagal, tetapi karena tidak ada bahan
+// untuk meminta berkasnya ke server. Dulu hanya jenis/MIME/ukuran
+// yang disimpan, sehingga stiker dan foto dari riwayat tampil
+// "belum terunduh" selamanya.
+func (s *Store) simpanMediaInfo(chat, id, mime, nama string, ukuran int64, kunci *mediaKunci) error {
+	if mime == "" && nama == "" && ukuran <= 0 && (kunci == nil || kunci.kosong()) {
+		return nil
+	}
+	var path any
+	var mk, sha, encSha any
+	if kunci != nil && !kunci.kosong() {
+		path = nullStr(kunci.Path)
+		mk = kosongJadiNil(kunci.Kunci)
+		sha = kosongJadiNil(kunci.SHA)
+		encSha = kosongJadiNil(kunci.EncSHA)
+	}
+	_, err := s.db.Exec(`
+		update pesan
+		   set media_mime   = coalesce(nullif(media_mime, ''), ?),
+		       media_nama   = coalesce(nullif(media_nama, ''), ?),
+		       media_ukuran = case when media_ukuran is null or media_ukuran = 0
+		                           then ? else media_ukuran end,
+		       -- Kunci unduhan hanya diisi kalau masih kosong: yang
+		       -- sudah ada berasal dari pesan langsung (paling segar)
+		       -- dan tidak boleh ditimpa riwayat yang lebih tua.
+		       media_path    = coalesce(nullif(media_path, ''), ?),
+		       media_kunci   = coalesce(media_kunci, ?),
+		       media_sha     = coalesce(media_sha, ?),
+		       media_enc_sha = coalesce(media_enc_sha, ?)
+		 where chat_jid = ? and id = ? and ditahan = 0`,
+		mime, nama, ukuran, path, mk, sha, encSha, chat, id)
+	return err
+}
+
+// kosongJadiNil mengubah slice kosong menjadi NULL, supaya
+// `coalesce` memperlakukannya sebagai "belum ada" dan tidak menimpa
+// nilai lama dengan nilai kosong.
+func kosongJadiNil(b []byte) any {
+	if len(b) == 0 {
+		return nil
+	}
+	return b
+}
+
+// hapusPesan menandai pesan ditarik pengirim.
+//
+//	tahan = true   pesan ORANG LAIN: isinya disalin ke cadangan
+//	               dulu, jadi tetap bisa dibaca walau tampilannya
+//	               "pesan ini telah dihapus".
+//	tahan = false  pesan KITA sendiri: isinya memang dibuang.
+func (s *Store) hapusPesan(chat, id string, tahan bool) (bool, error) {
+	if !tahan {
+		res, err := s.db.Exec(`
+			update pesan
+			   set dihapus = 1, teks = null, jenis = 'dihapus',
+			       media_berkas = null, media_mime = null,
+			       media_ukuran = null, media_nama = null
+			 where chat_jid = ? and id = ?`, chat, id)
+		if err != nil {
+			return false, err
+		}
+		n, _ := res.RowsAffected()
+		return n > 0, nil
+	}
+
+	res, err := s.db.Exec(`
+		update pesan
+		   set ditahan = 1,
+		       ditahan_waktu = coalesce(ditahan_waktu, ?),
+		       cadangan_teks = coalesce(cadangan_teks, teks),
+		       cadangan_jenis = coalesce(cadangan_jenis, jenis),
+		       cadangan_media_berkas = coalesce(cadangan_media_berkas, media_berkas),
+		       cadangan_media_mime = coalesce(cadangan_media_mime, media_mime),
+		       cadangan_media_ukuran = coalesce(cadangan_media_ukuran, media_ukuran),
+		       cadangan_media_nama = coalesce(cadangan_media_nama, media_nama),
+		       dihapus = 1, teks = null, jenis = 'dihapus',
+		       media_berkas = null, media_mime = null,
+		       media_ukuran = null, media_nama = null
+		 where chat_jid = ? and id = ?`, sekar(), chat, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+// arahPesan melaporkan apakah pesan sudah tersimpan dan apakah itu
+// kiriman kita sendiri. Dipakai saat pesan ditarik: arah yang benar
+// adalah yang tercatat di perangkat ini, bukan `fromMe` bawaan
+// protokol yang mengikuti sudut pandang pengirim.
+func (s *Store) arahPesan(chat, id string) (ada bool, dariSaya bool) {
+	var d int
+	if err := s.db.QueryRow(
+		`select dari_saya from pesan where chat_jid = ? and id = ?`, chat, id,
+	).Scan(&d); err != nil {
+		return false, false
+	}
+	return true, d == 1
+}
+
+// punyaIsi melaporkan apakah isi pesan sekali lihat sudah tersimpan.
+// Baris yang sudah tidak ada juga dianggap "selesai": tidak ada lagi
+// yang perlu diminta ulang.
+func (s *Store) punyaIsi(chat, id string) bool {
+	var isi int
+	if err := s.db.QueryRow(
+		`select sekali_isi from pesan where chat_jid = ? and id = ?`, chat, id,
+	).Scan(&isi); err != nil {
+		return true
+	}
+	return isi == 1
+}
+
+// berkasPesan mengembalikan nama berkas media pesan itu, baik
+// dari kolom utama maupun cadangan.
+func (s *Store) berkasPesan(chat, id string) string {
+	var b sql.NullString
+	_ = s.db.QueryRow(`
+		select coalesce(cadangan_media_berkas, media_berkas)
+		  from pesan where chat_jid = ? and id = ?`, chat, id).Scan(&b)
+	return b.String
+}
+
+// buangPesan benar-benar membuang barisnya ("hapus untuk saya").
+func (s *Store) buangPesan(chat, id string) (bool, error) {
+	if _, err := s.db.Exec(`delete from reaksi where chat_jid = ? and pesan_id = ?`, chat, id); err != nil {
+		return false, err
+	}
+	res, err := s.db.Exec(`delete from pesan where chat_jid = ? and id = ?`, chat, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (s *Store) editPesanLokal(chat, id, teks string) (bool, error) {
+	res, err := s.db.Exec(`
+		update pesan set teks = ?, jenis = 'teks', dihapus = 0
+		 where chat_jid = ? and id = ?`, teks, chat, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (s *Store) bintangi(chat, id string, on bool) (bool, error) {
+	res, err := s.db.Exec(`update pesan set bintang = ? where chat_jid = ? and id = ?`, b2i(on), chat, id)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}
+
+func (s *Store) simpanReaksi(chat, id, pengirim, emoji string) error {
+	if emoji == "" {
+		_, err := s.db.Exec(`delete from reaksi where chat_jid = ? and pesan_id = ? and pengirim = ?`, chat, id, pengirim)
+		return err
+	}
+	_, err := s.db.Exec(`
+		insert into reaksi (chat_jid, pesan_id, pengirim, emoji, waktu) values (?, ?, ?, ?, ?)
+		on conflict(chat_jid, pesan_id, pengirim) do update set
+			emoji = excluded.emoji, waktu = excluded.waktu`,
+		chat, id, pengirim, emoji, sekar())
+	return err
+}
+
+// kolomTampil adalah ekspresi TAMPILAN yang dipakai daftar pesan.
+//
+// Di sini tiga hal ditegakkan sekaligus:
+//   - pesan yang DITAHAN menampilkan isi `cadangan_*`;
+//   - pesan yang SUDAH ditarik (tanpa tahanan) menampilkan
+//     "pesan ini telah dihapus";
+//   - isi pesan SEKALI LIHAT tidak pernah keluar sebelum dibuka.
+//
+// `chat_jid` ikut dibawa supaya hasil yang berasal dari BANYAK
+// percakapan sekaligus (pencarian, pesan berbintang) tahu persis
+// percakapan mana yang harus dibuka saat barisnya ditekan. Dulu
+// kolom ini tidak ada, dan pemanggil yang tidak tahu chat-nya
+// mengisinya dengan string kosong — menekan hasil pencarian lalu
+// membuka percakapan kosong.
+const kolomTampil = `
+	p.chat_jid,
+	p.id, p.pengirim, coalesce(p.pengirim_nama, ''), p.dari_saya, p.waktu,
+	case
+		when p.sekali_lihat = 1 then
+			case when p.sekali_dibuka = 1 then 'sekali-lihat-dibuka'
+			     when p.sekali_isi = 0 and p.ditahan = 0 then 'sekali-lihat-gagal'
+			     else p.jenis end
+		when p.ditahan = 1 then coalesce(p.cadangan_jenis, p.jenis)
+		else p.jenis end as jenis,
+	case
+		when p.sekali_lihat = 1 then
+			case when p.sekali_dibuka = 1 then '[sekali lihat — sudah dibuka]'
+			     when p.sekali_isi = 0 and p.ditahan = 0 then '[sekali lihat — isi tidak bisa diambil]'
+			     else '[sekali lihat]' end
+		when p.ditahan = 1 then coalesce(p.cadangan_teks, '')
+		when p.dihapus = 1 then '[pesan ini telah dihapus]'
+		else coalesce(p.teks, '') end as teks,
+	coalesce(p.balas_id, ''), coalesce(p.balas_pengirim, ''), coalesce(p.balas_teks, ''),
+	case when p.sekali_lihat = 1 then null
+	     when p.ditahan = 1 then p.cadangan_media_berkas else p.media_berkas end,
+	case when p.sekali_lihat = 1 then null
+	     when p.ditahan = 1 then p.cadangan_media_mime else p.media_mime end,
+	case when p.sekali_lihat = 1 then null
+	     when p.ditahan = 1 then p.cadangan_media_nama else p.media_nama end,
+	case when p.sekali_lihat = 1 then null
+	     when p.ditahan = 1 then p.cadangan_media_ukuran else p.media_ukuran end,
+	p.ptt, p.media_durasi, p.bintang, p.diteruskan, p.dihapus, p.ditahan,
+	p.sekali_lihat, p.sekali_isi, p.sekali_dibuka,
+	p.status, p.edit_waktu,
+	coalesce(p.lintang, 0), coalesce(p.bujur, 0), coalesce(p.vcard, '')`
+
+func bacaPesan(rows *sql.Rows) (Pesan, error) {
+	var p Pesan
+	var dariSaya, ptt, bintang, diteruskan, dihapus, ditahan int
+	var sekaliLihat, sekaliIsi, sekaliDibuka int
+	var mime, berkas, nama sql.NullString
+	var ukuran, durasi sql.NullInt64
+	var status, editWaktu int
+	var lintang, bujur float64
+	var vcard string
+
+	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
+		&p.Jenis, &p.Teks,
+		&p.BalasID, &p.BalasPengirim, &p.BalasTeks,
+		&berkas, &mime, &nama, &ukuran,
+		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
+		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
+		&status, &editWaktu, &lintang, &bujur, &vcard)
+	if err != nil {
+		return p, err
+	}
+
+	p.DariSaya = dariSaya == 1
+	p.MediaBerkas = berkas.String
+	p.MediaMime = mime.String
+	p.MediaNama = nama.String
+	p.MediaUkuran = ukuran.Int64
+	p.PTT = ptt == 1
+	p.Durasi = durasi.Int64
+	p.Bintang = bintang == 1
+	p.Diteruskan = diteruskan == 1
+	p.Dihapus = dihapus == 1
+	p.Ditahan = ditahan == 1
+	p.SekaliLihat = sekaliLihat == 1
+	p.SekaliIsi = sekaliIsi == 1
+	p.SekaliDibuka = sekaliDibuka == 1
+	p.Status = status
+	p.EditWaktu = int64(editWaktu)
+	p.Lintang = lintang
+	p.Bujur = bujur
+	p.VCard = vcard
+	return p, nil
+}
+
+// ambilPesan mengembalikan `batas` pesan TERBARU, urut lama->baru.
+func (s *Store) ambilPesan(chat string, batas int) ([]Pesan, error) {
+	rows, err := s.db.Query(`select `+kolomTampil+`
+		  from pesan p where p.chat_jid = ? order by p.waktu desc limit ?`, chat, batas)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Pesan, 0, 64)
+	for rows.Next() {
+		p, err := bacaPesan(rows)
+		if err != nil {
+			return nil, err
+		}
+		p.ChatJID = chat
+		out = append(out, p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// Balik supaya lama->baru.
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
+func (s *Store) berbintang(batas int) ([]Pesan, error) {
+	rows, err := s.db.Query(`select `+kolomTampil+`
+		  from pesan p where p.bintang = 1 order by p.waktu desc limit ?`, batas)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Pesan, 0, 64)
+	for rows.Next() {
+		p, err := bacaPesan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// ---------------------------------------------------------
+//  Sekali lihat (view-once)
+// ---------------------------------------------------------
+
+// bukaSekaliLihat mengembalikan isi pesan sekali lihat. Isinya TIDAK
+// dibuang sesudah dibuka, jadi pesan yang sama bisa dibuka berkali-kali.
+func (s *Store) bukaSekaliLihat(chat, id string) HasilSekaliLihat {
+	row := s.db.QueryRow(`
+		select sekali_lihat, sekali_isi, ditahan,
+		       case when ditahan = 1 then coalesce(cadangan_jenis, jenis) else jenis end,
+		       case when ditahan = 1 then cadangan_teks else teks end,
+		       case when ditahan = 1 then cadangan_media_mime else media_mime end,
+		       case when ditahan = 1 then cadangan_media_berkas else media_berkas end,
+		       case when ditahan = 1 then cadangan_media_nama else media_nama end
+		  from pesan where chat_jid = ? and id = ?`, chat, id)
+
+	var sekaliLihat, sekaliIsi, ditahan int
+	var jenis string
+	var teks, mime, berkas, nama sql.NullString
+
+	err := row.Scan(&sekaliLihat, &sekaliIsi, &ditahan, &jenis, &teks, &mime, &berkas, &nama)
+	switch {
+	case err == sql.ErrNoRows:
+		return HasilSekaliLihat{Sebab: "tidak-ada"}
+	case err != nil:
+		return HasilSekaliLihat{Sebab: "galat"}
+	case sekaliLihat == 0:
+		return HasilSekaliLihat{Sebab: "bukan-sekali-lihat"}
+	case sekaliIsi == 0 && ditahan == 0:
+		return HasilSekaliLihat{Sebab: "isi-tidak-pernah-sampai"}
+	}
+
+	hasil := HasilSekaliLihat{
+		Jenis: jenis, Teks: teks.String,
+		Mime: mime.String, Berkas: berkas.String, Nama: nama.String,
+	}
+
+	// Buka berkali-kali: isinya tidak pernah dikosongkan lagi.
+	// Yang dicatat hanya bahwa pesan pernah dibuka.
+	_, err = s.db.Exec(`
+		update pesan
+		   set sekali_dibuka = 1, sekali_dibuka_waktu = ?
+		 where chat_jid = ? and id = ? and sekali_lihat = 1`, sekar(), chat, id)
+	if err != nil {
+		return HasilSekaliLihat{Sebab: "galat"}
+	}
+	return hasil
+}
+
+// tutupSekaliLihat tidak membuang apa pun lagi: isi view-once
+// DIPERTAHANKAN supaya bisa dibuka berkali-kali.
+func (s *Store) tutupSekaliLihat(chat, id string) string {
+	return ""
+}
+
+// ---------------------------------------------------------
+//  Pembantu
+// ---------------------------------------------------------
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func nullStr(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func nullInt(n int64) any {
+	if n == 0 {
+		return nil
+	}
+	return n
+}
+
+// nullLintang mengubah 0 menjadi NULL untuk koordinat. Koordinat
+// 0,0 memang sah secara teori, tapi WhatsApp tidak memakai titik
+// itu untuk pesan lokasi biasa; membedakan "tidak ada" dari "0"
+// lebih berguna daripada menyimpan angka yang menyesatkan.
+func nullLintang(f float64) any {
+	if f == 0 {
+		return nil
+	}
+	return f
+}

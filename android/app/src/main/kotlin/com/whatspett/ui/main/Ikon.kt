@@ -1,0 +1,49 @@
+package com.whatspett.ui.main
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.unit.dp
+
+/**
+ * Ikon yang tidak ada di material-icons-core (satu-satunya paket
+ * ikon yang dipakai app ini). Digambar dari path Material resmi
+ * supaya tidak perlu menambah material-icons-extended yang berat.
+ */
+private fun ikon(d: String): ImageVector =
+    ImageVector.Builder(
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser().parsePathString(d).toNodes(),
+        fill = SolidColor(Color.Black),
+    ).build()
+
+/** Klip kertas (attach_file). */
+val IkonKlip: ImageVector by lazy {
+    ikon("M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5c0-1.38 1.12-2.5 2.5-2.5s2.5 1.12 2.5 2.5v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5c0 1.38 1.12 2.5 2.5 2.5s2.5-1.12 2.5-2.5V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z")
+}
+
+/** Kamera (photo_camera). */
+val IkonKamera: ImageVector by lazy {
+    ikon("M9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z")
+}
+
+/** Mikrofon (mic). */
+val IkonMik: ImageVector by lazy {
+    ikon("M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z")
+}
+
+/** Putar (play_arrow) untuk gelembung pesan suara. */
+val IkonPutar: ImageVector by lazy { ikon("M8 5v14l11-7z") }
+
+/** Jeda (pause) untuk gelembung pesan suara. */
+val IkonJeda: ImageVector by lazy { ikon("M6 19h4V5H6v14zm8-14v14h4V5h-4z") }
+
+/** Wajah tersenyum (mood) untuk tombol emoji. */
+val IkonEmoji: ImageVector by lazy {
+    ikon("M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z")
+}

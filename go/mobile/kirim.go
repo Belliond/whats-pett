@@ -1,0 +1,818 @@
+// =========================================================
+//  WhatsPett — mengirim pesan (selain teks biasa)
+//
+//  Semua fungsi di sini mengikuti pola yang sama:
+//
+//    1. bangun pesan waE2E;
+//    2. kirim lewat whatsmeow;
+//    3. simpan salinannya sendiri ke basis data.
+//
+//  Langkah 3 perlu karena whatsmeow TIDAK memantulkan pesan yang
+//  kita kirim sebagai kejadian. Tanpa itu gelembungnya tidak muncul
+//  sampai aplikasi dibuka ulang.
+//
+//  Catatan penting soal media: berkas diunggah ke server WhatsApp
+//  lebih dulu (Upload), lalu hasilnya dirangkai jadi pesan
+//  (ImageMessage/VideoMessage/...). MediaKey dan hash dari
+//  UploadResponse WAJIB dipakai apa adanya — kalau dihitung ulang,
+//  penerima tidak bisa membuka berkasnya.
+// =========================================================
+
+package mobile
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waE2E"
+	"go.mau.fi/whatsmeow/types"
+	"google.golang.org/protobuf/proto"
+)
+
+// KirimKonteks membungkus semua yang dibutuhkan untuk mengirim
+// satu pesan. Dikirim sebagai JSON dari Kotlin supaya gomobile
+// tidak perlu tahu struct yang rumit.
+type KirimKonteks struct {
+	// BalasID + BalasPengirim: kutipan pesan yang dibalas.
+	BalasID       string `json:"balasId,omitempty"`
+	BalasPengirim string `json:"balasPengirim,omitempty"`
+	// BalasTeks hanya dipakai salinan lokal: WhatsApp mengisi
+	// sendiri kutipan di sisi penerima, tapi salinan kita perlu
+	// tahu teks yang dikutip supaya gelembungnya menampilkan
+	// kutipan, bukan kosong.
+	BalasTeks string `json:"balasTeks,omitempty"`
+	// EditID: kalau diisi, ini pesan EDIT, bukan pesan baru.
+	EditID string `json:"editId,omitempty"`
+	// Durasi suara dalam DETIK; dipakai pesan suara (PTT) supaya
+	// penerima tidak menampilkan 0 detik.
+	Durasi int64 `json:"durasi,omitempty"`
+	// Teruskan: tandai pesan sebagai diteruskan.
+	Teruskan bool `json:"teruskan,omitempty"`
+}
+
+// batasUkuranMedia adalah batas aman unggahan WhatsApp.
+const batasUkuranMedia = 100 << 20 // 100 MB
+
+// batasUkuranDokumen sedikit lebih besar: WhatsApp mengizinkan
+// dokumen sampai 2 GB, tapi kita batasi supaya tidak menghabiskan
+// kuota tanpa peringatan.
+const batasUkuranDokumen = 100 << 20
+
+// konteksKirim memberi batas tunggu pada setiap panggilan kirim.
+//
+// Tanpa batas, jaringan yang putus di tengah jalan membuat panggilan
+// menggantung selamanya: tombol kirim berputar terus, gelembung pesan
+// tidak pernah muncul, dan tidak ada galat yang bisa ditampilkan.
+func konteksKirim() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 2*time.Minute)
+}
+
+// kirimDenganBatas mengirim satu pesan dengan batas tunggu konteksKirim.
+func kirimDenganBatas(c *whatsmeow.Client, tujuan types.JID, msg *waE2E.Message) (whatsmeow.SendResponse, error) {
+	ctx, batal := konteksKirim()
+	defer batal()
+	return c.SendMessage(ctx, tujuan, msg)
+}
+
+// siapkanKirim memeriksa klien + JID dan mengembalikan keduanya.
+func (b *Bridge) siapkanKirim(chat string) (*whatsmeow.Client, types.JID, error) {
+	tujuan, err := types.ParseJID(chat)
+	if err != nil {
+		return nil, types.EmptyJID, fmt.Errorf("jid tidak sah: %w", err)
+	}
+	c := b.klien()
+	if c == nil {
+		return nil, types.EmptyJID, errors.New("klien belum siap")
+	}
+	if !c.IsLoggedIn() {
+		return nil, types.EmptyJID, errors.New("belum tertaut")
+	}
+	return c, tujuan, nil
+}
+
+// konteksPesan merangkai ContextInfo untuk balasan/teruskan.
+func konteksPesan(chat string, k KirimKonteks, sender types.JID) *waE2E.ContextInfo {
+	if k.BalasID == "" && !k.Teruskan {
+		return nil
+	}
+	ci := &waE2E.ContextInfo{}
+	if k.BalasID != "" {
+		ci.StanzaID = proto.String(k.BalasID)
+		if k.BalasPengirim != "" {
+			ci.Participant = proto.String(k.BalasPengirim)
+		}
+	}
+	if k.Teruskan {
+		ci.ForwardingScore = proto.Uint32(1)
+		ci.IsForwarded = proto.Bool(true)
+	}
+	_ = chat
+	_ = sender
+	return ci
+}
+
+// simpanKiriman menyimpan salinan pesan yang baru kita kirim.
+func (b *Bridge) simpanKiriman(chat, id string, p Pesan, k KirimKonteks) {
+	p.ChatJID = chat
+	p.ID = id
+	p.DariSaya = true
+	p.Pengirim = b.MyJID()
+	if p.Waktu == 0 {
+		p.Waktu = time.Now().UnixMilli()
+	}
+	p.Diteruskan = k.Teruskan
+	p.Status = 1 // terkirim
+	if k.BalasID != "" {
+		p.BalasID = k.BalasID
+		p.BalasPengirim = k.BalasPengirim
+		p.BalasTeks = k.BalasTeks
+	}
+
+	// `diteruskan` disimpan dari flag pesanMasuk, BUKAN dari
+	// field Pesan. Tanpa ini, hasil teruskan tersimpan sebagai
+	// pesan biasa dan penanda "Diteruskan" tidak pernah muncul.
+	b.simpan(&pesanMasuk{pesan: p, diteruskan: k.Teruskan})
+}
+
+// KirimTeks mengirim teks, dengan dukungan balasan dan edit.
+func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string, error) {
+	k, err := uraiKonteks(konteksJSON)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(teks) == "" {
+		return "", errors.New("teks kosong")
+	}
+	c, tujuan, err := b.siapkanKirim(chat)
+	if err != nil {
+		return "", err
+	}
+
+	// EDIT: bukan pesan baru, tapi ProtocolMessage berisi isi baru.
+	if k.EditID != "" {
+		msg := c.BuildEdit(tujuan, types.MessageID(k.EditID), &waE2E.Message{
+			Conversation: proto.String(teks),
+		})
+		ctx, batal := konteksKirim()
+		defer batal()
+		if _, err := c.SendMessage(ctx, tujuan, msg); err != nil {
+			return "", err
+		}
+		// Baris pesannya bisa tersimpan di JID pasangan.
+		ok, err := b.store.editPesan(b.jidPesan(chat, k.EditID), k.EditID, teks)
+		if err != nil {
+			// Suntingan SUDAH sampai ke server. Melaporkan galat di
+			// sini membuat pengguna mengulang suntingan padahal
+			// perubahannya berhasil; cukup dicatat ke log.
+			b.catatGalat("suntingan tersimpan di server tapi gagal ditulis lokal: " + err.Error())
+			ok = false
+		}
+		if ok {
+			b.emitUpdate(chat)
+		}
+		return k.EditID, nil
+	}
+
+	msg := &waE2E.Message{}
+	ci := konteksPesan(chat, k, tujuan)
+	if ci != nil {
+		msg.ExtendedTextMessage = &waE2E.ExtendedTextMessage{
+			Text:        proto.String(teks),
+			ContextInfo: ci,
+		}
+	} else {
+		msg.Conversation = proto.String(teks)
+	}
+
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		return "", err
+	}
+	b.simpanKiriman(chat, string(resp.ID), Pesan{
+		Jenis:   "teks",
+		Teks:    teks,
+		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
+	}, k)
+	b.emitUpdate(chat)
+	return string(resp.ID), nil
+}
+
+// KirimMedia mengunggah berkas lalu mengirimnya sebagai
+// gambar/video/audio/dokumen/stiker.
+//
+//	jenis  gambar | video | audio | suara | dokumen | stiker
+//	berkas jalur LENGKAP di perangkat
+//
+// "suara" adalah nama samaran untuk pesan suara (PTT): hanya dikirim
+// sebagai PTT kalau berkasnya benar-benar Ogg Opus.
+func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks string, konteksJSON string) (string, error) {
+	k, err := uraiKonteks(konteksJSON)
+	if err != nil {
+		return "", err
+	}
+	c, tujuan, err := b.siapkanKirim(chat)
+	if err != nil {
+		return "", err
+	}
+
+	data, err := os.ReadFile(berkas)
+	if err != nil {
+		return "", fmt.Errorf("gagal membaca berkas: %w", err)
+	}
+	if len(data) == 0 {
+		return "", errors.New("berkas kosong")
+	}
+
+	batas := batasUkuranMedia
+	if jenis == "dokumen" {
+		batas = batasUkuranDokumen
+	}
+	if len(data) > batas {
+		return "", fmt.Errorf("berkas terlalu besar (%d MB, batas %d MB)",
+			len(data)>>20, batas>>20)
+	}
+
+	nama := filepath.Base(berkas)
+	mime := mimeDari(jenis, nama)
+
+	// Pesan suara (PTT) WAJIB Opus di dalam OGG — klien WhatsApp
+	// tidak bisa memutar PTT dengan kodek lain. Kalau perekam di
+	// perangkat tidak punya Opus dan jatuh ke m4a, kirim sebagai
+	// audio biasa (PTT=false) supaya penerima tetap bisa memutar.
+	ptt, mim := mimeSuara(jenis, mime, nama, data)
+
+	// Granula Ogg dari MediaRecorder ditolak klien WhatsApp; lihat
+	// berkas ogg.go. Berkas lokal pun ikut diperbaiki. Pemeriksaannya
+	// memakai MIME, bukan flag PTT: audio Ogg yang dikirim lewat menu
+	// "Suara" juga dibuka libopusfile di sisi penerima. Fungsi itu
+	// sendiri mengembalikan data apa adanya kalau bukan Ogg Opus.
+	if strings.Contains(mim, "ogg") || strings.Contains(mime, "ogg") {
+		data = perbaikiOggOpus(data)
+	}
+
+	appInfo := whatsmeow.MediaImage
+	switch jenis {
+	case "video":
+		appInfo = whatsmeow.MediaVideo
+	case "audio", "suara":
+		appInfo = whatsmeow.MediaAudio
+	case "dokumen":
+		appInfo = whatsmeow.MediaDocument
+	case "stiker":
+		appInfo = whatsmeow.MediaImage
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+
+	up, err := c.Upload(ctx, data, appInfo)
+	if err != nil {
+		return "", fmt.Errorf("gagal mengunggah: %w", err)
+	}
+
+	ci := konteksPesan(chat, k, tujuan)
+	var msg *waE2E.Message
+
+	switch jenis {
+	case "gambar":
+		msg = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			Mimetype:      proto.String(mime),
+			Caption:       optStr(teks),
+			ContextInfo:   ci,
+		}}
+	case "video":
+		msg = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			Mimetype:      proto.String(mime),
+			Caption:       optStr(teks),
+			ContextInfo:   ci,
+		}}
+	case "audio", "suara":
+		msg = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			Mimetype:      proto.String(mim),
+			PTT:           proto.Bool(ptt),
+			Seconds:       proto.Uint32(uint32(k.Durasi)),
+			ContextInfo:   ci,
+		}}
+	case "dokumen":
+		msg = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			Mimetype:      proto.String(mime),
+			FileName:      proto.String(nama),
+			Title:         proto.String(nama),
+			Caption:       optStr(teks),
+			ContextInfo:   ci,
+		}}
+	case "stiker":
+		msg = &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			Mimetype:      proto.String(mime),
+			IsAnimated:    proto.Bool(false),
+			ContextInfo:   ci,
+		}}
+	default:
+		return "", fmt.Errorf("jenis media tidak dikenal: %q", jenis)
+	}
+
+	resp, err := c.SendMessage(ctx, tujuan, msg)
+	if err != nil {
+		return "", err
+	}
+
+	// Simpan dulu baris pesannya, baru tempelkan berkasnya. Kalau
+	// urutannya dibalik, `setMedia` tidak menemukan baris tujuan
+	// dan gelembung media akan tampil kosong.
+	//
+	// MIME yang dipakai `mim` (hasil mimeSuara), bukan `mime` dasar:
+	// untuk pesan suara keduanya bisa berbeda, dan menyimpan MIME
+	// yang salah membuat ekstensi berkas lokal tidak cocok dengan
+	// isinya.
+	simpanNama := amanNama(string(resp.ID)) + "." + ekstensi(mim, jenis)
+	dir := filepath.Join(b.dataDir, "media")
+	berkasLokal := ""
+	if err := os.MkdirAll(dir, 0o700); err == nil {
+		if err := os.WriteFile(filepath.Join(dir, simpanNama), data, 0o600); err == nil {
+			berkasLokal = simpanNama
+		}
+	}
+
+	// "suara" hanya nama samaran saat mengirim; pesan yang tersimpan
+	// dan yang diterima kembali sebagai audio memakai jenis "audio",
+	// supaya gelembungnya dikenali UI. PTT tetap jadi penandanya.
+	if jenis == "suara" {
+		jenis = "audio"
+	}
+	p := Pesan{
+		Jenis:       jenis,
+		PTT:         ptt,
+		Teks:        teks,
+		MediaMime:   mim,
+		MediaNama:   nama,
+		MediaUkuran: int64(len(data)),
+		Durasi:      k.Durasi,
+		BalasID:     k.BalasID, BalasPengirim: k.BalasPengirim,
+	}
+	b.simpanKiriman(chat, string(resp.ID), p, k)
+	if berkasLokal != "" {
+		// `mim` (bukan `mime`): pesan suara memakai MIME turunan
+		// "audio/ogg; codecs=opus", dan kolom media_mime harus
+		// cocok dengan isi berkas yang benar-benar dikirim.
+		_ = b.store.setMedia(chat, string(resp.ID), mim, berkasLokal, int64(len(data)), false)
+	}
+	b.emitUpdate(chat)
+	return string(resp.ID), nil
+}
+
+// KirimLokasi mengirim titik peta.
+func (b *Bridge) KirimLokasi(chat string, lintang float64, bujur float64, teks string, konteksJSON string) (string, error) {
+	k, err := uraiKonteks(konteksJSON)
+	if err != nil {
+		return "", err
+	}
+	c, tujuan, err := b.siapkanKirim(chat)
+	if err != nil {
+		return "", err
+	}
+
+	msg := &waE2E.Message{LocationMessage: &waE2E.LocationMessage{
+		DegreesLatitude:  proto.Float64(lintang),
+		DegreesLongitude: proto.Float64(bujur),
+		Name:             optStr(teks),
+		ContextInfo:      konteksPesan(chat, k, tujuan),
+	}}
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		return "", err
+	}
+
+	b.simpanKiriman(chat, string(resp.ID), Pesan{
+		Jenis:   "lokasi",
+		Lintang: lintang,
+		Bujur:   bujur,
+		Teks:    teks,
+		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
+	}, k)
+	b.emitUpdate(chat)
+	return string(resp.ID), nil
+}
+
+// KirimKontak mengirim satu kartu kontak (vCard).
+func (b *Bridge) KirimKontak(chat string, nama string, nomor string, konteksJSON string) (string, error) {
+	k, err := uraiKonteks(konteksJSON)
+	if err != nil {
+		return "", err
+	}
+	c, tujuan, err := b.siapkanKirim(chat)
+	if err != nil {
+		return "", err
+	}
+
+	nomor = strings.TrimPrefix(strings.TrimSpace(nomor), "+")
+	if nomor == "" || nama == "" {
+		return "", errors.New("nama dan nomor harus diisi")
+	}
+
+	vcard := "BEGIN:VCARD\n" +
+		"VERSION:3.0\n" +
+		"N:" + nama + ";;;;\n" +
+		"FN:" + nama + "\n" +
+		"TEL;type=CELL;waid=" + nomor + ":+" + nomor + "\n" +
+		"END:VCARD"
+
+	msg := &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
+		DisplayName: proto.String(nama),
+		Vcard:       proto.String(vcard),
+		ContextInfo: konteksPesan(chat, k, tujuan),
+	}}
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		return "", err
+	}
+
+	b.simpanKiriman(chat, string(resp.ID), Pesan{
+		Jenis:   "kontak",
+		Teks:    nama,
+		VCard:   vcard,
+		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
+	}, k)
+	b.emitUpdate(chat)
+	return string(resp.ID), nil
+}
+
+// TeruskanPesan meneruskan pesan yang sudah ada ke percakapan lain.
+//
+// Yang diteruskan adalah SALINAN isi pesan aslinya, dibungkus
+// penanda "diteruskan". Pesan sekali lihat sengaja DITOLAK: isinya
+// tidak boleh keluar dari aplikasi ini.
+func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (string, error) {
+	c, tujuan, err := b.siapkanKirim(keChat)
+	if err != nil {
+		return "", err
+	}
+
+	asal, err := b.store.ambilSatuPesan(b.jidPesan(dariChat, id), id)
+	if err != nil {
+		return "", fmt.Errorf("pesan asal tidak ditemukan: %w", err)
+	}
+	if asal.SekaliLihat {
+		return "", errors.New("pesan sekali lihat tidak bisa diteruskan")
+	}
+	if asal.Dihapus || asal.Ditahan {
+		// Isinya masih ada di cadangan, tapi meneruskan pesan
+		// yang sudah ditarik berarti menyebarkan isi yang
+		// pengirimnya sudah berusaha hapus.
+		return "", errors.New("pesan yang sudah ditarik tidak bisa diteruskan")
+	}
+
+	ci := &waE2E.ContextInfo{
+		ForwardingScore: proto.Uint32(1),
+		IsForwarded:     proto.Bool(true),
+	}
+
+	var msg *waE2E.Message
+	switch asal.Jenis {
+	case "teks", "":
+		msg = &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+			Text:        proto.String(asal.Teks),
+			ContextInfo: ci,
+		}}
+
+	case "lokasi":
+		// Lokasi tidak punya berkas, jadi tidak perlu diunduh.
+		// Sebelumnya jenis ini jatuh ke cabang media dan ditolak
+		// dengan pesan "media belum diunduh", padahal isinya
+		// sudah lengkap di baris pesan.
+		msg = &waE2E.Message{LocationMessage: &waE2E.LocationMessage{
+			DegreesLatitude:  proto.Float64(asal.Lintang),
+			DegreesLongitude: proto.Float64(asal.Bujur),
+			Name:             optStr(asal.Teks),
+			ContextInfo:      ci,
+		}}
+
+	case "kontak":
+		// Sama seperti lokasi: vCard-nya tersimpan di baris pesan.
+		if asal.VCard == "" {
+			return "", errors.New("isi kartu kontak tidak tersimpan, tidak bisa diteruskan")
+		}
+		msg = &waE2E.Message{ContactMessage: &waE2E.ContactMessage{
+			DisplayName: proto.String(asal.Teks),
+			Vcard:       proto.String(asal.VCard),
+			ContextInfo: ci,
+		}}
+
+	case "poll":
+		// Polling adalah pesan interaktif: suara orang menempel
+		// pada ID pesan aslinya. Menyalinnya sebagai pesan biasa
+		// akan menghasilkan poll yang tidak bisa dipilih.
+		return "", errors.New("polling tidak bisa diteruskan")
+
+	case "gambar", "video", "audio", "dokumen", "stiker":
+		// Media: unggah ulang berkas lokalnya.
+		jalur := filepath.Join(b.dataDir, "media", filepath.Base(asal.MediaBerkas))
+		if asal.MediaBerkas == "" {
+			return "", errors.New("media pesan ini belum diunduh, tidak bisa diteruskan")
+		}
+		data, err := os.ReadFile(jalur)
+		if err != nil {
+			return "", fmt.Errorf("berkas media tidak terbaca: %w", err)
+		}
+		appInfo := whatsmeow.MediaImage
+		switch asal.Jenis {
+		case "video":
+			appInfo = whatsmeow.MediaVideo
+		case "audio":
+			appInfo = whatsmeow.MediaAudio
+		case "dokumen":
+			appInfo = whatsmeow.MediaDocument
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		up, err := c.Upload(ctx, data, appInfo)
+		if err != nil {
+			return "", fmt.Errorf("gagal mengunggah ulang: %w", err)
+		}
+		switch asal.Jenis {
+		case "gambar":
+			msg = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime), Caption: optStr(asal.Teks),
+				ContextInfo: ci,
+			}}
+		case "stiker":
+			// Stiker WAJIB dikirim sebagai StickerMessage. Dulu jenis
+			// ini ikut cabang "gambar", jadi hasil teruskan tampil
+			// sebagai gambar biasa (dengan bingkai) bukan stiker.
+			msg = &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime),
+				// Animated tidak disimpan di basis data; stiker
+				// bergerak yang diteruskan akan tampil sebagai
+				// bingkai pertama (statis). Lebih baik jujur
+				// daripada menandai animasi yang tidak ada.
+				IsAnimated:  proto.Bool(false),
+				ContextInfo: ci,
+			}}
+		case "video":
+			msg = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime), Caption: optStr(asal.Teks),
+				ContextInfo: ci,
+			}}
+		case "audio":
+			msg = &waE2E.Message{AudioMessage: &waE2E.AudioMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime), ContextInfo: ci,
+				PTT: proto.Bool(asal.PTT), Seconds: proto.Uint32(uint32(asal.Durasi)),
+			}}
+		case "dokumen":
+			msg = &waE2E.Message{DocumentMessage: &waE2E.DocumentMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime),
+				FileName: proto.String(asal.MediaNama), Caption: optStr(asal.Teks),
+				ContextInfo: ci,
+			}}
+		default:
+			return "", fmt.Errorf("jenis %q tidak bisa diteruskan", asal.Jenis)
+		}
+	}
+
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		return "", err
+	}
+
+	salinan := asal
+	salinan.SekaliLihat = false
+	salinan.SekaliIsi = false
+	salinan.SekaliDibuka = false
+	salinan.Dihapus = false
+	salinan.Ditahan = false
+	salinan.MediaBerkas = ""
+	b.simpanKiriman(keChat, string(resp.ID), Pesan{
+		Jenis:       salinan.Jenis,
+		Teks:        salinan.Teks,
+		MediaMime:   salinan.MediaMime,
+		MediaNama:   salinan.MediaNama,
+		MediaUkuran: salinan.MediaUkuran,
+		// Lokasi dan kartu kontak tidak punya berkas; isinya
+		// hanya ada di kolom-kolom ini. Tanpa disalin, hasil
+		// teruskan tampil sebagai pesan kosong.
+		Lintang: salinan.Lintang,
+		Bujur:   salinan.Bujur,
+		VCard:   salinan.VCard,
+		Durasi:  salinan.Durasi,
+		PTT:     salinan.PTT,
+	}, KirimKonteks{Teruskan: true})
+
+	// Kalau berkasnya ada di perangkat, salin supaya gelembung
+	// hasil teruskan langsung bisa ditampilkan.
+	if asal.MediaBerkas != "" {
+		sumber := filepath.Join(b.dataDir, "media", filepath.Base(asal.MediaBerkas))
+		if data, err := os.ReadFile(sumber); err == nil {
+			nama := amanNama(string(resp.ID)) + filepath.Ext(asal.MediaBerkas)
+			dir := filepath.Join(b.dataDir, "media")
+			if err := os.WriteFile(filepath.Join(dir, nama), data, 0o600); err == nil {
+				_ = b.store.setMedia(keChat, string(resp.ID), asal.MediaMime, nama, int64(len(data)), false)
+			}
+		}
+	}
+
+	b.emitUpdate(keChat)
+	return string(resp.ID), nil
+}
+
+// HapusUntukSemua menarik pesan dari semua orang.
+//
+// Ini satu-satunya tempat yang memanggil Revoke. Fitur tahan-tarik
+// TIDAK dilewati: pesan yang kita tarik tetap ditandai `dihapus`,
+// dan salinan isinya tetap tersimpan sesuai aturan yang sudah ada.
+func (b *Bridge) HapusUntukSemua(chat string, id string) error {
+	c, tujuan, err := b.siapkanKirim(chat)
+	if err != nil {
+		return err
+	}
+	ctx, batal := konteksKirim()
+	defer batal()
+	if _, err := c.SendMessage(ctx, tujuan,
+		c.BuildRevoke(tujuan, types.EmptyJID, types.MessageID(id))); err != nil {
+		return err
+	}
+	// Baris pesannya bisa tersimpan di JID pasangan (LID/nomor),
+	// bukan di JID yang dipakai menampilkan percakapan.
+	asal := b.jidPesan(chat, id)
+	_, _ = b.store.hapusPesan(asal, id, true)
+	b.perbaruiCuplikan(chat)
+	b.emitUpdate(chat)
+	return nil
+}
+
+// uraiKonteks membaca JSON konteks kirim. String kosong berarti
+// tidak ada konteks.
+func uraiKonteks(s string) (KirimKonteks, error) {
+	var k KirimKonteks
+	if strings.TrimSpace(s) == "" {
+		return k, nil
+	}
+	if err := json.Unmarshal([]byte(s), &k); err != nil {
+		return k, fmt.Errorf("konteks kirim tidak sah: %w", err)
+	}
+	return k, nil
+}
+
+// mimeSuara menentukan flag PTT dan MIME untuk pesan audio yang
+// DIKIRIM. Pesan suara WhatsApp wajib Opus di dalam OGG: klien
+// penerima tidak bisa memutar PTT dengan kodek lain. Jenis lain
+// (mis. m4a) dikirim sebagai audio biasa (PTT=false) supaya tetap
+// bisa diputar; `mime` adalah MIME dasar dari berkasnya.
+//
+// Pemeriksaan memakai ISI berkas ("OpusHead"), bukan hanya ekstensi
+// `.ogg`. Beberapa perangkat menghasilkan Ogg Vorbis saat diminta
+// OGG/Opus; kalau itu dikirim sebagai PTT, penerima melihat "terjadi
+// kesalahan di file audio". Ogg non-Opus tetap dikirim, tapi sebagai
+// audio biasa.
+func mimeSuara(jenis, mime, nama string, data []byte) (ptt bool, hasil string) {
+	if jenis != "suara" || !strings.EqualFold(filepath.Ext(nama), ".ogg") {
+		return false, mime
+	}
+	if !opusDiDalamOgg(data) {
+		return false, mime
+	}
+	return true, "audio/ogg; codecs=opus"
+}
+
+// opusDiDalamOgg melaporkan apakah data Ogg ini memuat paket
+// "OpusHead". Pencarian dibatasi ke awal berkas karena page header
+// Opus selalu yang pertama.
+func opusDiDalamOgg(data []byte) bool {
+	if len(data) < 4 || string(data[:4]) != "OggS" {
+		return false
+	}
+	batas := len(data)
+	if batas > 512 {
+		batas = 512
+	}
+	return strings.Contains(string(data[:batas]), "OpusHead")
+}
+
+// mimeDari menebak tipe MIME dari jenis media dan nama berkas.
+// WhatsApp butuh MIME yang benar; tebakan yang salah membuat
+// penerima gagal membuka berkasnya.
+func mimeDari(jenis, nama string) string {
+	switch strings.ToLower(filepath.Ext(nama)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".png":
+		return "image/png"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	case ".heic", ".heif":
+		return "image/heic"
+	case ".bmp":
+		return "image/bmp"
+	case ".mp4":
+		return "video/mp4"
+	case ".3gp":
+		return "video/3gp"
+	case ".mkv":
+		return "video/x-matroska"
+	case ".webm":
+		return "video/webm"
+	case ".mp3":
+		return "audio/mpeg"
+	case ".ogg", ".opus", ".oga":
+		return "audio/ogg"
+	case ".m4a":
+		return "audio/mp4"
+	case ".aac":
+		return "audio/aac"
+	case ".wav":
+		return "audio/wav"
+	case ".amr":
+		return "audio/amr"
+	case ".flac":
+		return "audio/flac"
+	case ".pdf":
+		return "application/pdf"
+	case ".zip":
+		return "application/zip"
+	case ".doc", ".docx":
+		return "application/msword"
+	case ".xls", ".xlsx":
+		return "application/vnd.ms-excel"
+	case ".ppt", ".pptx":
+		return "application/vnd.ms-powerpoint"
+	case ".txt":
+		return "text/plain"
+	case ".csv":
+		return "text/csv"
+	case ".vcf":
+		return "text/vcard"
+	}
+	switch jenis {
+	case "gambar":
+		return "image/jpeg"
+	case "video":
+		return "video/mp4"
+	case "audio":
+		return "audio/ogg"
+	case "suara":
+		return "audio/mp4"
+	case "stiker":
+		return "image/webp"
+	}
+	return "application/octet-stream"
+}
+
+// optStr mengembalikan pointer string, atau nil kalau kosong.
+func optStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return proto.String(s)
+}

@@ -1,0 +1,133 @@
+package com.whatspett.ui.main
+
+import androidx.lifecycle.ViewModel
+import com.whatspett.bridge.Keadaan
+import com.whatspett.bridge.Pesan
+import com.whatspett.bridge.Whatspett
+import kotlinx.coroutines.flow.StateFlow
+
+class MainScreenViewModel : ViewModel() {
+
+    val keadaan: StateFlow<Keadaan> = Whatspett.keadaan
+
+    fun mulai(dataDir: String, konteks: android.content.Context) = Whatspett.mulai(dataDir, konteks)
+
+    fun buka(jid: String, judul: String) = Whatspett.buka(jid, judul)
+
+    fun tutupPercakapan() = Whatspett.tutupPercakapan()
+
+    fun kirim(jid: String, teks: String, balas: Pesan? = null, edit: Pesan? = null) =
+        Whatspett.kirim(jid, teks, balas, edit)
+
+    fun kirimMedia(jid: String, jenis: String, berkas: String, teks: String, balas: Pesan? = null) =
+        Whatspett.kirimMedia(jid, jenis, berkas, teks, balas)
+
+    fun kirimLokasi(jid: String, lintang: Double, bujur: Double, teks: String) =
+        Whatspett.kirimLokasi(jid, lintang, bujur, teks)
+
+    fun kirimKontak(jid: String, nama: String, nomor: String) =
+        Whatspett.kirimKontak(jid, nama, nomor)
+
+    fun teruskan(p: Pesan, keJid: String) = Whatspett.teruskan(p, keJid)
+
+    fun hapusUntukSemua(jid: String, id: String) = Whatspett.hapusUntukSemua(jid, id)
+
+    fun kirimKetik(jid: String, mengetik: Boolean) = Whatspett.kirimKetik(jid, mengetik)
+
+    fun buatPoll(jid: String, pertanyaan: String, pilihan: List<String>, bisaBanyak: Boolean) =
+        Whatspett.buatPoll(jid, pertanyaan, pilihan, bisaBanyak)
+
+    fun pilihPoll(jid: String, id: String, indeks: List<Int>) = Whatspett.pilihPoll(jid, id, indeks)
+
+    fun bukaSekaliLihat(jid: String, id: String) = Whatspett.bukaSekaliLihat(jid, id)
+
+    fun tutupSekaliLihat() = Whatspett.tutupSekaliLihat()
+
+    fun bintangi(jid: String, id: String, on: Boolean) = Whatspett.bintangi(jid, id, on)
+
+    fun reaksi(jid: String, id: String, emoji: String) = Whatspett.reaksi(jid, id, emoji)
+
+    fun buangLokal(jid: String, id: String) = Whatspett.buangLokal(jid, id)
+
+    fun setArsip(jid: String, on: Boolean) = Whatspett.setArsip(jid, on)
+
+    fun setBisu(jid: String, on: Boolean) = Whatspett.setBisu(jid, on)
+
+    // ---------------- Grup ----------------
+
+    fun muatInfoGrup(jid: String) = Whatspett.muatInfoGrup(jid)
+
+    fun ubahGrup(jid: String, apa: String, nilai: String) = Whatspett.ubahGrup(jid, apa, nilai)
+
+    fun ubahPesertaGrup(jid: String, aksi: String, peserta: List<String>) =
+        Whatspett.ubahPesertaGrup(jid, aksi, peserta)
+
+    fun buatGrup(nama: String, peserta: List<String>) = Whatspett.buatGrup(nama, peserta)
+
+    fun keluarGrup(jid: String) = Whatspett.keluarGrup(jid)
+
+    fun gabungGrup(tautan: String) = Whatspett.gabungGrup(tautan)
+
+    // ---------------- Profil & kontak ----------------
+
+    fun muatKontak() = Whatspett.muatKontak()
+
+    fun muatProfil() = Whatspett.muatProfil()
+
+    fun muatFotoOrang(jid: String) = Whatspett.muatFotoOrang(jid)
+
+    /**
+     * Unduh berkas media yang belum tersimpan (mis. stiker yang
+     * datang lewat riwayat). Tanpa ini, gelembungnya hanya
+     * menampilkan tulisan "belum terunduh" tanpa jalan keluar.
+     */
+    fun unduhMedia(jid: String, id: String) = Whatspett.unduhMedia(jid, id)
+
+    fun simpanKontak(nama: String, nomor: String) = Whatspett.simpanKontak(nama, nomor)
+
+    /**
+     * Menyalin nama dari buku telepon HP. WhatsApp menampilkan nama
+     * dari sana, jadi tanpa langkah ini nama kontak di sini berbeda
+     * dari WhatsApp asli.
+     */
+    suspend fun imporBukuTelepon(): Boolean = Whatspett.imporBukuTelepon()
+
+    fun ubahNamaKontak(jid: String, nama: String) = Whatspett.ubahNamaKontak(jid, nama)
+
+    fun blokirKontak(jid: String, blokir: Boolean) = Whatspett.blokirKontak(jid, blokir)
+
+    fun setStatusSaya(teks: String) = Whatspett.setStatusSaya(teks)
+
+    fun setNamaSaya(nama: String) = Whatspett.setNamaSaya(nama)
+
+    /** Meminta HP primer mengunggah potongan riwayat lama. */
+    fun mintaRiwayat(chat: String) = Whatspett.mintaRiwayat(chat)
+
+    fun setFotoGrup(jid: String, berkas: String) = Whatspett.setFotoGrup(jid, berkas)
+
+    // ---------------- Pencarian & bintang ----------------
+
+    fun cariPesan(kueri: String) = Whatspett.cariPesan(kueri)
+
+    fun bersihkanCari() = Whatspett.bersihkanCari()
+
+    fun muatBerbintang() = Whatspett.muatBerbintang()
+
+    fun muatStatus() = Whatspett.muatStatus()
+
+    fun cekNomor(nomor: String) = Whatspett.cekNomor(nomor)
+
+    // ---------------- Saluran ----------------
+
+    fun muatSaluran() = Whatspett.muatSaluran()
+
+    fun ikutiSaluran(tautan: String) = Whatspett.ikutiSaluran(tautan)
+
+    fun segarkan() = Whatspett.segarkan()
+
+    fun keluar() = Whatspett.keluar()
+
+    fun bersihkanGalat() = Whatspett.bersihkanGalat()
+
+    fun tampilkanGalat(pesan: String) = Whatspett.tampilkanGalat(pesan)
+}

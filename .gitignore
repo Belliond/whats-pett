@@ -1,0 +1,51 @@
+# =========================================================
+#  Lokal / tidak untuk publik
+# =========================================================
+.perkakas/
+.mlai/
+.opencode/
+*.bak-mlai
+*.bak
+
+# Android: hasil build & konfigurasi lokal
+android/.gradle/
+android/.idea/
+android/build/
+android/app/build/
+android/local.properties
+*.iml
+android/app/libs/
+android/app/whatspett.keystore
+*.keystore
+*.jks
+
+# Go
+go/whatspett
+*.exe
+
+# Hasil build
+*.apk
+*.aar
+WhatsPett.apk
+app-release.apk
+app-debug.apk
+
+# Data aplikasi, sesi, dan kredensial (JANGAN diunggah)
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+*.pid
+alat/uji-baileys/
+**/auth/creds.json
+
+# Desain & tangkapan layar berisi percakapan pribadi
+design/
+pratinjau/
+alat/uji_gambar.jpg
+
+# Python
+__pycache__/
+*.pyc
