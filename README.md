@@ -176,6 +176,9 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
   **Setujui** atau **Tolak**
 - ✅ **Buat ulang tautan undangan** — tautan lama berhenti berlaku (admin),
   dengan konfirmasi lebih dulu
+- ✅ **Pesan sistem grup** — anggota masuk/keluar dan naik/turun admin
+  tercatat sebagai pil kecil di tengah percakapan (lokal, bukan pesan
+  terkirim)
 
 **Profil & kontak:**
 

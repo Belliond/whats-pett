@@ -237,6 +237,7 @@ func (b *Bridge) tanganiInfoGrup(v *events.GroupInfo) {
 	// siapa yang masuk/keluar/dinaikkan. Daftar penuhnya diambil
 	// ulang lewat GetGroupInfo saat layar info grup dibuka.
 	if len(v.Join) > 0 || len(v.Leave) > 0 || len(v.Promote) > 0 || len(v.Demote) > 0 {
+		b.simpanSistemGrup(v)
 		go func() {
 			if err := b.MuatInfoGrup(jid); err != nil {
 				b.catatGalat("muat info grup: " + err.Error())
@@ -244,6 +245,84 @@ func (b *Bridge) tanganiInfoGrup(v *events.GroupInfo) {
 		}()
 	}
 	b.emitUpdate(jid)
+}
+
+// sebutUser mengembalikan nama yang layak ditampilkan untuk satu JID,
+// jatuh ke nomor telepon kalau namanya belum dikenal.
+func (b *Bridge) sebutUser(jid string) string {
+	if n := b.namaTerbaik(jid); n != "" {
+		return n
+	}
+	if j, err := types.ParseJID(jid); err == nil && j.User != "" {
+		return "+" + j.User
+	}
+	return "Seseorang"
+}
+
+// simpanSistemGrup mencatat kejadian grup (anggota masuk/keluar,
+// naik/turun admin) sebagai pesan sistem supaya percakapan punya
+// jejaknya, seperti WhatsApp. Aktornya dipakai kalau ada: "Budi
+// menambahkan Andi" lebih jelas daripada "Andi bergabung".
+//
+// ID-nya turunan dari waktu+aksi+orang sehingga event yang diputar
+// ulang tidak menghasilkan baris kembar (simpanPesan mengabaikan
+// bentrokan untuk pesan biasa).
+func (b *Bridge) simpanSistemGrup(v *events.GroupInfo) {
+	chat := v.JID.String()
+	ms := v.Timestamp.UnixMilli()
+	if ms <= 0 {
+		ms = time.Now().UnixMilli()
+	}
+	aktor := ""
+	if v.Sender != nil {
+		aktor = v.Sender.String()
+		if v.SenderPN != nil {
+			aktor = v.SenderPN.String()
+		}
+		aktor = b.sebutUser(aktor)
+	}
+	ada := false
+	simpan := func(aksi string, orang types.JID, teks string) {
+		id := fmt.Sprintf("sys-%d-%s-%s", ms, aksi, orang.String())
+		if _, err := b.store.simpanPesan(Pesan{
+			ChatJID: chat, ID: id, Waktu: ms, Jenis: "sistem", Teks: teks,
+		}, false); err != nil {
+			b.catatGalat("simpan pesan sistem: " + err.Error())
+			return
+		}
+		ada = true
+	}
+	for _, j := range v.Join {
+		teks := b.sebutUser(j.String()) + " bergabung"
+		if aktor != "" {
+			teks = aktor + " menambahkan " + b.sebutUser(j.String())
+		}
+		simpan("join", j, teks)
+	}
+	for _, j := range v.Leave {
+		teks := b.sebutUser(j.String()) + " keluar"
+		if aktor != "" {
+			teks = aktor + " mengeluarkan " + b.sebutUser(j.String())
+		}
+		simpan("leave", j, teks)
+	}
+	for _, j := range v.Promote {
+		teks := b.sebutUser(j.String()) + " jadi admin"
+		if aktor != "" {
+			teks = aktor + " menjadikan " + b.sebutUser(j.String()) + " admin"
+		}
+		simpan("naik", j, teks)
+	}
+	for _, j := range v.Demote {
+		teks := b.sebutUser(j.String()) + " tidak lagi admin"
+		if aktor != "" {
+			teks = aktor + " memberhentikan " + b.sebutUser(j.String()) + " sebagai admin"
+		}
+		simpan("turun", j, teks)
+	}
+	if ada {
+		b.perbaruiCuplikan(chat)
+	}
 }
 
 // simpanAnggotaGrup mengganti daftar anggota satu grup.

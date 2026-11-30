@@ -135,3 +135,11 @@ nomor, blokir, view-once permanen, tahan-tarik.
   Masih ditunda dengan alasan di "Batas": pratinjau tautan (SSRF), video
   bulat/GIF, komunitas, pesan terjadwal, pulihkan manual, broadcast/label,
   multi-akun, balas cepat notifikasi, pesan sistem grup.
+- **Batch 7** — selesai: **pesan sistem grup**. `events.GroupInfo` yang
+  membawa `Join`/`Leave`/`Promote`/`Demote` dicatat sebagai pesan
+  `jenis = "sistem"` ("Budi menambahkan Andi", "Andi keluar", "Andi
+  jadi admin") dan tampil sebagai pil di tengah percakapan, bukan
+  gelembung. ID pesan diturunkan dari waktu+aksi+orang sehingga event
+  yang diputar ulang tidak menghasilkan baris kembar; cuplikan daftar
+  chat ikut diperbarui. Uji: `sistem_test.go` (`TestSimpanSistemGrup` —
+  isi, jenis, dan anti-kembar).

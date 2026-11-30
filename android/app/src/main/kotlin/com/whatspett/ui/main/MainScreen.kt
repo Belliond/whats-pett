@@ -2497,7 +2497,7 @@ private fun BarisStatus(jid: String, daftar: List<Pesan>) {
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                if (terbaru.jenis == "teks") terbaru.teks.take(48) else labelJenis(terbaru.jenis),
+                if (terbaru.jenis == "teks" || terbaru.jenis == "sistem") terbaru.teks.take(48) else labelJenis(terbaru.jenis),
                 style = MaterialTheme.typography.bodySmall,
                 color = W_TeksKedua,
                 maxLines = 1,
@@ -3907,6 +3907,28 @@ private fun Gelembung(
 ) {
     val g = LocalGelembung.current
     val sendiri = p.dariSaya
+    // Pesan sistem grup (anggota masuk/keluar, admin): bukan
+    // gelembung, cukup pil kecil di tengah pita.
+    if (p.jenis == "sistem") {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                p.teks,
+                style = MaterialTheme.typography.labelSmall,
+                color = W_TeksKedua,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(W_KacaNaik)
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+        }
+        return
+    }
     val warnaMasuk = if (grup && !sendiri) warnaGelembung(p.pengirim) else g.masuk
     // Warna teks isi pesan. Dipakai juga oleh keterangan foto, yang
     // digambar di sini (bukan di dalam IsiPesan) supaya lebarnya
