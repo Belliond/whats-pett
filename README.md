@@ -138,6 +138,10 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
   (potong persegi 512×512 WebP)
 - ✅ **Ekspor chat** — seluruh percakapan jadi berkas teks yang bisa
   dibagikan; isi tahanan/sekali-lihat tetap mengikuti aturan tampilan
+- ✅ **Pratinjau tautan** — pesan teks yang membawa kartu tautan (judul,
+  deskripsi, URL) dari WhatsApp menampilkannya di bawah teks; ketuk untuk
+  membuka di peramban. Metadata berasal dari server WhatsApp, jadi tidak
+  ada halaman web yang diambil dari HP ini. Gambar mini belum ditampilkan
 
 **Chat & daftar:**
 

@@ -92,6 +92,14 @@ data class Pesan(
     val bujur: Double = 0.0,
     val vcard: String = "",
     val poll: Poll? = null,
+    val pratinjau: Pratinjau? = null,
+)
+
+@Serializable
+data class Pratinjau(
+    val url: String = "",
+    val judul: String = "",
+    val deskripsi: String = "",
 )
 
 /**

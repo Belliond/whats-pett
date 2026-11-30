@@ -16,6 +16,7 @@ package mobile
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -94,6 +95,18 @@ type Pesan struct {
 	VCard string `json:"vcard,omitempty"`
 	// Pertanyaan polling; kosong untuk pesan biasa.
 	Poll *Poll `json:"poll,omitempty"`
+	// Pratinjau tautan yang dikirim WhatsApp bersama pesannya. Isinya
+	// metadata yang SUDAH disiapkan server (judul/deskripsi/URL),
+	// bukan hasil mengambil halaman web sendiri — jadi tidak ada
+	// permintaan jaringan yang bisa disalahgunakan (SSRF).
+	Pratinjau *Pratinjau `json:"pratinjau,omitempty"`
+}
+
+// Pratinjau adalah kartu tautan yang menempel di pesan teks.
+type Pratinjau struct {
+	URL       string `json:"url,omitempty"`
+	Judul     string `json:"judul,omitempty"`
+	Deskripsi string `json:"deskripsi,omitempty"`
 }
 
 // Reaksi adalah satu emoji dari satu pengirim.
@@ -411,6 +424,10 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	{"pesan", "media_kunci", "blob"},
 	{"pesan", "media_sha", "blob"},
 	{"pesan", "media_enc_sha", "blob"},
+
+	// Kartu pratinjau tautan (JSON: url/judul/deskripsi) yang
+	// menempel di pesan teks.
+	{"pesan", "pratinjau", "text"},
 }
 
 // adaKolom melaporkan apakah `tabel`.`kolom` sudah ada.
@@ -706,8 +723,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			jenis, teks, ptt, media_durasi,
 			balas_id, balas_pengirim, balas_teks, diteruskan,
 			sekali_lihat, pernah_sekali_lihat,
-			lintang, bujur, vcard, status)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			lintang, bujur, vcard, status, pratinjau)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(chat_jid, id) do update set
 			pengirim = excluded.pengirim,
 			pengirim_nama = excluded.pengirim_nama,
@@ -740,7 +757,7 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 		b2i(diteruskan),
 		b2i(p.SekaliLihat), b2i(p.SekaliLihat),
 		nullLintang(p.Lintang), nullLintang(p.Bujur), nullStr(p.VCard),
-		p.Status)
+		p.Status, pratinjauTeks(p.Pratinjau))
 	if err != nil {
 		return false, err
 	}
@@ -1058,7 +1075,9 @@ const kolomTampil = `
 	p.ptt, p.media_durasi, p.bintang, p.diteruskan, p.dihapus, p.ditahan,
 	p.sekali_lihat, p.sekali_isi, p.sekali_dibuka,
 	p.status, p.edit_waktu,
-	coalesce(p.lintang, 0), coalesce(p.bujur, 0), coalesce(p.vcard, '')`
+	coalesce(p.lintang, 0), coalesce(p.bujur, 0), coalesce(p.vcard, ''),
+	case when p.dihapus = 1 or p.sekali_lihat = 1 then null
+	     else p.pratinjau end`
 
 func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var p Pesan
@@ -1069,6 +1088,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var status, editWaktu int
 	var lintang, bujur float64
 	var vcard string
+	var pratinjau sql.NullString
 
 	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
 		&p.Jenis, &p.Teks,
@@ -1076,7 +1096,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		&berkas, &mime, &nama, &ukuran,
 		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
 		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
-		&status, &editWaktu, &lintang, &bujur, &vcard)
+		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau)
 	if err != nil {
 		return p, err
 	}
@@ -1100,6 +1120,12 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	p.Lintang = lintang
 	p.Bujur = bujur
 	p.VCard = vcard
+	if pratinjau.Valid && pratinjau.String != "" {
+		var pv Pratinjau
+		if err := json.Unmarshal([]byte(pratinjau.String), &pv); err == nil {
+			p.Pratinjau = &pv
+		}
+	}
 	return p, nil
 }
 
@@ -1228,6 +1254,20 @@ func nullInt(n int64) any {
 		return nil
 	}
 	return n
+}
+
+// pratinjauTeks menyimpan kartu tautan sebagai JSON. Pratinjau
+// kosong disimpan sebagai NULL supaya pesan biasa tidak membawa
+// beban tambahan.
+func pratinjauTeks(p *Pratinjau) any {
+	if p == nil || (p.URL == "" && p.Judul == "" && p.Deskripsi == "") {
+		return nil
+	}
+	b, err := json.Marshal(p)
+	if err != nil {
+		return nil
+	}
+	return string(b)
 }
 
 // nullLintang mengubah 0 menjadi NULL untuk koordinat. Koordinat

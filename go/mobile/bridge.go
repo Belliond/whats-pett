@@ -1187,6 +1187,15 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 		if out.pesan.Teks != "" {
 			out.pesan.Jenis = "teks"
 		}
+		// Kartu pratinjau tautan: WhatsApp mengirim judul,
+		// deskripsi, dan URL yang SUDAH diambil servernya. Tidak
+		// ada halaman web yang diambil dari HP ini.
+		if et := m.GetExtendedTextMessage(); et != nil && et.GetMatchedText() != "" {
+			pv := &Pratinjau{URL: et.GetMatchedText(), Judul: et.GetTitle(), Deskripsi: et.GetDescription()}
+			if pv.Judul != "" || pv.Deskripsi != "" || pv.URL != "" {
+				out.pesan.Pratinjau = pv
+			}
+		}
 	}
 
 	// Pesan tanpa isi apa pun tidak disimpan.

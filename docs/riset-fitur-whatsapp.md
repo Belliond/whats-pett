@@ -132,9 +132,9 @@ nomor, blokir, view-once permanen, tahan-tarik.
   punya tipe whatsmeow dan hanya menawarkan nilai sah. **Verifikasi dua
   langkah tidak mungkin**: whatsmeow tidak punya API
   `SetTwoStepVerification`/2FA, jadi didokumentasikan sebagai batas.
-  Masih ditunda dengan alasan di "Batas": pratinjau tautan (SSRF), video
-  bulat/GIF, komunitas, pesan terjadwal, pulihkan manual, broadcast/label,
-  multi-akun, balas cepat notifikasi, pesan sistem grup.
+  Masih ditunda dengan alasan di "Batas": video bulat/GIF, komunitas,
+  pesan terjadwal, pulihkan manual, broadcast/label, multi-akun, balas
+  cepat notifikasi.
 - **Batch 7** — selesai: **pesan sistem grup**. `events.GroupInfo` yang
   membawa `Join`/`Leave`/`Promote`/`Demote` dicatat sebagai pesan
   `jenis = "sistem"` ("Budi menambahkan Andi", "Andi keluar", "Andi
@@ -143,3 +143,12 @@ nomor, blokir, view-once permanen, tahan-tarik.
   yang diputar ulang tidak menghasilkan baris kembar; cuplikan daftar
   chat ikut diperbarui. Uji: `sistem_test.go` (`TestSimpanSistemGrup` —
   isi, jenis, dan anti-kembar).
+- **Batch 8** — selesai: **pratinjau tautan** (tampilan). WhatsApp
+  mengirim judul/deskripsi/URL kaya di `ExtendedTextMessage`; metadata itu
+  disimpan sebagai satu kolom JSON `pesan.pratinjau` dan dirender sebagai
+  kartu di bawah teks (ketuk → peramban). **Tidak** mengambil halaman web
+  sendiri, jadi tidak ada risiko SSRF. Kalau isi pesan hanya tautan dan
+  kartunya membawa URL yang sama, teks mentah tidak diulang. Gambar mini
+  belum dibuat (butuh jalur unduh thumbnail terpisah). Uji:
+  `pratinjau_test.go` (`TestPratinjauTautan`, `TestPratinjauKosong`) +
+  migrasi kolom lewat `TestMigrasiSemuaKolomTambahan`.

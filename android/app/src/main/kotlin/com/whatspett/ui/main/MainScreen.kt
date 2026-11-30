@@ -163,6 +163,7 @@ import com.whatspett.bridge.Kontak
 import com.whatspett.bridge.MintaGabung
 import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Poll
+import com.whatspett.bridge.Pratinjau
 import com.whatspett.bridge.Saluran
 import com.whatspett.bridge.SekaliTampil
 import com.whatspett.bridge.SetelanPrivasi
@@ -4613,12 +4614,25 @@ private fun IsiPesan(
         }
 
         else -> {
-            Text(
-                p.teks,
-                style = MaterialTheme.typography.bodyMedium,
-                color = warnaTeks,
-                fontStyle = if (p.ditahan || p.dihapus) FontStyle.Italic else FontStyle.Normal,
-            )
+            // Kalau isi pesan hanya tautan dan pratinjaunya sudah
+            // membawa URL yang sama, teks mentahnya tidak diulang:
+            // kartu di bawah sudah mewakilinya (seperti WhatsApp).
+            val pv = p.pratinjau
+            val hanyaTautan = pv != null && pv.url.isNotEmpty() &&
+                p.teks.trim() == pv.url &&
+                (pv.judul.isNotEmpty() || pv.deskripsi.isNotEmpty())
+            if (!hanyaTautan) {
+                Text(
+                    p.teks,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = warnaTeks,
+                    fontStyle = if (p.ditahan || p.dihapus) FontStyle.Italic else FontStyle.Normal,
+                )
+            }
+            if (pv != null && (pv.url.isNotEmpty() || pv.judul.isNotEmpty())) {
+                Spacer(Modifier.height(4.dp))
+                KartuPratinjau(pv, warnaTeks)
+            }
             if (p.editWaktu > 0) {
                 Text(
                     "diedit",
@@ -4916,6 +4930,69 @@ private fun KartuDokumen(p: Pesan, sendiri: Boolean) {
                     .joinToString(" • "),
                 style = MaterialTheme.typography.labelSmall,
                 color = if (sendiri) g.metaKeluar else g.metaMasuk,
+            )
+        }
+    }
+}
+
+/**
+ * Kartu pratinjau tautan di dalam gelembung teks. Isinya metadata
+ * yang dikirim WhatsApp bersama pesannya — tidak ada halaman web
+ * yang diambil dari HP ini. Ketuk untuk membuka tautannya di
+ * peramban.
+ */
+@Composable
+private fun KartuPratinjau(pv: Pratinjau, warnaTeks: Color) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier
+            .widthIn(max = 280.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.10f))
+            .then(
+                if (pv.url.isNotEmpty()) {
+                    Modifier.clickable {
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse(pv.url),
+                                ),
+                            )
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+            .padding(8.dp),
+    ) {
+        if (pv.judul.isNotEmpty()) {
+            Text(
+                pv.judul,
+                style = MaterialTheme.typography.labelLarge,
+                color = warnaTeks,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (pv.deskripsi.isNotEmpty()) {
+            Text(
+                pv.deskripsi,
+                style = MaterialTheme.typography.bodySmall,
+                color = warnaTeks.copy(alpha = 0.75f),
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (pv.url.isNotEmpty()) {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                pv.url,
+                style = MaterialTheme.typography.labelSmall,
+                color = W_Langit,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
