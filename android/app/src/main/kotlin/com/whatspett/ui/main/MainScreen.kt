@@ -3055,7 +3055,7 @@ private fun Percakapan(
                 ) {
                     itemsIndexed(
                         items = baris,
-                        key = { _, b -> when (b) { is Baris.Hari -> "h:${b.label}"; is Baris.Isi -> b.p.id } },
+                        key = { _, b -> when (b) { is Baris.Hari -> "h:${b.label}"; is Baris.Isi -> "${b.p.chatJid}|${b.p.id}" } },
                     ) { i, b ->
                         when (b) {
                             is Baris.Hari -> PemisahHari(b.label)

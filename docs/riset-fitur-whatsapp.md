@@ -152,3 +152,11 @@ nomor, blokir, view-once permanen, tahan-tarik.
   belum dibuat (butuh jalur unduh thumbnail terpisah). Uji:
   `pratinjau_test.go` (`TestPratinjauTautan`, `TestPratinjauKosong`) +
   migrasi kolom lewat `TestMigrasiSemuaKolomTambahan`.
+- **Perbaikan (uji perangkat 1 Des)** — membuka grup **HMNM** melempar
+  `IllegalArgumentException: Key ... was already used` dari `LazyColumn`.
+  Sebabnya: satu pesan yang tersimpan di bawah DUA bentuk JID (nomor &
+  LID) muncul dua kali dari `ambilPesanDariJids`, dan kunci barisnya hanya
+  `id`. Sekarang baris ber-ID sama dibuang (`gabung.go`) dan kunci baris
+  memakai `chatJid|id`. Uji: `kembar_test.go`
+  (`TestPesanGabunganTanpaKembar`). Diverifikasi di perangkat: HMNM
+  terbuka, pesan tampil, tanpa `FATAL EXCEPTION`.

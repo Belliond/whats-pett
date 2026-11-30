@@ -387,10 +387,22 @@ func (s *Store) ambilPesanDariJids(jids []string, batas int) ([]Pesan, error) {
 	defer rows.Close()
 
 	out := make([]Pesan, 0, 64)
+	dilihat := make(map[string]bool, 64)
 	for rows.Next() {
 		p, err := bacaPesan(rows)
 		if err != nil {
 			return nil, err
+		}
+		// Satu pesan bisa tersimpan di bawah DUA bentuk JID (nomor
+		// dan LID) yang digabung di sini. ID pesan unik di seluruh
+		// WhatsApp, jadi baris dengan ID sama adalah pesan yang
+		// sama: buang yang kembar supaya tidak tampil dua kali —
+		// dan supaya kunci `LazyColumn` tetap unik.
+		if p.ID != "" {
+			if dilihat[p.ID] {
+				continue
+			}
+			dilihat[p.ID] = true
 		}
 		out = append(out, p)
 	}
