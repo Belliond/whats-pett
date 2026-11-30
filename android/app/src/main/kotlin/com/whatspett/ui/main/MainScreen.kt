@@ -289,6 +289,8 @@ fun MainScreen(
         onMuatInfoPesan = viewModel::muatInfoPesan,
         onTutupInfoPesan = viewModel::tutupInfoPesan,
         onSematkan = viewModel::sematkanPesan,
+        onEksporChat = viewModel::eksporChat,
+        onSelesaiEkspor = viewModel::selesaiEkspor,
         modifier = modifier,
     )
 }
@@ -344,9 +346,35 @@ private fun Isi(
     onMuatInfoPesan: (String, String) -> Unit,
     onTutupInfoPesan: () -> Unit,
     onSematkan: (String, String, Boolean) -> Unit,
+    onEksporChat: (String) -> Unit,
+    onSelesaiEkspor: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
+        // Berkas ekspor chat yang sudah siap: buka lembar "bagikan".
+        // Dibersihkan dari keadaan segera setelahnya agar tidak
+        // terpicu ulang saat recompose.
+        val ctxEkspor = LocalContext.current
+        LaunchedEffect(k.eksporBerkas) {
+            val jalur = k.eksporBerkas
+            if (jalur.isNotEmpty()) {
+                runCatching {
+                    val f = File(jalur)
+                    val uri = FileProvider.getUriForFile(
+                        ctxEkspor, ctxEkspor.packageName + ".fileprovider", f,
+                    )
+                    val niat = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    ctxEkspor.startActivity(
+                        android.content.Intent.createChooser(niat, "Ekspor chat"),
+                    )
+                }
+                onSelesaiEkspor()
+            }
+        }
         Latar()
 
         BackHandler(enabled = k.terbuka != null || k.sekali != null) {
@@ -429,6 +457,7 @@ private fun Isi(
                     onMuatInfoPesan = onMuatInfoPesan,
                     onTutupInfoPesan = onTutupInfoPesan,
                     onSematkan = onSematkan,
+                    onEksporChat = onEksporChat,
                 )
             }
         }
@@ -813,6 +842,7 @@ private fun KepalaBeranda(
 ) {
     var menu by remember { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
+    var dialogSimpan by remember { mutableStateOf(false) }
 
     // Blokir tangkapan layar (FLAG_SECURE). Langsung berlaku dan
     // diingat antar-jalankan.
@@ -902,6 +932,11 @@ private fun KepalaBeranda(
                         onClick = { menu = false; aturBlokirTangkap(!blokirTangkap) },
                     )
                     DropdownMenuItem(
+                        text = { Text("Penyimpanan") },
+                        leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                        onClick = { menu = false; dialogSimpan = true },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Keluar dari tautan") },
                         leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null) },
                         onClick = { menu = false; konfirmasiKeluar = true },
@@ -924,6 +959,59 @@ private fun KepalaBeranda(
             },
         )
     }
+
+    if (dialogSimpan) {
+        // Dihitung sekali saat dialog dibuka, bukan tiap recompose.
+        val ukuran = remember {
+            listOf(
+                "Basis data" to File(ctxAman.filesDir, "whatspett.db").length(),
+                "Media" to ukuranFolder(File(ctxAman.filesDir, "media")),
+                "Cadangan" to ukuranFolder(File(ctxAman.filesDir, "cadangan")),
+                "Cache" to ukuranFolder(ctxAman.cacheDir),
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { dialogSimpan = false },
+            title = { Text("Penyimpanan") },
+            text = {
+                Column {
+                    ukuran.forEach { (label, b) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                            Text(label, modifier = Modifier.weight(1f))
+                            Text(ukuranTeks(b), color = W_TeksKedua)
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Cache aman dihapus. Media dan cadangan adalah data pesan, jadi tidak dihapus dari sini.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksKedua,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ctxAman.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                    dialogSimpan = false
+                }) { Text("Hapus cache") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogSimpan = false }) { Text("Tutup") }
+            },
+        )
+    }
+}
+
+/** Jumlah ukuran semua berkas di dalam folder (0 kalau tidak ada). */
+private fun ukuranFolder(f: File): Long =
+    if (f.exists()) f.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+
+/** Ukuran dalam satuan yang mudah dibaca. */
+private fun ukuranTeks(b: Long): String = when {
+    b >= 1024L * 1024 * 1024 -> "%.1f GB".format(b / (1024.0 * 1024 * 1024))
+    b >= 1024L * 1024 -> "%.1f MB".format(b / (1024.0 * 1024))
+    b >= 1024L -> "%.0f KB".format(b / 1024.0)
+    else -> "$b B"
 }
 
 @Composable
@@ -2087,6 +2175,7 @@ private fun Percakapan(
     onMuatInfoPesan: (String, String) -> Unit,
     onTutupInfoPesan: () -> Unit,
     onSematkan: (String, String, Boolean) -> Unit,
+    onEksporChat: (String) -> Unit,
 ) {
     val jid = k.terbuka ?: return
     val ctx = LocalContext.current
@@ -2513,6 +2602,7 @@ private fun Percakapan(
                     }
                 },
                 onMuatRiwayat = { onMintaRiwayat(jid) },
+                onEkspor = { onEksporChat(jid) },
             )
         }
 
@@ -3011,6 +3101,7 @@ private fun KepalaPercakapan(
     onUbahNama: (() -> Unit)? = null,
     onInfo: () -> Unit,
     onMuatRiwayat: () -> Unit,
+    onEkspor: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
 
@@ -3092,6 +3183,11 @@ private fun KepalaPercakapan(
                     text = { Text("Muat pesan lama") },
                     leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
                     onClick = { menu = false; onMuatRiwayat() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Ekspor chat") },
+                    leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
+                    onClick = { menu = false; onEkspor() },
                 )
             }
         }

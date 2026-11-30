@@ -278,6 +278,8 @@ data class Keadaan(
     val infoPesan: List<TandaTerima> = emptyList(),
     /** Pesan yang tersemat di percakapan yang sedang dibuka. */
     val semat: Pesan? = null,
+    /** Jalur berkas hasil ekspor chat yang siap dibagikan. */
+    val eksporBerkas: String = "",
 )
 
 /**
@@ -1372,6 +1374,34 @@ object Whatspett : Listener {
                 }
             muatPesan(jid)
         }
+    }
+
+    /**
+     * Menulis seluruh percakapan ke berkas cache lalu menandainya
+     * siap dibagikan. UI yang membuka lembar "bagikan".
+     */
+    fun eksporChat(jid: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching {
+                val isi = b.eksporChat(jid)
+                val ctx = konteksApp ?: error("konteks aplikasi belum siap")
+                val aman = jid.replace(Regex("[^A-Za-z0-9]+"), "_")
+                val f = java.io.File(
+                    ctx.cacheDir,
+                    "ekspor_${aman}_${System.currentTimeMillis()}.txt",
+                )
+                f.writeText(isi)
+                _keadaan.value = _keadaan.value.copy(eksporBerkas = f.absolutePath)
+            }.onFailure {
+                _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengekspor chat")
+            }
+        }
+    }
+
+    /** Dipanggil UI setelah lembar bagikan dibuka. */
+    fun selesaiEkspor() {
+        _keadaan.update { it.copy(eksporBerkas = "") }
     }
 
     /** Ubah nama berkas media di database jadi jalur penuh. */
