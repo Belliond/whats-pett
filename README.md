@@ -123,12 +123,27 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 - ✅ **Polling** — buat, pilih, dan lihat hasil (suara dikunci ke teks pilihan
   lewat SHA-256, karena WhatsApp mengirim hash, bukan teks)
 - ✅ **Pencarian pesan** — tidak pernah mengembalikan isi sekali lihat
+- ✅ **Saring hasil pencarian** — Semua, Media (gambar/video/stiker),
+  Tautan, Dokumen
+- ✅ **Draf per percakapan** — teks yang belum dikirim diingat saat
+  berpindah chat
+- ✅ **Pembatas "Pesan belum dibaca"** — chat dibuka tepat di pesan
+  pertama yang belum dibaca, plus tombol **gulir ke bawah**
+- ✅ **Info pesan** — di grup, lihat siapa saja yang sudah membaca
+  pesan yang kamu kirim
+- ✅ **Import paket stiker `.wastickers`** dan **buat stiker dari gambar**
+  (potong persegi 512×512 WebP)
 
 **Chat & daftar:**
 
 - ✅ **Sematkan chat**, **hitung belum dibaca**, tandai dibaca
 - ✅ **Foto profil** diunduh **per baris yang tampil** (lazy, tidak memblokir
   daftar) — untuk daftar chat maupun pengirim di grup
+
+**Privasi:**
+
+- ✅ **Blokir tangkapan layar** (`FLAG_SECURE`) — nyalakan/matikan dari menu
+  utama; pilihannya diingat
 
 **Grup:**
 

@@ -81,3 +81,24 @@ nomor, blokir, view-once permanen, tahan-tarik.
 - Panggilan suara/video: whatsmeow tidak punya call stack. Jangan dijadwalkan.
 - Status/Story unggah: jalur berisiko/tidak stabil di whatsmeow. Tunda.
 - Saluran/Newsletter: tetap terbatas sampai pengurai "argo" membaik.
+
+## Progres
+
+- **Batch 1** — selesai: draf per chat, pembatas & lompat belum dibaca,
+  tombol gulir ke bawah, saring hasil cari (media/tautan/dokumen), info
+  pesan (dibaca oleh, per anggota grup). Draf disimpan di
+  `SharedPreferences("draf_pesan")`; tanda terima di tabel `tanda_terima`.
+  Ditunda: pratinjau tautan (butuh ambil OpenGraph di jaringan; risiko
+  SSRF) dan sematkan pesan (butuh `ProtocolMessage` pin di Go). Format
+  composer tidak perlu ditambah: markup WhatsApp (`*tebal*`, `_miring_`,
+  `~coret~`, ``` `kode` ```) memang diketik langsung.
+- **Batch 2** — selesai: import `.wastickers` (ZIP → `*.webp`, aman dari
+  zip slip) dan buat stiker dari gambar (potong persegi 512×512 WebP).
+  Caption dokumen sudah didukung oleh jalur kirim yang ada; media pesan
+  baru sudah diunduh otomatis. Ditunda: video bulat/GIF (perlu
+  perekaman + konversi) dan manajemen penyimpanan.
+- **Batch 3** — sebagian: blokir tangkapan layar (`FLAG_SECURE`, toggle
+  di menu utama). Ditunda sampai bisa diuji di perangkat: app lock/chat
+  lock (risiko mengunci pengguna), komunitas, permintaan gabung, privasi,
+  2FA/perangkat tertaut (butuh kerja Go).
+- **Batch 4** — belum dimulai.
