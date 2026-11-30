@@ -2,10 +2,16 @@
 
 package com.whatspett.ui.main
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.util.LruCache
+import android.view.Surface
+import android.view.TextureView
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -25,6 +31,7 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -4368,29 +4375,24 @@ private fun Gelembung(
     // termasuk saat berkasnya belum terunduh, supaya tidak jadi
     // gelembung kosong berisi jam saja.
     val stiker = p.jenis == "stiker"
-    // Foto/video: gelembung rapat mengelilingi media.
-    val bingkaiMedia = !stiker &&
+    // Semua media bergambar (foto, video, video bulat, GIF) yang
+    // berkasnya sudah ada digambar sebagai BINGKAI: gelembung rapat
+    // mengelilingi medianya, bukan baris teks. Dulu hanya foto yang
+    // masuk ke sini; video/ptv/gif jatuh ke cabang "sisanya" dan
+    // tampil sebagai baris teks — akar keluhan "video bulat kok
+    // bentuknya file".
+    val tampilMedia = !stiker && p.poll == null && !p.sekaliLihat && !(p.dihapus && !p.ditahan) &&
         (p.jenis == "gambar" || p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif") &&
         p.mediaBerkas.isNotEmpty()
-    // Foto: jam + centang DITUMPUK di pojok kanan bawah gambar,
-    // seperti WhatsApp. Dulu syaratnya juga `p.teks.isEmpty()`,
-    // sehingga foto BERKETERANGAN jatuh ke cabang "sisanya": jam
-    // ditaruh di kolom sebelah gambar. Akibatnya gelembung melebar
-    // sampai batas maksimum dan menyisakan kolom kosong di kanan
-    // foto — terlihat aneh. Sekarang semua foto memakai jalur ini,
-    // dan keterangannya diletakkan di bawah gambar dalam gelembung
-    // yang sama.
-    val fotoMedia = !stiker && !p.sekaliLihat && !(p.dihapus && !p.ditahan) && p.poll == null &&
-        p.jenis == "gambar" && p.mediaBerkas.isNotEmpty()
 
     // Gelembung media (foto/stiker/video) TIDAK memakai ekor. Isinya
     // sengaja rapat ke tepi (padding 3–6dp), sedangkan ekor menyita
     // 7dp di kiri; dulu itu memotong huruf pertama nama pengirim di
     // atas foto dan tepi kiri gambarnya.
-    val bentuk = remember(sendiri, stiker, fotoMedia, bingkaiMedia) {
+    val bentuk = remember(sendiri, stiker, tampilMedia) {
         BentukGelembung(
             masuk = !sendiri,
-            ekor = !(stiker || fotoMedia || bingkaiMedia),
+            ekor = !(stiker || tampilMedia),
         )
     }
 
@@ -4457,27 +4459,23 @@ private fun Gelembung(
                     Modifier.padding(
                         start = when {
                             stiker -> 4.dp
-                            fotoMedia -> 3.dp
-                            bingkaiMedia -> 6.dp
+                            tampilMedia -> 3.dp
                             sendiri -> 14.dp
                             else -> 22.dp
                         },
                         end = when {
                             stiker -> 4.dp
-                            fotoMedia -> 3.dp
-                            bingkaiMedia -> 6.dp
+                            tampilMedia -> 3.dp
                             else -> 14.dp
                         },
                         top = when {
                             stiker -> 4.dp
-                            fotoMedia -> 3.dp
-                            bingkaiMedia -> 6.dp
+                            tampilMedia -> 3.dp
                             else -> 8.dp
                         },
                         bottom = when {
                             stiker -> 4.dp
-                            fotoMedia -> 3.dp
-                            bingkaiMedia -> 6.dp
+                            tampilMedia -> 3.dp
                             else -> 8.dp
                         },
                     )
@@ -4531,121 +4529,19 @@ private fun Gelembung(
                     }
 
                     when {
-                        // Foto: jam + centang DITUMPUK di pojok kanan
-                        // bawah GAMBAR kalau tidak ada keterangan, dan
-                        // pindah ke baris keterangan kalau ada —
-                        // persis seperti WhatsApp. Dulu foto
-                        // BERKETERANGAN jatuh ke cabang "sisanya":
-                        // jam ditaruh di kolom sebelah gambar, sehingga
-                        // gelembung melebar sampai batas maksimum dan
-                        // menyisakan kolom kosong di kanan foto.
-                        fotoMedia -> {
-                            Column {
-                                Box {
-                                    IsiPesan(
-                                        p, sendiri, saya, onBukaSekali, onPilihPoll, onKetuk, onPilih,
-                                        sembunyikanTeks = true,
-                                        tanpaPenanda = true,
-                                    )
-                                    // Penanda "ditarik pengirim" digambar
-                                    // sebagai LAPISAN di dalam gambar.
-                                    //
-                                    // Dulu penanda ini anak kedua Box
-                                    // gambar: Box lalu melebar mengikuti
-                                    // teksnya (492px) sehingga gelembung
-                                    // tampak aneh — gambar di kiri, teks
-                                    // meluber menutupinya. Dengan
-                                    // matchParentSize, penanda TIDAK ikut
-                                    // menentukan lebar Box; ukurannya
-                                    // selalu selebar gambar, jadi tidak
-                                    // mungkin meluber.
-                                    if (p.ditahan) {
-                                        // matchParentSize penting DUA kali:
-                                        // bingkai ini tidak ikut menentukan
-                                        // lebar Box (jadi gelembung tetap
-                                        // selebar gambar), dan anak-anaknya
-                                        // diukur dengan ukuran Box yang
-                                        // SUDAH PASTI — sehingga teks tidak
-                                        // bisa lebih lebar dari gambar.
-                                        Box(
-                                            Modifier
-                                                .matchParentSize()
-                                                .background(
-                                                    Brush.verticalGradient(
-                                                        0f to Color(0x8C000000),
-                                                        0.42f to Color.Transparent,
-                                                    )
-                                                ),
-                                        ) {
-                                            Row(
-                                                Modifier.fillMaxSize().padding(8.dp),
-                                                verticalAlignment = Alignment.Top,
-                                            ) {
-                                                Icon(
-                                                    Icons.Filled.Delete,
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = Color.White,
-                                                )
-                                                Spacer(Modifier.width(5.dp))
-                                                Text(
-                                                    "Pesan ditarik pengirim — isi disimpan",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = Color.White,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                    }
-                                    // Selubung gelap yang memudar di dasar gambar.
-                                    // matchParentSize: tidak ikut menentukan lebar
-                                    // gelembung (kalau fillMaxWidth, gelembung jadi
-                                    // selebar maksimum dan gambar menyisakan ruang).
-                                    if (p.teks.isEmpty()) {
-                                        Box(
-                                            Modifier.matchParentSize(),
-                                            contentAlignment = Alignment.BottomCenter,
-                                        ) {
-                                            Box(
-                                                Modifier
-                                                    .fillMaxWidth()
-                                                    .height(46.dp)
-                                                    .background(
-                                                        Brush.verticalGradient(
-                                                            0f to Color.Transparent,
-                                                            1f to Color(0x8C000000),
-                                                        )
-                                                    ),
-                                            )
-                                        }
-                                        Box(
-                                            Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .padding(end = 8.dp, bottom = 5.dp),
-                                        ) {
-                                            BarisMeta(p, sendiri, warnaPaksa = Color.White)
-                                        }
-                                    }
-                                }
-                                if (p.teks.isNotEmpty()) {
-                                    Row(
-                                        verticalAlignment = Alignment.Bottom,
-                                        modifier = Modifier.padding(
-                                            start = 10.dp, end = 10.dp, top = 6.dp, bottom = 3.dp,
-                                        ),
-                                    ) {
-                                        Text(
-                                            formatWhatsApp(p.teks),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = warnaTeks,
-                                            modifier = Modifier.weight(1f, fill = false),
-                                        )
-                                        Spacer(Modifier.width(10.dp))
-                                        BarisMeta(p, sendiri)
-                                    }
-                                }
-                            }
+                        // Foto/video/GIF/video bulat: bingkai berisi
+                        // medianya sendiri, dengan jam + centang
+                        // ditumpuk di pojok bawah kalau tidak ada
+                        // keterangan, atau pindah ke baris keterangan
+                        // yang lebarnya DIBATASI selebar media.
+                        tampilMedia -> {
+                            BingkaiMedia(
+                                p = p,
+                                sendiri = sendiri,
+                                warnaTeks = warnaTeks,
+                                onBukaPenuh = onKetuk,
+                                onPilih = onPilih,
+                            )
                         }
                         // Stiker: tanpa gelembung; waktu di bawah, rata kanan.
                         stiker -> {
@@ -4952,38 +4848,17 @@ private fun IsiPesan(
         p.jenis == "audio" || p.jenis == "suara" -> PesanSuara(p, warnaTeks, onPilih)
 
         p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif" -> {
-            // Video yang berkasnya belum ada tidak bisa diputar,
-            // jadi tampilkan kartu unduh — bukan tombol putar yang
-            // tidak melakukan apa-apa. Video bulat (ptv) dan GIF
-            // memakai jalur yang sama: keduanya berkas video.
-            if (p.mediaBerkas.isEmpty()) {
-                TombolUnduhMedia(
-                    sendiri = sendiri,
-                    warnaTeks = warnaTeks,
-                    jenis = labelJenis(p.jenis),
-                    ukuran = p.mediaUkuran,
-                    sedang = sedangUnduh,
-                    onUnduh = onUnduhMedia,
-                )
-            } else {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.combinedClickable(
-                        onClick = { onBukaPenuh() },
-                        onLongClick = onPilih,
-                    ),
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp), tint = warnaTeks)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        "${labelJenis(p.jenis)} • ${p.mediaNama.ifEmpty { "media" }}${ukuranRapi(p.mediaUkuran)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = warnaTeks,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+            // Media yang berkasnya sudah ada digambar pemanggil sebagai
+            // bingkai (BingkaiMedia). Sampai di sini berarti belum
+            // terunduh: tawarkan mengunduh, jangan gambar baris teks.
+            TombolUnduhMedia(
+                sendiri = sendiri,
+                warnaTeks = warnaTeks,
+                jenis = labelJenis(p.jenis),
+                ukuran = p.mediaUkuran,
+                sedang = sedangUnduh,
+                onUnduh = onUnduhMedia,
+            )
         }
 
         p.jenis == "lokasi" -> {
@@ -5494,6 +5369,297 @@ private fun GambarMedia(
         Text("[media tidak terbaca]", style = MaterialTheme.typography.bodySmall)
     }
 }
+
+/**
+ * Bingkai media: foto, video, video bulat (ptv), dan GIF digambar
+ * sebagai media yang benar-benar tampil — bukan baris teks.
+ *
+ * Ukurannya mengikuti WhatsApp: bingkai dimuat dalam kotak maksimum
+ * dengan rasio dipertahankan, lalu keterangan dibungkus selebar
+ * bingkai yang BENAR-BENAR tergambar. Itulah yang mencegah
+ * gelembung melebar melewati gambar dan menyisakan kolom kosong.
+ *
+ * ponytail: ptv/gif diputar di tempat dengan satu MediaPlayer per
+ * gelembung yang terlihat; jadikan satu pemutar bersama kalau daftar
+ * yang panjang mulai berat.
+ */
+@Composable
+private fun BingkaiMedia(
+    p: Pesan,
+    sendiri: Boolean,
+    warnaTeks: Color,
+    onBukaPenuh: () -> Unit,
+    onPilih: () -> Unit,
+) {
+    val ptv = p.jenis == "ptv"
+    val gif = p.jenis == "gif"
+    val video = p.jenis == "video" || ptv || gif
+    val poster by produceState<ImageBitmap?>(initialValue = null, p.mediaBerkas, p.jenis) {
+        value = withContext(Dispatchers.IO) {
+            if (video) posterVideo(p.mediaBerkas) else muatGambar(p.mediaBerkas, 720)
+        }
+    }
+    val b = poster
+    val (lebar, tinggi) = if (ptv) 214.dp to 214.dp
+    else ukuranMedia(b?.width ?: 0, b?.height ?: 0, 250.dp, 300.dp)
+
+    // Lapisan isi bingkai: medianya + lencana yang menempel di atasnya.
+    val isi: @Composable BoxScope.() -> Unit = {
+        when {
+            // Video bulat & GIF diputar sendiri tanpa suara, seperti
+            // WhatsApp; poster tetap di bawahnya sebagai cadangan
+            // sampai video siap atau kalau berkasnya tak bisa diputar.
+            ptv || gif -> {
+                if (b != null) Image(
+                    bitmap = b,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+                VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
+            }
+            b != null -> Image(
+                bitmap = b,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+            else -> Box(Modifier.fillMaxSize().background(Color(0xFF22303C)))
+        }
+        // Selubung gelap di dasar bingkai, di belakang lencana & jam.
+        if (p.teks.isEmpty() && !p.ditahan && !ptv) {
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        1f to Color(0x8C000000),
+                    )
+                ),
+            )
+        }
+        if (gif) {
+            Surface(
+                color = Color(0x80000000),
+                shape = RoundedCornerShape(4.dp),
+                modifier = Modifier.align(Alignment.TopStart).padding(6.dp),
+            ) {
+                Text(
+                    "GIF",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
+        if (video && p.durasi > 0) {
+            Text(
+                durasiJam(p.durasi),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 7.dp, bottom = 6.dp),
+            )
+        }
+        // Tombol putar hanya untuk video biasa; ptv/gif memutar sendiri.
+        if (p.jenis == "video") {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(44.dp)
+                    .background(Color(0x66000000), CircleShape)
+                    .padding(6.dp),
+            )
+        }
+        // Penanda "ditarik pengirim" sebagai lapisan di dalam bingkai.
+        if (p.ditahan) {
+            Box(
+                Modifier.matchParentSize().background(
+                    Brush.verticalGradient(
+                        0f to Color(0x8C000000),
+                        0.42f to Color.Transparent,
+                    )
+                ),
+            ) {
+                Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.Top) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = null,
+                        modifier = Modifier.size(14.dp),
+                        tint = Color.White,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        "Pesan ditarik pengirim — isi disimpan",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        // Jam + centang ditumpuk di dasar bingkai kalau tidak ada
+        // keterangan. Pada video bulat jam ditaruh di luar lingkaran
+        // (kalau di dalam, terpotong bentuk bulatnya).
+        if (p.teks.isEmpty() && !p.ditahan && !ptv) {
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 5.dp)) {
+                BarisMeta(p, sendiri, warnaPaksa = Color.White)
+            }
+        }
+    }
+
+    if (ptv) {
+        Column(horizontalAlignment = Alignment.End) {
+            Row(verticalAlignment = Alignment.Bottom) {
+                Box(
+                    Modifier
+                        .size(lebar, tinggi)
+                        .clip(CircleShape)
+                        .combinedClickable(onClick = onBukaPenuh, onLongClick = onPilih),
+                ) { isi() }
+                if (p.teks.isEmpty()) {
+                    Spacer(Modifier.width(6.dp))
+                    BarisMeta(p, sendiri)
+                }
+            }
+            if (p.teks.isNotEmpty()) KeteranganMedia(p, sendiri, warnaTeks, lebar)
+        }
+    } else {
+        Column {
+            Box(
+                Modifier
+                    .size(lebar, tinggi)
+                    .clip(RoundedCornerShape(10.dp))
+                    .combinedClickable(onClick = onBukaPenuh, onLongClick = onPilih),
+            ) { isi() }
+            if (p.teks.isNotEmpty()) KeteranganMedia(p, sendiri, warnaTeks, lebar)
+        }
+    }
+}
+
+/** Baris keterangan di bawah media, lebarnya dikunci selebar media. */
+@Composable
+private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar: Dp) {
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier
+            .width(lebar)
+            .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 3.dp),
+    ) {
+        Text(
+            formatWhatsApp(p.teks),
+            style = MaterialTheme.typography.bodyMedium,
+            color = warnaTeks,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.width(10.dp))
+        BarisMeta(p, sendiri)
+    }
+}
+
+/**
+ * Pemutar video tanpa suara yang berulang sendiri, untuk GIF dan
+ * video bulat yang berjalan di tempat.
+ */
+@Composable
+private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
+    var pemutar by remember(berkas) { mutableStateOf<MediaPlayer?>(null) }
+    AndroidView(
+        factory = { c ->
+            TextureView(c).apply {
+                val tv = this
+                surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                    override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                        val mp = MediaPlayer()
+                        runCatching {
+                            mp.setDataSource(berkas)
+                            mp.setSurface(Surface(st))
+                            mp.isLooping = true
+                            mp.setVolume(0f, 0f)
+                            mp.setOnPreparedListener { p ->
+                                // Isi video dipangkas-tengah (center crop)
+                                // supaya tidak gepeng di kotak bulat.
+                                val vw = p.videoWidth
+                                val vh = p.videoHeight
+                                if (vw > 0 && vh > 0) {
+                                    val skala = maxOf(w.toFloat() / vw, h.toFloat() / vh)
+                                    tv.setTransform(
+                                        Matrix().apply {
+                                            setScale(skala, skala)
+                                            postTranslate(
+                                                (w - vw * skala) / 2f,
+                                                (h - vh * skala) / 2f,
+                                            )
+                                        }
+                                    )
+                                }
+                                p.start()
+                            }
+                            mp.prepareAsync()
+                        }
+                        pemutar = mp
+                    }
+
+                    override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                    override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                    override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                        runCatching { pemutar?.release() }
+                        pemutar = null
+                        return true
+                    }
+                }
+            }
+        },
+        modifier = modifier,
+    )
+    DisposableEffect(berkas) {
+        onDispose {
+            runCatching { pemutar?.release() }
+            pemutar = null
+        }
+    }
+}
+
+/** Ukuran bingkai media: rasio dipertahankan, muat dalam kotak maksimum. */
+private fun ukuranMedia(l: Int, t: Int, maksL: Dp, maksT: Dp): Pair<Dp, Dp> {
+    if (l <= 0 || t <= 0) return maksL to maksT
+    val rasio = l.toFloat() / t.toFloat()
+    return if (maksL.value / rasio <= maksT.value) maksL to (maksL.value / rasio).dp
+    else (maksT.value * rasio).dp to maksT
+}
+
+/** Bingkai pertama sebuah video, untuk dipakai sebagai poster. */
+private fun posterVideo(berkas: String): ImageBitmap? {
+    if (berkas.isEmpty()) return null
+    val kunci = "vid:$berkas"
+    cacheGambar.get(kunci)?.let { return it }
+    val r = MediaMetadataRetriever()
+    val bmp = runCatching {
+        r.setDataSource(berkas)
+        val asal = r.frameAtTime ?: return@runCatching null
+        val rot = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+        val lurus = if (rot % 360 == 0) asal else Bitmap.createBitmap(
+            asal, 0, 0, asal.width, asal.height,
+            Matrix().apply { postRotate(rot.toFloat()) }, true,
+        )
+        // Perkecil supaya cache tidak habis oleh bingkai video beresolusi besar.
+        val sisi = maxOf(lurus.width, lurus.height)
+        if (sisi > 720) {
+            Bitmap.createScaledBitmap(lurus, lurus.width * 720 / sisi, lurus.height * 720 / sisi, true)
+        } else {
+            lurus
+        }
+    }.getOrNull()
+    runCatching { r.release() }
+    return bmp?.asImageBitmap()?.also { cacheGambar.put(kunci, it) }
+}
+
+/** Detik menjadi "m:ss" untuk lencana durasi video. */
+private fun durasiJam(detik: Long): String = "%d:%02d".format(detik / 60, detik % 60)
 
 // ---------------- Komposer ----------------
 
