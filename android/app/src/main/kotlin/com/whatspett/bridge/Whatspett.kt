@@ -1,5 +1,6 @@
 package com.whatspett.bridge
 
+import com.whatspett.Notifikasi
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -182,6 +183,30 @@ data class Saluran(
 )
 
 @Serializable
+data class Komunitas(
+    val jid: String = "",
+    val nama: String = "",
+    val deskripsi: String = "",
+    val jumlah: Int = 0,
+    val sub: List<SubGrup> = emptyList(),
+)
+
+@Serializable
+data class SubGrup(
+    val jid: String = "",
+    val nama: String = "",
+    val utama: Boolean = false,
+)
+
+/** Satu salinan basis data untuk pemulihan manual. */
+@Serializable
+data class CadanganInfo(
+    val nama: String = "",
+    val ukuran: Long = 0,
+    val waktu: Long = 0,
+)
+
+@Serializable
 data class PesanSaluran(
     val id: String = "",
     val waktu: Long = 0,
@@ -282,6 +307,8 @@ data class Keadaan(
     /** Pengaturan privasi akun. */
     val privasi: List<SetelanPrivasi> = emptyList(),
     val saluran: List<Saluran> = emptyList(),
+    /** Komunitas yang diikuti beserta subgrupnya. */
+    val komunitas: List<Komunitas> = emptyList(),
     /**
      * Alasan tab Saluran tidak bisa menampilkan apa pun.
      *
@@ -344,6 +371,24 @@ object Whatspett : Listener {
     private val _keadaan = MutableStateFlow(Keadaan())
     val keadaan: StateFlow<Keadaan> = _keadaan.asStateFlow()
 
+    /**
+     * Percakapan yang harus dibuka karena ketukan notifikasi.
+     *
+     * Tidak dibuka langsung dari penerima notifikasi: saat aplikasi
+     * baru dinyalakan, mesin Go belum siap. UI menunggu lalu
+     * memanggil [buka] setelah sambungan ada.
+     */
+    private val _bukaDiminta = MutableStateFlow<Pair<String, String>?>(null)
+    val bukaDiminta: StateFlow<Pair<String, String>?> = _bukaDiminta.asStateFlow()
+
+    fun mintaBukaChat(chat: String, nama: String) {
+        _bukaDiminta.value = chat to nama
+    }
+
+    fun bukaDimintaSelesai() {
+        _bukaDiminta.value = null
+    }
+
     private val sudahMulai = AtomicBoolean(false)
 
     /** Kapan terakhir indikator "mengetik" dikirim. */
@@ -353,31 +398,186 @@ object Whatspett : Listener {
     /** Pembersih indikator "mengetik" per percakapan. */
     private val ketikJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
 
+    /** Penjaga pergantian akun: hanya satu penukaran berjalan. */
+    private val sedangGanti = AtomicBoolean(false)
+
+    /** Tugas pengirim pesan terjadwal. */
+    private var jadwalJob: Job? = null
+
     /** Dipanggil sekali; aman kalau dipanggil berulang. */
     fun mulai(dataDir: String, konteks: android.content.Context? = null) {
         if (!sudahMulai.compareAndSet(false, true)) return
         konteksApp = konteks?.applicationContext
+        scope.launch { jalankan(dataDir) }
+    }
+
+    /**
+     * Menukar akun: hentikan mesin yang berjalan lalu nyalakan ulang
+     * memakai folder data lain. Dipakai fitur multi-akun; satu folder
+     * = satu sesi WhatsApp (satu nomor).
+     */
+    fun gantiAkun(dataDir: String) {
+        if (!sedangGanti.compareAndSet(false, true)) return
         scope.launch {
             try {
-                val b = Mobile.start(dataDir, this@Whatspett)
-                jembatan = b
-                _keadaan.value = _keadaan.value.copy(
-                    jalan = true,
-                    // Sama seperti /status: sesi basi (ID ada tapi
-                    // server menolak) tidak boleh dianggap tertaut.
-                    tertaut = b.loggedIn() && b.connected(),
-                    tersambung = b.connected(),
-                    saya = b.myJID(),
-                )
-                // Supaya WhatsApp mengirim indikator "mengetik" dan
-                // status online lawan bicara, kita harus menyatakan
-                // diri online.
-                runCatching { b.setOnline(true) }
-                segarkan()
-                muatStatus()
-            } catch (t: Throwable) {
-                _keadaan.value = _keadaan.value.copy(jalan = false, galat = t.message ?: "gagal memulai")
+                jalankan(dataDir)
+            } finally {
+                sedangGanti.set(false)
             }
+        }
+    }
+
+    /** Folder data akun yang sedang aktif (lihat prefAkun). */
+    fun dataDirAktif(ctx: android.content.Context): String {
+        val nama = prefAkun(ctx).getString("aktif", "").orEmpty()
+        return if (nama.isEmpty()) ctx.filesDir.absolutePath
+        else java.io.File(ctx.filesDir, nama).absolutePath
+    }
+
+    fun akunTersimpan(ctx: android.content.Context): List<String> =
+        ctx.filesDir.listFiles { f -> f.isDirectory && f.name.startsWith("akun") }
+            ?.map { it.name }?.sorted().orEmpty()
+
+    fun akunAktif(ctx: android.content.Context): String =
+        prefAkun(ctx).getString("aktif", "").orEmpty()
+
+    /** Membuat folder akun baru (kosong) dan mengembalikan namanya. */
+    fun tambahAkun(ctx: android.content.Context): String {
+        val nama = "akun" + System.currentTimeMillis()
+        java.io.File(ctx.filesDir, nama).mkdirs()
+        return nama
+    }
+
+    fun setAkunAktif(ctx: android.content.Context, nama: String) {
+        prefAkun(ctx).edit().putString("aktif", nama).apply()
+    }
+
+    /**
+     * Menukar akun aktif dari UI: simpan pilihan, hentikan mesin lama,
+     * nyalakan yang baru, lalu beri tahu pengguna lewat Toast karena
+     * seluruh layar akan dimuat ulang.
+     */
+    fun gantiAkunKe(ctx: android.content.Context, nama: String) {
+        setAkunAktif(ctx, nama)
+        val label = if (nama.isEmpty()) "akun utama" else nama
+        android.widget.Toast.makeText(ctx, "Berpindah ke $label", android.widget.Toast.LENGTH_SHORT).show()
+        gantiAkun(dataDirAktif(ctx))
+    }
+
+    /** Menghapus folder akun. Akun utama (nama kosong) tidak bisa. */
+    fun hapusAkun(ctx: android.content.Context, nama: String): Boolean {
+        if (nama.isEmpty() || nama == akunAktif(ctx)) return false
+        return runCatching { java.io.File(ctx.filesDir, nama).deleteRecursively() }.getOrDefault(false)
+    }
+
+    private fun prefAkun(ctx: android.content.Context) =
+        ctx.getSharedPreferences("akun", android.content.Context.MODE_PRIVATE)
+
+    private suspend fun jalankan(dataDir: String) {
+        // Mesin lama harus benar-benar berhenti dulu: dua klien atas
+        // basis data yang sama akan saling merusak.
+        jembatan?.let { runCatching { it.stop() } }
+        jembatan = null
+        jadwalJob?.cancel()
+        _keadaan.value = Keadaan()
+        try {
+            val b = Mobile.start(dataDir, this@Whatspett)
+            jembatan = b
+            _keadaan.value = _keadaan.value.copy(
+                jalan = true,
+                // Sama seperti /status: sesi basi (ID ada tapi
+                // server menolak) tidak boleh dianggap tertaut.
+                tertaut = b.loggedIn() && b.connected(),
+                tersambung = b.connected(),
+                saya = b.myJID(),
+            )
+            // Supaya WhatsApp mengirim indikator "mengetik" dan
+            // status online lawan bicara, kita harus menyatakan
+            // diri online.
+            runCatching { b.setOnline(true) }
+            segarkan()
+            muatStatus()
+            mulaiJadwal()
+        } catch (t: Throwable) {
+            _keadaan.value = _keadaan.value.copy(jalan = false, galat = t.message ?: "gagal memulai")
+        }
+    }
+
+    // ---------------- Pesan terjadwal ----------------
+
+    /**
+     * Pemeriksa pesan terjadwal.
+     *
+     * Batas jujur: ini berjalan di dalam proses aplikasi, dan hanya
+     * hidup selama prosesnya hidup (dijaga LayananTetap). Kalau
+     * Android membunuh prosesnya, jadwal yang jatuh tempo akan
+     * dikirim begitu aplikasi/proses dinyalakan lagi.
+     */
+    private fun mulaiJadwal() {
+        jadwalJob?.cancel()
+        jadwalJob = scope.launch {
+            while (true) {
+                kirimJadwalJatuhTempo()
+                delay(30_000)
+            }
+        }
+    }
+
+    private suspend fun kirimJadwalJatuhTempo() {
+        val ctx = konteksApp ?: return
+        val b = jembatan ?: return
+        val daftar = Jadwal.muat(ctx)
+        if (daftar.isEmpty()) return
+        val kini = System.currentTimeMillis()
+        val jatuh = daftar.filter { it.waktu <= kini }
+        if (jatuh.isEmpty()) return
+        var adaGagal = false
+        for (j in jatuh) {
+            val hasil = runCatching { b.kirimTeks(j.chat, j.teks, "") }
+            if (hasil.isFailure) adaGagal = true
+        }
+        Jadwal.simpan(ctx, daftar.filter { it.waktu > kini })
+        jatuh.forEach { segarkan(it.chat) }
+        if (adaGagal) tampilkanGalat("Sebagian pesan terjadwal gagal dikirim")
+    }
+
+    /** Menyimpan satu pesan terjadwal. */
+    fun jadwalkan(chat: String, teks: String, waktu: Long) {
+        val ctx = konteksApp ?: return
+        if (teks.isBlank() || waktu <= System.currentTimeMillis()) return
+        Jadwal.tambah(ctx, Jadwal.Pesan(chat, teks, waktu))
+    }
+
+    fun daftarJadwal(): List<Jadwal.Pesan> {
+        val ctx = konteksApp ?: return emptyList()
+        return Jadwal.muat(ctx)
+    }
+
+    fun batalkanJadwal(chat: String, waktu: Long) {
+        val ctx = konteksApp ?: return
+        Jadwal.hapus(ctx, chat, waktu)
+    }
+
+    // ---------------- Cadangan (pemulihan manual) ----------------
+
+    suspend fun daftarCadangan(): List<CadanganInfo> = withContext(Dispatchers.IO) {
+        val b = jembatan ?: return@withContext emptyList()
+        runCatching {
+            json.decodeFromString<List<CadanganInfo>>(b.daftarCadangan())
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Menitipkan permintaan pulihkan. Pemulihan sesungguhnya
+     * dikerjakan Go saat aplikasi dibuka ulang — menimpa basis data
+     * yang sedang terbuka tidak aman. Karena itu pengguna harus
+     * menutup lalu membuka aplikasi.
+     */
+    fun mintaPulihkan(nama: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.mintaPulihkan(nama) }
+                .onFailure { tampilkanGalat(it.message ?: "gagal meminta pemulihan") }
         }
     }
 
@@ -456,6 +656,25 @@ object Whatspett : Listener {
     }
 
     /**
+     * Balas dari notifikasi. Berbeda dari [kirim]: kalau proses baru
+     * dinyalakan (balasan dari notifikasi bisa membangunkan aplikasi),
+     * mesin Go belum siap — tunggu dulu sampai ada, baru kirim.
+     */
+    fun balasCepat(chat: String, teks: String) {
+        if (teks.isBlank()) return
+        scope.launch {
+            var n = 0
+            while (jembatan == null && n < 40) {
+                delay(250)
+                n++
+            }
+            val b = jembatan ?: return@launch
+            runCatching { b.kirimTeks(chat, teks, "") }
+            segarkan(chat)
+        }
+    }
+
+    /**
      * Kirim media dari berkas lokal.
      *
      * `jenis`: gambar | video | audio | dokumen | stiker
@@ -473,7 +692,11 @@ object Whatspett : Listener {
                 // Durasi dibutuhkan pesan suara: tanpa itu penerima
                 // menampilkan 0 detik walau isinya bisa diputar.
                 // Audio dari galeri juga perlu, bukan hanya rekaman.
-                val durasi = if (jenis == "suara" || jenis == "audio") durasiDetik(jalur) else 0L
+                // Video (termasuk video bulat) dan GIF juga memakainya
+                // sebagai durasi pemutaran.
+                val durasi = if (jenis == "suara" || jenis == "audio" ||
+                    jenis == "video" || jenis == "ptv" || jenis == "gif"
+                ) durasiDetik(jalur) else 0L
                 val konteks = "{$balasJson\"durasi\":$durasi}"
                 b.kirimMedia(jid, jenis, jalur, teks, konteks)
             }.onFailure {
@@ -683,6 +906,7 @@ object Whatspett : Listener {
         return when (jenis) {
             "gambar" -> "jpg"
             "video" -> "mp4"
+            "ptv", "gif" -> "mp4"
             "audio" -> "ogg"
             "suara" -> "m4a"
             "stiker" -> "webp"
@@ -1283,6 +1507,20 @@ object Whatspett : Listener {
         }
     }
 
+    // ---------------- Komunitas ----------------
+
+    fun muatKomunitas() = scope.launch {
+        val b = jembatan ?: return@launch
+        val hasil = runCatching { json.decodeFromString<List<Komunitas>>(b.daftarKomunitas()) }
+        if (hasil.isFailure) {
+            _keadaan.value = _keadaan.value.copy(
+                galat = hasil.exceptionOrNull()?.message ?: "gagal memuat komunitas",
+            )
+            return@launch
+        }
+        _keadaan.value = _keadaan.value.copy(komunitas = hasil.getOrDefault(emptyList()))
+    }
+
     fun keluar() {
         val b = jembatan ?: return
         scope.launch { runCatching { b.logout() } }
@@ -1652,4 +1890,29 @@ object Whatspett : Listener {
         val baru = if (online) s.online + jid else s.online - jid
         if (baru != s.online) _keadaan.value = s.copy(online = baru)
     }
+
+    override fun onPesanBaru(
+        chat: String,
+        pengirim: String,
+        nama: String,
+        teks: String,
+        sekaliLihat: Boolean,
+    ) {
+        val ctx = konteksApp ?: return
+        val grup = chat.endsWith("@g.us")
+        val judul: String
+        val isi: String
+        if (grup) {
+            judul = _keadaan.value.chats.firstOrNull { it.jid == chat }?.nama
+                ?.ifEmpty { null } ?: "Grup"
+            isi = if (nama.isNotEmpty()) "$nama: $teks" else teks
+        } else {
+            judul = nama.ifEmpty { nomorSingkat(chat) }
+            isi = teks
+        }
+        Notifikasi.perlihatkan(ctx, chat, judul, isi, sekaliLihat)
+    }
+
+    private fun nomorSingkat(jid: String): String =
+        jid.substringBefore('@').substringBefore(':')
 }

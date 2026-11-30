@@ -151,6 +151,35 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 - ✅ **Penampil media** penuh untuk foto/video kini punya **Simpan ke
   galeri** (lewat MediaStore, Android 10+) dan **Bagikan** (lewat pemilih
   berbagi Android, tanpa izin penyimpanan)
+- ✅ **Video bulat (PTV) dan GIF** — kirim dan terima. Video bulat dikirim
+  sebagai `ptvMessage` dan diputar di dalam lingkaran; GIF WhatsApp
+  sebenarnya berkas video tanpa suara, ditandai `gifPlayback`
+- ✅ **Siarkan** — mode pilih di daftar chat → **Siarkan** → ketik sekali,
+  terkirim ke semua chat yang dipilih. Pengiriman berurutan, bukan satu
+  permintaan grup; tiap chat menerima pesan biasa
+- ✅ **Pesan terjadwal** — menu percakapan → **Jadwalkan pesan**, isi teks
+  dan berapa menit. Batas jujur: pengirimnya hidup di dalam proses aplikasi,
+  jadi jadwal baru terkirim saat aplikasi/prosesnya hidup (dijaga
+  `LayananTetap`); kalau proses dibunuh, pesan terkirim begitu aplikasi
+  dibuka lagi
+
+**Notifikasi & akun:**
+
+- ✅ **Notifikasi pesan baru** — kanal Android, isi pesan, dan **balas
+  langsung dari notifikasi** (RemoteInput). Chat yang sedang dibuka dan
+  chat yang dibisukan tidak memunculkan notifikasi; ketuk notifikasi
+  membuka percakapannya. Bisa dimatikan dari menu utama
+- ✅ **Multi-akun** — tiap akun memakai folder data sendiri (satu folder =
+  satu sesi WhatsApp/satu nomor). Menu utama → **Akun**: tambah, tukar,
+  hapus. Menukar akun memuat ulang mesin dan layar
+- ✅ **Label chat** — tekan lama baris chat → **Beri label**. Penanda lokal
+  per chat (mis. "keluarga", "kerja"), tampil sebagai badge dan ikut
+  dicari. WhatsApp menyimpannya lewat app-state; whatsmeow belum bisa
+  menyamakannya, jadi label ini tidak ikut ke HP primer
+- ✅ **Pemulihan cadangan manual** — menu **Penyimpanan** kini mendaftar
+  salinan basis data yang ada; pilih satu untuk **Pulihkan**. Pemulihan
+  sesungguhnya dikerjakan saat aplikasi dibuka ulang (menimpa basis data
+  yang sedang terbuka tidak aman), jadi aplikasi meminta ditutup-buka
 
 **Chat & daftar:**
 
@@ -211,6 +240,10 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 
 **Saluran (newsletter):** lihat batas di bawah.
 
+**Komunitas:** hanya-baca. whatsmeow bisa membaca grup induk dan subgrupnya
+(`GetSubGroups`), tetapi belum bisa membuat atau mengelola komunitas. Menu
+utama → **Komunitas** menampilkan struktur itu.
+
 ## Batas jujur (bukan bug aplikasi ini)
 
 | Fitur | Status | Sebab |
@@ -224,6 +257,10 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 | **Nama saluran** | ⚠? tidak bisa | jalur pengambilan nama saluran ikut rusak bersama pengurai "argo" di atas |
 | **Dua baris chat untuk satu orang** | ⚠? bisa terjadi | WhatsApp mengganti LID akun; pesan lama tetap menempel di LID lama, dan whatsmeow tidak memberi cara memetakan LID lama ke nomor. Chat lama & baru tampil terpisah dengan nama sama |
 | **Kontak tanpa nama** | sebagian | nomor yang tidak ada di buku telepon HP *dan* tidak pernah mengirim pesan memang tidak punya nama di sumber mana pun; WhatsApp juga hanya menampilkan nomornya |
+| **Pesan terjadwal saat aplikasi mati** | ⚠? terbatas | pengirimnya berjalan di proses aplikasi; kalau proses dibunuh Android, jadwal yang jatuh tempo baru dikirim saat proses hidup lagi. Tidak memakai `AlarmManager`/WorkManager agar tidak menambah dependensi |
+| **Label chat & "belum dibaca"** | ⚠? lokal | disimpan di perangkat ini saja; tidak disamakan ke HP primer karena app-state WhatsApp belum bisa ditulis whatsmeow |
+| **Komunitas** | ⚠? hanya-baca | whatsmeow belum punya API membuat/mengelola komunitas; yang tampil hanya struktur grup induk + subgrup |
+| **Multi-akun** | ⚠? manual | satu folder data = satu sesi; menukar akun memuat ulang mesin (dan kemungkinan diminta pindai QR untuk akun yang belum tertaut). Tidak ada notifikasi lintas-akun sekaligus |
 
 Isi pesan sekali lihat dan pesan yang ditarik **sengaja tidak diubah** pada
 pembaruan ini. Tidak ada fungsi baru yang menulis ke kolom `sekali_*`,

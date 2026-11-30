@@ -33,7 +33,9 @@ class LayananTetap : Service() {
         // berjalan ("Pesan tetap diterima") padahal tidak ada yang
         // menerima pesan, penghapusan, maupun pesan sekali lihat.
         // mulai() aman dipanggil berulang.
-        runCatching { Whatspett.mulai(filesDir.absolutePath, applicationContext) }
+        runCatching {
+            Whatspett.mulai(Whatspett.dataDirAktif(applicationContext), applicationContext)
+        }
 
         val kanal = "whatspett"
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

@@ -469,3 +469,35 @@ func TestSimpanKirimanMenyimpanKutipan(t *testing.T) {
 		t.Fatalf("kutipan hilang: id=%q teks=%q", ps[0].BalasID, ps[0].BalasTeks)
 	}
 }
+
+// Video bulat datang sebagai `ptvMessage` (pembungkus), bukan
+// VideoMessage biasa. Salah membaca berarti gelembungnya tampil
+// sebagai video biasa atau tidak bisa diunduh sama sekali.
+func TestPetakanVideoBulat(t *testing.T) {
+	b := petakanPesan(pesanMasukUji(&waE2E.Message{
+		PtvMessage: &waE2E.VideoMessage{Mimetype: proto.String("video/mp4"), Seconds: proto.Uint32(7)},
+	}, false))
+	if b == nil || b.pesan.Jenis != "ptv" || b.muat == nil {
+		t.Fatalf("video bulat tidak terpetakan: %+v", b)
+	}
+	if b.pesan.Durasi != 7 {
+		t.Fatalf("durasi video bulat %d, seharusnya 7", b.pesan.Durasi)
+	}
+	if labelJenis("ptv") != "[video bulat]" {
+		t.Fatalf("label video bulat: %q", labelJenis("ptv"))
+	}
+}
+
+// GIF WhatsApp dikirim sebagai VideoMessage dengan flag gifPlayback.
+// Flag itu yang membedakannya dari video biasa.
+func TestPetakanGif(t *testing.T) {
+	b := petakanPesan(pesanMasukUji(&waE2E.Message{
+		VideoMessage: &waE2E.VideoMessage{GifPlayback: proto.Bool(true)},
+	}, false))
+	if b == nil || b.pesan.Jenis != "gif" || b.muat == nil {
+		t.Fatalf("gif tidak terpetakan: %+v", b)
+	}
+	if labelJenis("gif") != "[GIF]" {
+		t.Fatalf("label gif: %q", labelJenis("gif"))
+	}
+}

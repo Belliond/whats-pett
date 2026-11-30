@@ -154,11 +154,14 @@ import androidx.navigation3.runtime.NavKey
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.MultiFormatWriter
 import com.whatspett.R
+import com.whatspett.Notifikasi
 import com.whatspett.bridge.AnggotaGrup
+import com.whatspett.bridge.CadanganInfo
 import com.whatspett.bridge.Chat
 import com.whatspett.bridge.HasilCekNomor
 import com.whatspett.bridge.InfoGrup
 import com.whatspett.bridge.Keadaan
+import com.whatspett.bridge.Komunitas
 import com.whatspett.bridge.Kontak
 import com.whatspett.bridge.MintaGabung
 import com.whatspett.bridge.Pesan
@@ -167,6 +170,7 @@ import com.whatspett.bridge.Pratinjau
 import com.whatspett.bridge.Saluran
 import com.whatspett.bridge.SekaliTampil
 import com.whatspett.bridge.SetelanPrivasi
+import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.theme.LocalGelembung
 import com.whatspett.ui.theme.W_Badge
 import com.whatspett.ui.theme.W_Bahaya
@@ -211,7 +215,18 @@ fun MainScreen(
     val context = LocalContext.current
     val keadaan by viewModel.keadaan.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) { viewModel.mulai(context.filesDir.absolutePath, context.applicationContext) }
+    LaunchedEffect(Unit) { viewModel.mulai(context.applicationContext) }
+
+    // Ketukan notifikasi: buka percakapan yang diminta, tapi tunggu
+    // sampai sambungan siap (kalau aplikasi baru bangun, mesin Go
+    // belum ada).
+    val diminta by viewModel.bukaDiminta.collectAsStateWithLifecycle()
+    LaunchedEffect(diminta, keadaan.tertaut) {
+        val d = diminta ?: return@LaunchedEffect
+        if (!keadaan.tertaut) return@LaunchedEffect
+        viewModel.bukaDimintaSelesai()
+        viewModel.buka(d.first, judulChat(d.first, d.second))
+    }
 
     // Buku telepon HP: WhatsApp menampilkan nama dari sana, jadi
     // tanpa izin ini nama kontak di sini berbeda dari WhatsApp asli.
@@ -302,6 +317,7 @@ fun MainScreen(
         onSelesaiEkspor = viewModel::selesaiEkspor,
         onHapusChat = viewModel::hapusChat,
         onHapusChatBanyak = viewModel::hapusChatBanyak,
+        onSiarkan = viewModel::siarkan,
         modifier = modifier,
     )
 }
@@ -366,6 +382,7 @@ private fun Isi(
     onSelesaiEkspor: () -> Unit,
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
+    onSiarkan: (List<String>, String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -422,6 +439,7 @@ private fun Isi(
                     onBisu = onBisu,
                     onHapusChat = onHapusChat,
                     onHapusChatBanyak = onHapusChatBanyak,
+                    onSiarkan = onSiarkan,
                     onSegarkan = onSegarkan,
                     onKeluar = onKeluar,
                     onBersihkanGalat = onBersihkanGalat,
@@ -645,6 +663,7 @@ private fun Beranda(
     onBisu: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
+    onSiarkan: (List<String>, String) -> Unit,
     onSegarkan: () -> Unit,
     onKeluar: () -> Unit,
     onBersihkanGalat: () -> Unit,
@@ -677,6 +696,7 @@ private fun Beranda(
     var saringCari by rememberSaveable { mutableIntStateOf(0) }
     var modeBintang by rememberSaveable { mutableStateOf(false) }
     var dialogPrivasi by remember { mutableStateOf(false) }
+    var dialogKomunitas by remember { mutableStateOf(false) }
 
     BackHandler(enabled = modeCari || modeBintang) {
         if (modeBintang) {
@@ -713,6 +733,7 @@ private fun Beranda(
                 onSegarkan = onSegarkan,
                 onKontak = { tab = Tab.KONTAK.ordinal },
                 onSaluran = { tab = Tab.SALURAN.ordinal },
+                onKomunitas = { Whatspett.muatKomunitas(); dialogKomunitas = true },
                 onPrivasi = { onMuatPrivasi(); dialogPrivasi = true },
             )
             k.galat?.let { BarisGalat(it, onBersihkanGalat) }
@@ -725,6 +746,10 @@ private fun Beranda(
                     onUbah = onSetPrivasi,
                     onTutup = { dialogPrivasi = false },
                 )
+            }
+
+            if (dialogKomunitas) {
+                DialogKomunitas(k.komunitas, onTutup = { dialogKomunitas = false })
             }
 
             when {
@@ -768,6 +793,7 @@ private fun Beranda(
                     onBisu = onBisu,
                     onHapusChat = onHapusChat,
                     onHapusChatBanyak = onHapusChatBanyak,
+                    onSiarkan = onSiarkan,
                     modifier = Modifier.weight(1f),
                 )
 
@@ -880,11 +906,14 @@ private fun KepalaBeranda(
     onSegarkan: () -> Unit,
     onKontak: () -> Unit,
     onSaluran: () -> Unit,
+    onKomunitas: () -> Unit,
     onPrivasi: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
     var dialogSimpan by remember { mutableStateOf(false) }
+    var daftarCadangan by remember { mutableStateOf<List<CadanganInfo>>(emptyList()) }
+    var pulihkanNama by remember { mutableStateOf<String?>(null) }
 
     // Blokir tangkapan layar (FLAG_SECURE). Langsung berlaku dan
     // diingat antar-jalankan.
@@ -892,6 +921,8 @@ private fun KepalaBeranda(
     val prefAman = remember {
         ctxAman.getSharedPreferences("keamanan", android.content.Context.MODE_PRIVATE)
     }
+    var notifAktif by remember { mutableStateOf(Notifikasi.aktif(ctxAman)) }
+    var dialogAkun by remember { mutableStateOf(false) }
     var blokirTangkap by remember {
         mutableStateOf(prefAman.getBoolean("blokir_tangkapan", false))
     }
@@ -979,6 +1010,30 @@ private fun KepalaBeranda(
                         onClick = { menu = false; onSaluran() },
                     )
                     DropdownMenuItem(
+                        text = { Text("Komunitas") },
+                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        onClick = { menu = false; onKomunitas() },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (notifAktif) "Notifikasi pesan: aktif"
+                                else "Notifikasi pesan: nonaktif",
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                        onClick = {
+                            menu = false
+                            Notifikasi.aturAktif(ctxAman, !notifAktif)
+                            notifAktif = !notifAktif
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Akun") },
+                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        onClick = { menu = false; dialogAkun = true },
+                    )
+                    DropdownMenuItem(
                         text = { Text("Muat ulang") },
                         leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
                         onClick = { menu = false; onSegarkan() },
@@ -1047,11 +1102,12 @@ private fun KepalaBeranda(
                 "Cache" to ukuranFolder(ctxAman.cacheDir),
             )
         }
+        LaunchedEffect(Unit) { daftarCadangan = Whatspett.daftarCadangan() }
         AlertDialog(
             onDismissRequest = { dialogSimpan = false },
             title = { Text("Penyimpanan") },
             text = {
-                Column {
+                Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
                     ukuran.forEach { (label, b) ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                             Text(label, modifier = Modifier.weight(1f))
@@ -1064,6 +1120,33 @@ private fun KepalaBeranda(
                         style = MaterialTheme.typography.bodySmall,
                         color = W_TeksKedua,
                     )
+
+                    if (daftarCadangan.isNotEmpty()) {
+                        Spacer(Modifier.height(14.dp))
+                        Text("Pulihkan riwayat", style = MaterialTheme.typography.labelLarge, color = W_Teks)
+                        Text(
+                            "Memilih salinan akan mengganti riwayat yang ada sekarang. Perlu tutup dan buka ulang aplikasi.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = W_TeksKedua,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                        daftarCadangan.forEach { c ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(c.nama, style = MaterialTheme.typography.bodySmall, color = W_Teks)
+                                    Text(
+                                        ukuranTeks(c.ukuran) + " · " + formatTanggalJam(c.waktu),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = W_TeksKedua,
+                                    )
+                                }
+                                TextButton(onClick = { pulihkanNama = c.nama }) { Text("Pulihkan") }
+                            }
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -1075,6 +1158,43 @@ private fun KepalaBeranda(
             dismissButton = {
                 TextButton(onClick = { dialogSimpan = false }) { Text("Tutup") }
             },
+        )
+    }
+
+    pulihkanNama?.let { nama ->
+        AlertDialog(
+            onDismissRequest = { pulihkanNama = null },
+            title = { Text("Pulihkan riwayat?") },
+            text = {
+                Text(
+                    "Riwayat saat ini akan diganti dengan salinan \"$nama\". " +
+                        "Tutup dan buka ulang aplikasi agar berlaku.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    Whatspett.mintaPulihkan(nama)
+                    pulihkanNama = null
+                    dialogSimpan = false
+                    android.widget.Toast.makeText(
+                        ctxAman,
+                        "Tutup lalu buka ulang WhatsPett",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }) { Text("Pulihkan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pulihkanNama = null }) { Text("Batal") }
+            },
+        )
+    }
+
+    if (dialogAkun) {
+        DialogAkun(
+            ctx = ctxAman,
+            akunAktif = remember(dialogAkun) { Whatspett.akunAktif(ctxAman) },
+            daftar = remember(dialogAkun) { Whatspett.akunTersimpan(ctxAman) },
+            onTutup = { dialogAkun = false },
         )
     }
 }
@@ -1171,7 +1291,8 @@ private enum class SaringCari(val label: String) {
  * dibatasi jumlahnya; memfilter ulang di SQL tidak menambah apa pun.
  */
 internal fun cocokSaring(p: Pesan, saring: Int): Boolean = when (saring) {
-    SaringCari.MEDIA.ordinal -> p.jenis == "gambar" || p.jenis == "video" || p.jenis == "stiker"
+    SaringCari.MEDIA.ordinal -> p.jenis == "gambar" || p.jenis == "video" ||
+        p.jenis == "ptv" || p.jenis == "gif" || p.jenis == "stiker"
     SaringCari.TAUTAN.ordinal -> p.teks.contains("http://") ||
         p.teks.contains("https://") || p.teks.contains("www.")
     SaringCari.DOKUMEN.ordinal -> p.jenis == "dokumen"
@@ -1319,15 +1440,32 @@ private fun DaftarChat(
     onBisu: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
+    onSiarkan: (List<String>, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     var modePilih by remember { mutableStateOf(false) }
     var terpilih by remember { mutableStateOf(emptySet<String>()) }
     var konfirmasiHapus by remember { mutableStateOf(false) }
+    var dialogSiaran by remember { mutableStateOf(false) }
+    var labelUntuk by remember { mutableStateOf<String?>(null) }
+
+    val ctxKunci = LocalContext.current
+
+    // Label chat: penanda LOKAL per percakapan (mis. "keluarga",
+    // "kerja"). WhatsApp menyimpannya di server lewat app-state, dan
+    // whatsmeow belum bisa menyamakannya — jadi disimpan di sini.
+    val prefLabel = remember {
+        ctxKunci.getSharedPreferences("label_chat", android.content.Context.MODE_PRIVATE)
+    }
+    var labels by remember { mutableStateOf(bacaLabel(prefLabel)) }
+    fun simpanLabel(j: String, t: String) {
+        if (t.isBlank()) prefLabel.edit().remove(j).apply()
+        else prefLabel.edit().putString(j, t).apply()
+        labels = bacaLabel(prefLabel)
+    }
 
     // Kunci chat: daftar JID yang dikunci, disimpan lokal. Membuka
     // chat terkunci (atau membuka kuncinya) minta PIN/pola perangkat.
-    val ctxKunci = LocalContext.current
     val kmKunci = remember {
         ctxKunci.getSystemService(android.content.Context.KEYGUARD_SERVICE)
             as? android.app.KeyguardManager
@@ -1440,7 +1578,8 @@ private fun DaftarChat(
         val q = cari.trim()
         lolosSaring && (q.isEmpty() ||
             c.nama.contains(q, ignoreCase = true) ||
-            nomorRapi(c.jid).contains(q))
+            nomorRapi(c.jid).contains(q) ||
+            labels[c.jid].orEmpty().contains(q, ignoreCase = true))
     }
 
     Column(modifier) {
@@ -1458,6 +1597,12 @@ private fun DaftarChat(
                     color = W_Teks,
                     modifier = Modifier.weight(1f),
                 )
+                TextButton(
+                    enabled = terpilih.isNotEmpty(),
+                    onClick = { dialogSiaran = true },
+                ) {
+                    Text("Siarkan", color = if (terpilih.isEmpty()) W_TeksRedup else W_Langit)
+                }
                 TextButton(
                     enabled = terpilih.isNotEmpty(),
                     onClick = { konfirmasiHapus = true },
@@ -1535,6 +1680,8 @@ private fun DaftarChat(
                         onKunci = { ubahKunci(j) },
                         belumLokal = j in belumLokal,
                         onTandaiBelum = { tandaiBelum(j, j !in belumLokal) },
+                        label = labels[j].orEmpty(),
+                        onLabel = { labelUntuk = j },
                     )
                 }
             }
@@ -1566,7 +1713,40 @@ private fun DaftarChat(
             },
         )
     }
+
+    if (dialogSiaran) {
+        val jumlah = terpilih.size
+        DialogTeks(
+            judul = "Siarkan ke $jumlah chat",
+            label = "Teks pesan",
+            awal = "",
+            onTutup = { dialogSiaran = false },
+            onSimpan = { teks ->
+                dialogSiaran = false
+                if (teks.isNotBlank()) {
+                    val jids = terpilih.toList()
+                    modePilih = false
+                    terpilih = emptySet()
+                    onSiarkan(jids, teks)
+                }
+            },
+        )
+    }
+
+    labelUntuk?.let { j ->
+        DialogTeks(
+            judul = "Label chat",
+            label = "Kosongkan untuk menghapus label",
+            awal = labels[j].orEmpty(),
+            onTutup = { labelUntuk = null },
+            onSimpan = { labelUntuk = null; simpanLabel(j, it) },
+        )
+    }
 }
+
+/** Membaca seluruh label chat dari SharedPreferences. */
+private fun bacaLabel(pref: android.content.SharedPreferences): Map<String, String> =
+    pref.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
 @Composable
 private fun BarisChat(
@@ -1585,6 +1765,8 @@ private fun BarisChat(
     onKunci: () -> Unit = {},
     belumLokal: Boolean = false,
     onTandaiBelum: () -> Unit = {},
+    label: String = "",
+    onLabel: () -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     var menu by remember { mutableStateOf(false) }
@@ -1668,6 +1850,10 @@ private fun BarisChat(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
                         )
+                        if (label.isNotEmpty()) {
+                            Spacer(Modifier.width(6.dp))
+                            Penanda(label)
+                        }
                     }
                     Spacer(Modifier.height(2.dp))
                     if (mengetik != null) {
@@ -1738,6 +1924,11 @@ private fun BarisChat(
                 text = { Text(if (terkunci) "Buka kunci chat" else "Kunci chat") },
                 leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                 onClick = { menu = false; onKunci() },
+            )
+            DropdownMenuItem(
+                text = { Text(if (label.isEmpty()) "Beri label" else "Ubah label") },
+                leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                onClick = { menu = false; onLabel() },
             )
             DropdownMenuItem(
                 text = { Text("Hapus chat", color = W_Bahaya) },
@@ -2182,6 +2373,139 @@ private fun DialogTeks(
     )
 }
 
+/**
+ * Akun (multi-nomor): satu folder data = satu sesi WhatsApp.
+ *
+ * Menukar akun mematikan mesin yang berjalan dan menyalakan ulang
+ * dengan folder akun tujuan, jadi layar akan tampil seperti baru
+ * dibuka (QR/beranda akun itu).
+ */
+@Composable
+private fun DialogAkun(
+    ctx: android.content.Context,
+    akunAktif: String,
+    daftar: List<String>,
+    onTutup: () -> Unit,
+) {
+    var daftarKini by remember { mutableStateOf(daftar) }
+    var hapus by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text("Akun") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "Tiap akun punya data pesannya sendiri. Menukar akun memuat ulang aplikasi.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksKedua,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                BarisAkun(
+                    nama = "Akun utama",
+                    aktif = akunAktif.isEmpty(),
+                    onPilih = { onTutup(); Whatspett.gantiAkunKe(ctx, "") },
+                    onHapus = null,
+                )
+                daftarKini.forEach { nama ->
+                    BarisAkun(
+                        nama = nama,
+                        aktif = akunAktif == nama,
+                        onPilih = { onTutup(); Whatspett.gantiAkunKe(ctx, nama) },
+                        onHapus = { hapus = nama },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                TextButton(onClick = {
+                    Whatspett.tambahAkun(ctx)
+                    daftarKini = Whatspett.akunTersimpan(ctx)
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Akun dibuat. Tukar ke akun itu untuk menautkan nomornya.",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }) { Text("Tambah akun") }
+            }
+        },
+        confirmButton = { TextButton(onClick = onTutup) { Text("Tutup") } },
+    )
+
+    hapus?.let { nama ->
+        AlertDialog(
+            onDismissRequest = { hapus = null },
+            title = { Text("Hapus akun \"$nama\"?") },
+            text = { Text("Seluruh data pesan akun itu ikut terhapus. Tindakan ini tidak bisa dibatalkan.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    Whatspett.hapusAkun(ctx, nama)
+                    daftarKini = Whatspett.akunTersimpan(ctx)
+                    hapus = null
+                }) { Text("Hapus", color = W_Bahaya) }
+            },
+            dismissButton = { TextButton(onClick = { hapus = null }) { Text("Batal") } },
+        )
+    }
+}
+
+@Composable
+private fun BarisAkun(
+    nama: String,
+    aktif: Boolean,
+    onPilih: () -> Unit,
+    onHapus: (() -> Unit)?,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(nama, style = MaterialTheme.typography.bodyMedium, color = W_Teks)
+            if (aktif) Text("Sedang dipakai", style = MaterialTheme.typography.labelSmall, color = W_Langit)
+        }
+        if (!aktif) TextButton(onClick = onPilih) { Text("Pakai") }
+        else Text("Aktif", style = MaterialTheme.typography.labelSmall, color = W_TeksKedua)
+        if (onHapus != null) {
+            TextButton(onClick = onHapus) { Text("Hapus", color = W_Bahaya) }
+        }
+    }
+}
+
+/**
+ * Komunitas: hanya-baca. WhatsApp mengelompokkan subgrup di bawah
+ * satu grup induk, tetapi whatsmeow belum bisa membuat/mengelola
+ * komunitas — jadi di sini hanya ditampilkan strukturnya.
+ */
+@Composable
+private fun DialogKomunitas(daftar: List<Komunitas>, onTutup: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text("Komunitas") },
+        text = {
+            if (daftar.isEmpty()) {
+                Text("Tidak ada komunitas yang diikuti.", color = W_TeksKedua)
+            } else {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    daftar.forEach { k ->
+                        Text(k.nama.ifEmpty { k.jid }, style = MaterialTheme.typography.labelLarge, color = W_Teks)
+                        if (k.deskripsi.isNotEmpty()) {
+                            Text(k.deskripsi, style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
+                        }
+                        k.sub.forEach { s ->
+                            Text(
+                                "  • " + s.nama.ifEmpty { s.jid } + if (s.utama) " (utama)" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = W_TeksKedua,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onTutup) { Text("Tutup") } },
+    )
+}
+
 /** Label Indonesia untuk nilai pengaturan privasi WhatsApp. */
 private fun labelPrivasi(v: String): String = when (v) {
     "all" -> "Semua"
@@ -2506,7 +2830,9 @@ private fun BarisStatus(jid: String, daftar: List<Pesan>) {
     val nama = terbaru.nama.ifBlank {
         if (jid.endsWith("@lid")) "Kontak tak dikenal" else judulChat(jid, "")
     }
-    val adaGambar = daftar.any { it.jenis == "gambar" || it.jenis == "video" }
+    val adaGambar = daftar.any {
+        it.jenis == "gambar" || it.jenis == "video" || it.jenis == "ptv" || it.jenis == "gif"
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2644,6 +2970,7 @@ private fun Percakapan(
     var dialogLokasi by remember { mutableStateOf(false) }
     var dialogKontak by remember { mutableStateOf(false) }
     var dialogNama by remember { mutableStateOf(false) }
+    var dialogJadwal by remember { mutableStateOf(false) }
     var penuh by remember { mutableStateOf<Pesan?>(null) }
     var emojiTerbuka by remember { mutableStateOf(false) }
     var modePilih by remember { mutableStateOf(false) }
@@ -3064,6 +3391,7 @@ private fun Percakapan(
                 },
                 onMuatRiwayat = { onMintaRiwayat(jid) },
                 onEkspor = { onEksporChat(jid) },
+                onJadwalkan = { dialogJadwal = true },
             )
         }
 
@@ -3143,7 +3471,8 @@ private fun Percakapan(
                                         // menu (Simpan stiker), bukan tekan lama.
                                         b.p.jenis == "stiker" && !b.p.dariSaya && b.p.mediaBerkas.isNotEmpty() ->
                                             stikerMenu = b.p
-                                        (b.p.jenis == "gambar" || b.p.jenis == "video") &&
+                                        (b.p.jenis == "gambar" || b.p.jenis == "video" ||
+                                            b.p.jenis == "ptv" || b.p.jenis == "gif") &&
                                             !b.p.sekaliLihat && (!b.p.dihapus || b.p.ditahan) ->
                                             penuh = b.p
                                     }
@@ -3307,7 +3636,13 @@ private fun Percakapan(
                     else -> {
                         jenisMedia = jenis
                         // "stiker/*" bukan MIME yang dikenal, jadi pakai */* untuk stiker.
-                        pemilihBerkas.launch(if (jenis == "dokumen" || jenis == "stiker") "*/*" else "$jenis/*")
+                        // Video bulat dan GIF tetap berkas video.
+                        val mime = when (jenis) {
+                            "dokumen", "stiker" -> "*/*"
+                            "ptv", "gif" -> "video/*"
+                            else -> "$jenis/*"
+                        }
+                        pemilihBerkas.launch(mime)
                     }
                 }
             },
@@ -3467,6 +3802,33 @@ private fun Percakapan(
         )
     }
 
+    if (dialogJadwal) {
+        DialogDuaTeks(
+            judul = "Jadwalkan pesan",
+            label1 = "Teks pesan",
+            label2 = "Dalam berapa menit",
+            onTutup = { dialogJadwal = false },
+            onSimpan = { pesan, menit ->
+                dialogJadwal = false
+                val m = menit.toIntOrNull()
+                if (m == null || m <= 0) {
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Isi menit dengan angka lebih dari 0",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    Whatspett.jadwalkan(jid, pesan, System.currentTimeMillis() + m * 60_000L)
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Pesan dijadwalkan $m menit lagi",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+        )
+    }
+
     penuh?.let { p -> MediaPenuh(p) { penuh = null } }
 
     if (emojiTerbuka) {
@@ -3566,6 +3928,7 @@ private fun KepalaPercakapan(
     onInfo: () -> Unit,
     onMuatRiwayat: () -> Unit,
     onEkspor: () -> Unit,
+    onJadwalkan: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
 
@@ -3652,6 +4015,11 @@ private fun KepalaPercakapan(
                     text = { Text("Ekspor chat") },
                     leadingIcon = { Icon(Icons.Filled.Share, contentDescription = null) },
                     onClick = { menu = false; onEkspor() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Jadwalkan pesan") },
+                    leadingIcon = { Icon(Icons.Filled.Check, contentDescription = null) },
+                    onClick = { menu = false; onJadwalkan() },
                 )
             }
         }
@@ -4013,7 +4381,8 @@ private fun Gelembung(
     val stiker = p.jenis == "stiker"
     // Foto/video: gelembung rapat mengelilingi media.
     val bingkaiMedia = !stiker &&
-        (p.jenis == "gambar" || p.jenis == "video") && p.mediaBerkas.isNotEmpty()
+        (p.jenis == "gambar" || p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif") &&
+        p.mediaBerkas.isNotEmpty()
     // Foto: jam + centang DITUMPUK di pojok kanan bawah gambar,
     // seperti WhatsApp. Dulu syaratnya juga `p.teks.isEmpty()`,
     // sehingga foto BERKETERANGAN jatuh ke cabang "sisanya": jam
@@ -4157,6 +4526,8 @@ private fun Gelembung(
                                 when (balasJenis) {
                                     "gambar" -> "Foto"
                                     "video" -> "Video"
+                                    "ptv" -> "Video bulat"
+                                    "gif" -> "GIF"
                                     "stiker" -> "Stiker"
                                     "audio", "suara" -> "Pesan suara"
                                     "dokumen" -> "Dokumen"
@@ -4591,15 +4962,16 @@ private fun IsiPesan(
 
         p.jenis == "audio" || p.jenis == "suara" -> PesanSuara(p, warnaTeks, onPilih)
 
-        p.jenis == "video" -> {
+        p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif" -> {
             // Video yang berkasnya belum ada tidak bisa diputar,
             // jadi tampilkan kartu unduh — bukan tombol putar yang
-            // tidak melakukan apa-apa.
+            // tidak melakukan apa-apa. Video bulat (ptv) dan GIF
+            // memakai jalur yang sama: keduanya berkas video.
             if (p.mediaBerkas.isEmpty()) {
                 TombolUnduhMedia(
                     sendiri = sendiri,
                     warnaTeks = warnaTeks,
-                    jenis = "Video",
+                    jenis = labelJenis(p.jenis),
                     ukuran = p.mediaUkuran,
                     sedang = sedangUnduh,
                     onUnduh = onUnduhMedia,
@@ -5284,6 +5656,8 @@ private fun Lampiran(
             Spacer(Modifier.height(12.dp))
             ItemMenu(ikon = Icons.Filled.Person, teks = "Gambar") { onPilih("gambar") }
             ItemMenu(ikon = Icons.Filled.PlayArrow, teks = "Video") { onPilih("video") }
+            ItemMenu(ikon = Icons.Filled.PlayArrow, teks = "Video bulat") { onPilih("ptv") }
+            ItemMenu(ikon = Icons.Filled.PlayArrow, teks = "GIF") { onPilih("gif") }
             ItemMenu(ikon = Icons.Filled.PlayArrow, teks = "Suara") { onPilih("audio") }
             ItemMenu(ikon = Icons.Filled.Edit, teks = "Dokumen") { onPilih("dokumen") }
             ItemMenu(ikon = Icons.Filled.Star, teks = "Stiker") { onPilih("stiker") }
@@ -5456,7 +5830,7 @@ private fun PemutarVideo(berkas: String, modifier: Modifier = Modifier) {
 private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
     val ctxP = LocalContext.current
     val skopP = rememberCoroutineScope()
-    val video = p.jenis == "video"
+    val video = p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif"
     val nama = p.mediaNama.ifEmpty { File(p.mediaBerkas).name }
     val mime = p.mediaMime.ifEmpty { if (video) "video/mp4" else "image/*" }
 
@@ -5532,8 +5906,17 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
                 .combinedClickable(onClick = onTutup),
             contentAlignment = Alignment.Center,
         ) {
-            if (p.jenis == "video") {
-                PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize())
+            if (video) {
+                if (p.jenis == "ptv") {
+                    // Video bulat: diputar di dalam lingkaran, seperti
+                    // WhatsApp.
+                    PemutarVideo(
+                        p.mediaBerkas,
+                        Modifier.fillMaxWidth(0.8f).aspectRatio(1f).clip(CircleShape),
+                    )
+                } else {
+                    PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize())
+                }
             } else {
                 val bmp by produceState<ImageBitmap?>(initialValue = null, p.mediaBerkas) {
                     value = withContext(Dispatchers.IO) { muatGambar(p.mediaBerkas, 2048) }
@@ -6259,6 +6642,8 @@ private fun labelSekali(p: Pesan): String = when {
 private fun labelJenis(jenis: String): String = when (jenis) {
     "gambar" -> "Gambar"
     "video" -> "Video"
+    "ptv" -> "Video bulat"
+    "gif" -> "GIF"
     "audio" -> "Suara"
     "dokumen" -> "Dokumen"
     "stiker" -> "Stiker"
@@ -6281,6 +6666,12 @@ private fun ukuranRapi(byte: Long): String {
 private fun formatJam(ms: Long): String {
     if (ms <= 0) return ""
     return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+}
+
+/** Tanggal + jam, untuk daftar salinan cadangan. */
+private fun formatTanggalJam(ms: Long): String {
+    if (ms <= 0) return ""
+    return SimpleDateFormat("d MMM yyyy HH:mm", Locale("id", "ID")).format(Date(ms))
 }
 
 /** Jam untuk hari ini, "Kemarin" atau tanggal untuk hari lain. */

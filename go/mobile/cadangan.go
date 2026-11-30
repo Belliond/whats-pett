@@ -45,6 +45,12 @@ import (
 // sebesar basis data, jadi jangan dibuat tak terbatas.
 const maksCadangan = 5
 
+// penandaPulih adalah berkas penanda permintaan "pulihkan manual".
+// Isinya nama cadangan yang harus dipulihkan saat aplikasi dibuka
+// ulang. Memulihkan basis data yang SEDANG terbuka tidak aman, jadi
+// permintaan dititipkan lewat berkas ini.
+const penandaPulih = "pulihkan.txt"
+
 // jedaCadangan: jarak minimum antar salinan otomatis.
 const jedaCadangan = 6 * time.Hour
 
@@ -267,6 +273,90 @@ func pulihkanOtomatis(dataDir string) (string, error) {
 		return c.Nama, nil
 	}
 	return "", nil
+}
+
+// DaftarCadangan mengembalikan salinan yang tersedia sebagai JSON
+// untuk pilihan pemulihan manual di sisi Kotlin.
+func (b *Bridge) DaftarCadangan() (string, error) {
+	daftar, err := daftarCadangan(b.dataDir)
+	if err != nil {
+		return "", err
+	}
+	hasil := make([]map[string]any, 0, len(daftar))
+	for _, c := range daftar {
+		hasil = append(hasil, map[string]any{
+			"nama":   c.Nama,
+			"ukuran": c.Ukuran,
+			"waktu":  c.Waktu.UnixMilli(),
+		})
+	}
+	return jadian(hasil)
+}
+
+// MintaPulihkan menandai bahwa cadangan bernama `nama` harus
+// dipulihkan saat aplikasi dibuka ulang.
+//
+// Pemulihan TIDAK dikerjakan sekarang: basis data sedang terbuka, dan
+// menimpa berkasnya di bawah koneksi yang hidup bisa merusaknya.
+// Permintaan dititipkan lewat berkas penanda yang dibaca Start
+// (lihat pulihkanPaksa). Karena itu pengguna harus menutup dan
+// membuka ulang aplikasi sebelum hasilnya terlihat.
+func (b *Bridge) MintaPulihkan(nama string) error {
+	daftar, err := daftarCadangan(b.dataDir)
+	if err != nil {
+		return err
+	}
+	for _, c := range daftar {
+		if c.Nama == nama {
+			return os.WriteFile(filepath.Join(b.dataDir, penandaPulih), []byte(nama), 0o600)
+		}
+	}
+	return fmt.Errorf("cadangan %q tidak ditemukan", nama)
+}
+
+// pulihkanPaksa memulihkan cadangan yang DIMINTA pengguna.
+//
+// Berbeda dari pulihkanOtomatis yang hanya jalan saat basis data
+// kosong, permintaan ini selalu dijalankan — pengguna memang ingin
+// mengganti isinya. Berkas penanda dihapus apa pun hasilnya supaya
+// permintaan tidak terulang. Dipanggil SEBELUM basis data dibuka.
+func pulihkanPaksa(dataDir string) (string, error) {
+	penanda := filepath.Join(dataDir, penandaPulih)
+	isi, err := os.ReadFile(penanda)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", err
+	}
+	nama := strings.TrimSpace(string(isi))
+	_ = os.Remove(penanda)
+	if nama == "" {
+		return "", nil
+	}
+
+	// Nama harus berkas polos di folder cadangan: cegah "../" keluar
+	// dari folder itu.
+	if filepath.Base(nama) != nama {
+		return "", fmt.Errorf("nama cadangan tidak sah: %q", nama)
+	}
+	sumber := filepath.Join(folderCadangan(dataDir), nama)
+	if _, err := os.Stat(sumber); err != nil {
+		return "", fmt.Errorf("cadangan %q tidak ada: %w", nama, err)
+	}
+
+	utama := filepath.Join(dataDir, namaBasisData)
+	sementara := utama + ".pulih"
+	if err := salinBerkas(sumber, sementara); err != nil {
+		return "", err
+	}
+	if err := os.Rename(sementara, utama); err != nil {
+		_ = os.Remove(sementara)
+		return "", err
+	}
+	_ = os.Remove(utama + "-wal")
+	_ = os.Remove(utama + "-shm")
+	return nama, nil
 }
 
 // basisDataKosong melaporkan apakah berkas basis data tidak ada atau

@@ -259,7 +259,7 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 
 	appInfo := whatsmeow.MediaImage
 	switch jenis {
-	case "video":
+	case "video", "gif", "ptv":
 		appInfo = whatsmeow.MediaVideo
 	case "audio", "suara":
 		appInfo = whatsmeow.MediaAudio
@@ -303,6 +303,34 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			FileLength:    proto.Uint64(up.FileLength),
 			Mimetype:      proto.String(mime),
 			Caption:       optStr(teks),
+			ContextInfo:   ci,
+		}}
+	case "gif":
+		// GIF WhatsApp = video MP4 pendek dengan penanda gifPlayback.
+		msg = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+			URL:            proto.String(up.URL),
+			DirectPath:     proto.String(up.DirectPath),
+			MediaKey:       up.MediaKey,
+			FileEncSHA256:  up.FileEncSHA256,
+			FileSHA256:     up.FileSHA256,
+			FileLength:     proto.Uint64(up.FileLength),
+			Mimetype:       proto.String(mime),
+			Caption:        optStr(teks),
+			GifPlayback:    proto.Bool(true),
+			GifAttribution: waE2E.VideoMessage_NONE.Enum(),
+			ContextInfo:    ci,
+		}}
+	case "ptv":
+		// Video bulat: VideoMessage yang dibungkus `ptvMessage`.
+		msg = &waE2E.Message{PtvMessage: &waE2E.VideoMessage{
+			URL:           proto.String(up.URL),
+			DirectPath:    proto.String(up.DirectPath),
+			MediaKey:      up.MediaKey,
+			FileEncSHA256: up.FileEncSHA256,
+			FileSHA256:    up.FileSHA256,
+			FileLength:    proto.Uint64(up.FileLength),
+			Mimetype:      proto.String(mime),
+			Seconds:       proto.Uint32(uint32(k.Durasi)),
 			ContextInfo:   ci,
 		}}
 	case "audio", "suara":
@@ -540,7 +568,7 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 		// akan menghasilkan poll yang tidak bisa dipilih.
 		return "", errors.New("polling tidak bisa diteruskan")
 
-	case "gambar", "video", "audio", "dokumen", "stiker":
+	case "gambar", "video", "gif", "ptv", "audio", "dokumen", "stiker":
 		// Media: unggah ulang berkas lokalnya.
 		jalur := filepath.Join(b.dataDir, "media", filepath.Base(asal.MediaBerkas))
 		if asal.MediaBerkas == "" {
@@ -552,7 +580,7 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 		}
 		appInfo := whatsmeow.MediaImage
 		switch asal.Jenis {
-		case "video":
+		case "video", "gif", "ptv":
 			appInfo = whatsmeow.MediaVideo
 		case "audio":
 			appInfo = whatsmeow.MediaAudio
@@ -596,6 +624,25 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
 				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
 				Mimetype: proto.String(asal.MediaMime), Caption: optStr(asal.Teks),
+				ContextInfo: ci,
+			}}
+		case "gif":
+			msg = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime), Caption: optStr(asal.Teks),
+				GifPlayback:    proto.Bool(true),
+				GifAttribution: waE2E.VideoMessage_NONE.Enum(),
+				ContextInfo:    ci,
+			}}
+		case "ptv":
+			msg = &waE2E.Message{PtvMessage: &waE2E.VideoMessage{
+				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
+				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
+				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
+				Mimetype: proto.String(asal.MediaMime),
+				Seconds:  proto.Uint32(uint32(asal.Durasi)),
 				ContextInfo: ci,
 			}}
 		case "audio":
@@ -798,6 +845,8 @@ func mimeDari(jenis, nama string) string {
 	case "gambar":
 		return "image/jpeg"
 	case "video":
+		return "video/mp4"
+	case "gif", "ptv":
 		return "video/mp4"
 	case "audio":
 		return "audio/ogg"

@@ -61,6 +61,11 @@ type Listener interface {
 	// OnKehadiran dipancarkan saat status online lawan bicara
 	// berubah.
 	OnKehadiran(jid string, online bool)
+	// OnPesanBaru dipancarkan saat pesan MASUK baru tersimpan
+	// (bukan riwayat, bukan pesan kita sendiri). Dipakai untuk
+	// notifikasi Android; sisi Kotlin yang memutuskan apakah
+	// notifikasi ditampilkan (bisu, chat sedang dibuka, dst).
+	OnPesanBaru(chat string, pengirim string, nama string, teks string, sekaliLihat bool)
 }
 
 // Bridge adalah pegangan yang disimpan Kotlin.
@@ -181,9 +186,21 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 	//
 	// Dipanggil sebelum bukaStore supaya tidak ada koneksi yang perlu
 	// ditutup saat berkas diganti.
-	namaPulih, err := pulihkanOtomatis(dataDir)
-	if err != nil {
-		return nil, fmt.Errorf("gagal memulihkan cadangan: %w", err)
+	// Permintaan pulihkan manual (dari pengaturan cadangan) lebih
+	// dulu: kalau ada penandanya, cadangan yang dipilih pengguna
+	// dipasang tanpa syarat. Gagalnya permintaan manual sengaja
+	// TIDAK menggagalkan Start — lebih baik aplikasi terbuka dengan
+	// data lama daripada tidak bisa dibuka sama sekali.
+	namaPulih, errPaksa := pulihkanPaksa(dataDir)
+	if errPaksa != nil {
+		namaPulih = ""
+	}
+	if namaPulih == "" {
+		var err error
+		namaPulih, err = pulihkanOtomatis(dataDir)
+		if err != nil {
+			return nil, fmt.Errorf("gagal memulihkan cadangan: %w", err)
+		}
 	}
 
 	st, err := bukaStore(filepath.Join(dataDir, namaBasisData))
@@ -220,6 +237,9 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 
 	if namaPulih != "" {
 		b.catat("basis data dipulihkan dari cadangan " + namaPulih)
+	}
+	if errPaksa != nil {
+		b.catatGalat("pemulihan manual gagal: " + pesanGalat(errPaksa))
 	}
 
 	if err := b.connect(); err != nil {
@@ -883,6 +903,13 @@ func (b *Bridge) handleMessage(v *events.Message) {
 		go b.unduhDanSimpan(m.pesan, m.muat)
 	}
 	b.emitUpdate(chat)
+
+	// Pesan masuk yang benar-benar baru (bukan riwayat, bukan pesan
+	// sendiri) diberitahukan ke sisi Kotlin untuk notifikasi.
+	if !m.pesan.DariSaya {
+		p := m.pesan
+		b.safe(func() { b.list.OnPesanBaru(chat, p.Pengirim, p.Nama, cuplikan(p), p.SekaliLihat) })
+	}
 }
 
 // simpanPasanganJID mencatat bahwa dua bentuk JID ini orang yang sama.
@@ -1077,6 +1104,8 @@ func jenisMediaDari(m *waE2E.Message) string {
 		return "gambar"
 	case m.GetVideoMessage() != nil:
 		return "video"
+	case m.GetPtvMessage() != nil:
+		return "ptv"
 	case m.GetAudioMessage() != nil:
 		return "audio"
 	case m.GetDocumentMessage() != nil:
@@ -1127,7 +1156,22 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 	case m.GetVideoMessage() != nil:
 		vm := m.GetVideoMessage()
 		out.pesan.Jenis = "video"
+		if vm.GetGifPlayback() {
+			out.pesan.Jenis = "gif"
+		}
 		out.pesan.Teks = vm.GetCaption()
+		out.pesan.MediaMime = vm.GetMimetype()
+		out.pesan.MediaUkuran = int64(vm.GetFileLength())
+		out.pesan.Durasi = int64(vm.GetSeconds())
+		out.muat = vm
+
+	case m.GetPtvMessage() != nil:
+		// Video bulat (round video) datang sebagai pembungkus
+		// `ptvMessage`, BUKAN VideoMessage biasa. Isinya tetap
+		// VideoMessage di dalamnya, jadi unduhan/penyimpanan
+		// memakai jalur yang sama.
+		vm := m.GetPtvMessage()
+		out.pesan.Jenis = "ptv"
 		out.pesan.MediaMime = vm.GetMimetype()
 		out.pesan.MediaUkuran = int64(vm.GetFileLength())
 		out.pesan.Durasi = int64(vm.GetSeconds())
@@ -1289,6 +1333,10 @@ func labelJenis(jenis string) string {
 		return "[gambar]"
 	case "video":
 		return "[video]"
+	case "ptv":
+		return "[video bulat]"
+	case "gif":
+		return "[GIF]"
 	case "audio":
 		return "[suara]"
 	case "dokumen":
@@ -1407,6 +1455,8 @@ func ekstensi(mime, jenis string) string {
 	case "gambar":
 		return "jpg"
 	case "video":
+		return "mp4"
+	case "gif", "ptv":
 		return "mp4"
 	case "audio":
 		return "ogg"

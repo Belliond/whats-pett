@@ -187,3 +187,37 @@ pesan, tandai belum dibaca (lokal), simpan/bagikan media.
   Masih ditunda dengan alasan lama: video bulat/GIF, komunitas, pesan
   terjadwal, pulihkan manual, broadcast/label, multi-akun, notifikasi
   per pesan.
+- **Batch 10 — selesai:** delapan fitur yang tersisa dari daftar tunda,
+  tanpa dependensi baru. Semua diuji bangun: `go test ./...`,
+  `:app:compileDebugKotlin`, `:app:testDebugUnitTest`, APK rilis.
+  - **Video bulat (PTV) & GIF** — `ptvMessage` dan `VideoMessage` dengan
+    `gifPlayback` dipetakan ke jenis `ptv`/`gif` di `petakanPesan`; sisi
+    kirim memakai `waE2E.VideoMessage` (`kirim.go`). Durasi diisi dari
+    `MediaMetadataRetriever`. Uji: `TestPetakanVideoBulat`,
+    `TestPetakanGif`.
+  - **Pesan terjadwal** — `bridge/Jadwal.kt` (JSON di SharedPreferences)
+    + pemeriksa di dalam proses (`Whatspett.mulaiJadwal`, tiap 30 detik).
+    Batas jujur: hanya hidup selama proses aplikasi hidup; bukan
+    `AlarmManager`. Menu percakapan → "Jadwalkan pesan".
+  - **Pulihkan cadangan manual** — `DaftarCadangan`/`MintaPulihkan` di
+    `cadangan.go`; permintaan dititipkan lewat berkas `pulihkan.txt` dan
+    dikerjakan `pulihkanPaksa` **sebelum** basis data dibuka. Pengguna
+    harus menutup-buka aplikasi. Uji: `TestPulihkanManualMenimpaData`,
+    `TestPulihkanPaksaTanpaPenanda`.
+  - **Siarkan & label chat** — "Siarkan" memakai bilah pilih di daftar
+    chat (kirim berurutan ke tiap JID); label disimpan lokal di
+    `SharedPreferences("label_chat")`, tampil sebagai badge dan ikut
+    dicari.
+  - **Multi-akun** — satu folder data per akun (`filesDir`, atau
+    `filesDir/akunN`); pref `akun`/`aktif`. Menukar akun menghentikan lalu
+    menyalakan ulang mesin (`gantiAkun`). `LayananTetap` memakai
+    `dataDirAktif`.
+  - **Notifikasi pesan baru** — `Notifikasi.kt` (kanal `pesan`, RemoteInput
+    balas lewat `PenerimaBalas`, ketuk membuka chat lewat
+    `MainActivity`+`mintaBukaChat`). Chat terbuka & bisu tidak
+    dinotifikasi. Izin `POST_NOTIFICATIONS` diminta saat mulai.
+  - **Komunitas (baca saja)** — `komunitas.go`:
+    `GetJoinedGroups` disaring `g.IsParent`, lalu `GetSubGroups`.
+    whatsmeow belum bisa membuat/mengelola komunitas.
+  Semua benar-benar selesai; tidak ada yang ditunda kecuali fitur yang
+  memang mustahil di whatsmeow (panggilan, 2FA, status/story).

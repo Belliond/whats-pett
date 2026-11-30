@@ -331,3 +331,73 @@ func TestCadangkanKalauPerluMenghormatiJeda(t *testing.T) {
 		t.Fatalf("cadangan dibuat ulang padahal belum lewat jeda (ada %d)", len(lagi))
 	}
 }
+
+// Permintaan pulihkan manual harus MENIMPA basis data yang berisi —
+// berbeda dari pulihkanOtomatis. Inilah gunanya: pengguna sadar ingin
+// kembali ke salinan lama. Penanda juga harus terhapus supaya tidak
+// terulang di pembukaan berikutnya.
+func TestPulihkanManualMenimpaData(t *testing.T) {
+	dir := t.TempDir()
+	utama := filepath.Join(dir, namaBasisData)
+
+	st, err := bukaStore(utama)
+	if err != nil {
+		t.Fatalf("bukaStore: %v", err)
+	}
+	isiContoh(t, st, 2)
+	b := &Bridge{store: st, dataDir: dir}
+	berkas, err := b.cadangkanBasisData(time.Time{})
+	if err != nil {
+		t.Fatalf("cadangkanBasisData: %v", err)
+	}
+	nama := filepath.Base(berkas)
+
+	// Data baru setelah cadangan: inilah yang akan hilang (memang
+	// begitu maunya pengguna).
+	if _, err := st.simpanPesan(Pesan{
+		ChatJID: "chat@uji", ID: "baru", Jenis: "teks", Teks: "setelah", Waktu: 99,
+	}, false); err != nil {
+		t.Fatalf("simpanPesan: %v", err)
+	}
+	st.tutup()
+
+	if err := b.MintaPulihkan(nama); err != nil {
+		t.Fatalf("MintaPulihkan: %v", err)
+	}
+	// Nama yang tidak ada harus ditolak, bukan diterima diam-diam.
+	if err := b.MintaPulihkan("tidak-ada.db"); err == nil {
+		t.Fatal("nama cadangan tidak dikenal diterima")
+	}
+
+	got, err := pulihkanPaksa(dir)
+	if err != nil {
+		t.Fatalf("pulihkanPaksa: %v", err)
+	}
+	if got != nama {
+		t.Fatalf("memulihkan %q, seharusnya %q", got, nama)
+	}
+
+	n, err := hitungPesanBerkas(utama)
+	if err != nil {
+		t.Fatalf("hitungPesanBerkas: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("setelah dipulihkan ada %d pesan, seharusnya 2", n)
+	}
+
+	// Penanda harus hilang: tanpa ini permintaan terulang tiap buka.
+	if _, err := os.Stat(filepath.Join(dir, penandaPulih)); !os.IsNotExist(err) {
+		t.Fatal("berkas penanda pulih belum dihapus")
+	}
+}
+
+// Tanpa penanda, pulihkanPaksa harus diam.
+func TestPulihkanPaksaTanpaPenanda(t *testing.T) {
+	nama, err := pulihkanPaksa(t.TempDir())
+	if err != nil {
+		t.Fatalf("pulihkanPaksa: %v", err)
+	}
+	if nama != "" {
+		t.Fatalf("memulihkan %q padahal tidak ada penanda", nama)
+	}
+}

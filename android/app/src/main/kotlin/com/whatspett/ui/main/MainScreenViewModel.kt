@@ -10,7 +10,48 @@ class MainScreenViewModel : ViewModel() {
 
     val keadaan: StateFlow<Keadaan> = Whatspett.keadaan
 
-    fun mulai(dataDir: String, konteks: android.content.Context) = Whatspett.mulai(dataDir, konteks)
+    /** Percakapan yang harus dibuka setelah ketukan notifikasi. */
+    val bukaDiminta: StateFlow<Pair<String, String>?> = Whatspett.bukaDiminta
+
+    fun bukaDimintaSelesai() = Whatspett.bukaDimintaSelesai()
+
+    fun mulai(konteks: android.content.Context) =
+        Whatspett.mulai(Whatspett.dataDirAktif(konteks), konteks)
+
+    // ---------------- Akun (multi-nomor) ----------------
+
+    fun akunTersimpan(ctx: android.content.Context) = Whatspett.akunTersimpan(ctx)
+
+    fun akunAktif(ctx: android.content.Context) = Whatspett.akunAktif(ctx)
+
+    fun tambahAkun(ctx: android.content.Context) = Whatspett.tambahAkun(ctx)
+
+    fun hapusAkun(ctx: android.content.Context, nama: String) = Whatspett.hapusAkun(ctx, nama)
+
+    /** Menukar akun aktif lalu menyalakan ulang mesin dengan folder itu. */
+    fun gantiAkun(ctx: android.content.Context, nama: String) {
+        Whatspett.setAkunAktif(ctx, nama)
+        Whatspett.gantiAkun(Whatspett.dataDirAktif(ctx))
+    }
+
+    // ---------------- Komunitas ----------------
+
+    fun muatKomunitas() = Whatspett.muatKomunitas()
+
+    // ---------------- Pesan terjadwal ----------------
+
+    fun jadwalkan(chat: String, teks: String, waktu: Long) = Whatspett.jadwalkan(chat, teks, waktu)
+
+    fun daftarJadwal() = Whatspett.daftarJadwal()
+
+    fun batalkanJadwal(chat: String, waktu: Long) = Whatspett.batalkanJadwal(chat, waktu)
+
+    // ---------------- Siaran ----------------
+
+    /** Mengirim teks yang sama ke beberapa percakapan sekaligus. */
+    fun siarkan(jids: List<String>, teks: String) {
+        jids.forEach { Whatspett.kirim(it, teks) }
+    }
 
     fun buka(jid: String, judul: String) = Whatspett.buka(jid, judul)
 

@@ -30,6 +30,18 @@ class MainActivity : ComponentActivity() {
     // sebelum isi percakapan terlihat.
     terbuka = !prefKeamanan.getBoolean("kunci_aplikasi", false)
 
+    // Izin notifikasi (Android 13+). Ditolak pun aplikasi tetap
+    // jalan; hanya pemberitahuan pesan baru yang tidak muncul.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+      android.content.pm.PackageManager.PERMISSION_GRANTED
+    ) {
+      requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 993)
+    }
+
+    // Ketukan notifikasi membawa percakapan yang harus dibuka.
+    tanganiBukaChat(intent)
+
     // Layanan latar: QR tetap berputar saat WhatsApp dibuka untuk
     // memindai, dan pesan tetap diterima saat aplikasi ditinggalkan.
     val layanan = Intent(this, LayananTetap::class.java)
@@ -100,5 +112,18 @@ class MainActivity : ComponentActivity() {
   override fun onStop() {
     super.onStop()
     if (prefKeamanan.getBoolean("kunci_aplikasi", false)) terbuka = false
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    setIntent(intent)
+    tanganiBukaChat(intent)
+  }
+
+  /** Menitipkan permintaan "buka percakapan ini" ke UI. */
+  private fun tanganiBukaChat(intent: Intent?) {
+    val chat = intent?.getStringExtra(Notifikasi.EKSTRA_CHAT) ?: return
+    val nama = intent.getStringExtra(Notifikasi.EKSTRA_NAMA).orEmpty()
+    com.whatspett.bridge.Whatspett.mintaBukaChat(chat, nama)
   }
 }
