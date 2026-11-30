@@ -2385,6 +2385,34 @@ private fun Percakapan(
         }
     }
 
+    // Buat satu stiker dari gambar biasa (potong persegi, 512x512 WebP).
+    val pemilihBuatStiker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            skop.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val dir = File(ctx.filesDir, "stiker").apply { mkdirs() }
+                        val f = File(dir, "buat_${System.currentTimeMillis()}.webp")
+                        ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                            buatStikerWebp(inp, f)
+                        } ?: false
+                    }.getOrDefault(false)
+                }
+                stikerTersimpan = withContext(Dispatchers.IO) {
+                    File(ctx.filesDir, "stiker").listFiles()
+                        ?.filter { it.length() > 0 } ?: emptyList()
+                }
+                android.widget.Toast.makeText(
+                    ctx,
+                    if (ok) "Stiker dibuat." else "Gambar tidak bisa dijadikan stiker.",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         if (modePilih) {
             // Mode Pilih: bilah simbol di ATAS menggantikan kepala
@@ -2660,6 +2688,10 @@ private fun Percakapan(
             onImporStiker = {
                 menuLampiran = false
                 pemilihWastickers.launch("*/*")
+            },
+            onBuatStiker = {
+                menuLampiran = false
+                pemilihBuatStiker.launch("image/*")
             },
             onTutup = { menuLampiran = false },
             onPilih = { jenis ->
@@ -4451,6 +4483,7 @@ private fun Lampiran(
     stiker: List<File> = emptyList(),
     onPilihStiker: (File) -> Unit = {},
     onImporStiker: () -> Unit = {},
+    onBuatStiker: () -> Unit = {},
     onTutup: () -> Unit,
     onPilih: (String) -> Unit,
 ) {
@@ -4477,6 +4510,7 @@ private fun Lampiran(
             ItemMenu(ikon = Icons.Filled.Edit, teks = "Dokumen") { onPilih("dokumen") }
             ItemMenu(ikon = Icons.Filled.Star, teks = "Stiker") { onPilih("stiker") }
             ItemMenu(ikon = Icons.Filled.Star, teks = "Impor stiker (.wastickers)") { onImporStiker() }
+            ItemMenu(ikon = Icons.Filled.Add, teks = "Buat stiker dari gambar") { onBuatStiker() }
             ItemMenu(ikon = Icons.Filled.Info, teks = "Lokasi") { onPilih("lokasi") }
             ItemMenu(ikon = Icons.Filled.Person, teks = "Kartu kontak") { onPilih("kontak") }
             ItemMenu(ikon = Icons.Filled.CheckCircle, teks = "Polling") { onPilih("poll") }
