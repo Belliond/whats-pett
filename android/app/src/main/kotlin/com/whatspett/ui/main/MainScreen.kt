@@ -1991,10 +1991,23 @@ private fun Percakapan(
     onUnduhMedia: (String, String) -> Unit,
 ) {
     val jid = k.terbuka ?: return
+    val ctx = LocalContext.current
+    // Draf per percakapan: disimpan sambil mengetik, dimuat lagi saat
+    // chat dibuka. `remember(jid)` memastikan draf tidak berpindah
+    // saat berganti percakapan.
+    val draf = remember(ctx) {
+        ctx.getSharedPreferences("draf_pesan", android.content.Context.MODE_PRIVATE)
+    }
     val listState = rememberLazyListState()
-    var teks by remember { mutableStateOf("") }
-    var balas by remember { mutableStateOf<Pesan?>(null) }
-    var edit by remember { mutableStateOf<Pesan?>(null) }
+    var teks by remember(jid) { mutableStateOf(draf.getString(jid, "") ?: "") }
+    var balas by remember(jid) { mutableStateOf<Pesan?>(null) }
+    var edit by remember(jid) { mutableStateOf<Pesan?>(null) }
+
+    fun simpanDraf(isi: String) {
+        draf.edit().let { e ->
+            if (isi.isEmpty()) e.remove(jid) else e.putString(jid, isi)
+        }.apply()
+    }
     var infoGrup by remember { mutableStateOf(false) }
     var teruskanPilih by remember { mutableStateOf<Pesan?>(null) }
     var menuLampiran by remember { mutableStateOf(false) }
@@ -2026,12 +2039,15 @@ private fun Percakapan(
         }
     }
 
-    val ctx = LocalContext.current
     val skop = rememberCoroutineScope()
 
     val chat = k.chats.firstOrNull { it.jid == jid }
     val grup = chat?.grup == true || jid.endsWith("@g.us")
     val baris = remember(k.pesan) { susunBaris(k.pesan) }
+    // Titik "pesan belum dibaca" pertama (indeks di [baris]).
+    val indeksBelum = remember(baris, k.belumDibacaAwal) {
+        indeksBelumDibaca(baris, k.belumDibacaAwal)
+    }
     // Peta pesan per id, untuk mengambil media pesan yang dikutip.
     val petaPesan = remember(k.pesan) { k.pesan.associateBy { it.id } }
     // Nama pengirim pesan yang dikutip (balasan), dari chat/kontak/pesan yang ada.
@@ -2186,6 +2202,7 @@ private fun Percakapan(
         if (ok && f != null && f.length() > 0) {
             onKirimMedia(jid, "gambar", f.absolutePath, teks.trim(), balas)
             teks = ""
+            simpanDraf("")
             balas = null
         } else {
             f?.delete()
@@ -2242,14 +2259,24 @@ private fun Percakapan(
     // pesan, jadi pengguna yang sedang membaca riwayat di atas malah
     // terlempar ke dasar percakapan setiap kali "Muat pesan lama".
     val idTerakhir = k.pesan.lastOrNull()?.id
-    LaunchedEffect(idTerakhir) {
-        if (k.pesan.isNotEmpty()) {
-            // scrollToItem menaruh item terakhir di ATAS; untuk chat
-            // panjang ia mentok di dasar. scrollBy menyusulkan supaya
-            // pesan baru tidak pernah terpotong di tepi bawah.
-            listState.scrollToItem(baris.lastIndex)
-            listState.scrollBy(100_000f)
+    // Sekali per percakapan: kalau ada pesan belum dibaca, mulai dari
+    // pembatasnya (seperti WhatsApp), bukan dari dasar.
+    var sudahGulir by remember(jid) { mutableStateOf(false) }
+    LaunchedEffect(idTerakhir, indeksBelum) {
+        if (k.pesan.isEmpty()) return@LaunchedEffect
+        if (!sudahGulir) {
+            sudahGulir = true
+            val b = indeksBelum
+            if (b != null) {
+                listState.scrollToItem(b.coerceAtMost(baris.lastIndex))
+                return@LaunchedEffect
+            }
         }
+        // scrollToItem menaruh item terakhir di ATAS; untuk chat
+        // panjang ia mentok di dasar. scrollBy menyusulkan supaya
+        // pesan baru tidak pernah terpotong di tepi bawah.
+        listState.scrollToItem(baris.lastIndex)
+        listState.scrollBy(100_000f)
     }
 
     // Pemilih berkas: hasilnya langsung dikirim sesuai jenis yang
@@ -2261,6 +2288,7 @@ private fun Percakapan(
     ) { uri ->
         if (uri != null) onKirimMedia(jid, jenisMedia, uri.toString(), teks.trim(), balas)
         teks = ""
+        simpanDraf("")
         balas = null
     }
 
@@ -2346,10 +2374,13 @@ private fun Percakapan(
                     itemsIndexed(
                         items = baris,
                         key = { _, b -> when (b) { is Baris.Hari -> "h:${b.label}"; is Baris.Isi -> b.p.id } },
-                    ) { _, b ->
+                    ) { i, b ->
                         when (b) {
                             is Baris.Hari -> PemisahHari(b.label)
-                            is Baris.Isi -> {
+                            is Baris.Isi -> Column {
+                            // Pembatas "belum dibaca" di atas pesan pertama
+                            // yang belum dibaca.
+                            if (i == indeksBelum) PemisahBelumDibaca()
                             // Media pesan yang dikutip (kalau ada & filenya ada).
                             val bq = if (b.p.balasId.isNotEmpty()) petaPesan[b.p.balasId] else null
                             val med = if (bq != null && (bq.jenis == "gambar" || bq.jenis == "stiker") &&
@@ -2408,6 +2439,33 @@ private fun Percakapan(
                                 balasJenis = bq?.jenis.orEmpty(),
                             )
                             }
+                        }
+                    }
+                }
+                // Tombol gulir ke bawah muncul saat riwayat digeser ke atas.
+                if (listState.canScrollForward) {
+                    Surface(
+                        color = W_KacaNaik,
+                        shape = CircleShape,
+                        border = BorderStroke(1.dp, W_KacaTepi),
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 14.dp, bottom = 14.dp)
+                            .size(40.dp)
+                            .clickable {
+                                skop.launch {
+                                    listState.animateScrollToItem(baris.lastIndex)
+                                    listState.scrollBy(100_000f)
+                                }
+                            },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription = "Ke pesan terbaru",
+                                tint = W_Teks,
+                                modifier = Modifier.size(24.dp),
+                            )
                         }
                     }
                 }
@@ -2470,6 +2528,8 @@ private fun Percakapan(
             nilai = teks,
             onUbah = {
                 teks = it
+                // Simpan draf saat mengetik (kecuali saat menyunting pesan).
+                if (edit == null) simpanDraf(it)
                 // Indikator mengetik, sama seperti WhatsApp.
                 onKetik(jid, it.isNotEmpty())
             },
@@ -2478,6 +2538,7 @@ private fun Percakapan(
                 if (isi.isNotEmpty()) {
                     onKirim(jid, isi, balas, edit)
                     teks = ""
+                    simpanDraf("")
                     balas = null
                     edit = null
                     onKetik(jid, false)
@@ -2841,9 +2902,30 @@ private fun BarisPilih(
     }
 }
 
-private sealed interface Baris {
+internal sealed interface Baris {
     data class Hari(val label: String) : Baris
     data class Isi(val p: Pesan, val nama: Boolean) : Baris
+}
+
+/**
+ * Indeks baris tempat pembatas "belum dibaca" harus digambar.
+ *
+ * `jumlah` adalah banyaknya pesan MASUK yang belum dibaca. Pembatas
+ * diletakkan tepat di atas pesan masuk ke-`jumlah` dari belakang,
+ * yaitu pesan belum-dibaca yang paling awal. Mengembalikan `null`
+ * bila tidak ada pesan belum dibaca yang bisa ditandai.
+ */
+internal fun indeksBelumDibaca(baris: List<Baris>, jumlah: Int): Int? {
+    if (jumlah <= 0) return null
+    var sisa = jumlah
+    for (i in baris.indices.reversed()) {
+        val b = baris[i]
+        if (b is Baris.Isi && !b.p.dariSaya) {
+            sisa--
+            if (sisa == 0) return i
+        }
+    }
+    return null
 }
 
 /**
@@ -2885,6 +2967,25 @@ private fun PemisahHari(label: String) {
         ) {
             Text(
                 label,
+                style = MaterialTheme.typography.labelSmall,
+                color = W_TeksKedua,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+/** Garis pemisah "Pesan belum dibaca", seperti di WhatsApp. */
+@Composable
+private fun PemisahBelumDibaca() {
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+        Surface(
+            color = W_Kaca,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, W_KacaTepi),
+        ) {
+            Text(
+                "Pesan belum dibaca",
                 style = MaterialTheme.typography.labelSmall,
                 color = W_TeksKedua,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

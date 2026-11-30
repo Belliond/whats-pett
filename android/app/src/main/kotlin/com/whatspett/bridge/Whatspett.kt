@@ -202,6 +202,15 @@ data class Keadaan(
     val chats: List<Chat> = emptyList(),
     val terbuka: String? = null,
     val judulTerbuka: String = "",
+    /**
+     * Jumlah pesan belum dibaca saat percakapan dibuka.
+     *
+     * `Chat.belumDibaca` langsung dinolkan ketika chat dibuka, jadi UI
+     * kehilangan titik "mulai belum dibaca". Nilai ini disimpan sekali
+     * agar pembatas dan lompatan ke pesan pertama yang belum dibaca
+     * tetap bisa dihitung.
+     */
+    val belumDibacaAwal: Int = 0,
     val pesan: List<Pesan> = emptyList(),
     /**
      * Sedang memuat pesan percakapan yang baru dibuka.
@@ -337,10 +346,12 @@ object Whatspett : Listener {
             muatPesan(jid)
             return
         }
+        val belum = kini.chats.firstOrNull { it.jid == jid }?.belumDibaca ?: 0
         _keadaan.update {
             it.copy(
                 terbuka = jid,
                 judulTerbuka = judul,
+                belumDibacaAwal = belum,
                 pesan = emptyList(),
                 memuatPesan = true,
                 chats = it.chats.map { c -> if (c.jid == jid) c.copy(belumDibaca = 0) else c },
@@ -360,6 +371,7 @@ object Whatspett : Listener {
             it.copy(
                 terbuka = null,
                 judulTerbuka = "",
+                belumDibacaAwal = 0,
                 pesan = emptyList(),
                 memuatPesan = false,
                 infoGrup = null,
