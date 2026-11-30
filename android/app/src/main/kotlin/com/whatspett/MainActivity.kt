@@ -91,4 +91,14 @@ class MainActivity : ComponentActivity() {
       if (resultCode == RESULT_OK) terbuka = true
     }
   }
+
+  /**
+   * Saat aplikasi ditinggalkan, kunci lagi kalau fiturnya aktif —
+   * supaya "kunci aplikasi" berlaku ketika pengguna kembali, bukan
+   * hanya setelah proses dimulai ulang.
+   */
+  override fun onStop() {
+    super.onStop()
+    if (prefKeamanan.getBoolean("kunci_aplikasi", false)) terbuka = false
+  }
 }
