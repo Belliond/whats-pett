@@ -1713,18 +1713,23 @@ func (b *Bridge) SematkanPesan(chat string, id string, semat bool) error {
 // PesanTersemat mengembalikan isi pesan yang disematkan di sebuah
 // percakapan, atau "null" kalau tidak ada.
 func (b *Bridge) PesanTersemat(chat string) (string, error) {
-	id := b.store.idSemat(chat)
-	if id == "" {
-		return "null", nil
+	// Satu orang bisa punya dua JID (nomor & LID); sematannya bisa
+	// tersimpan di salah satunya. Cari di semua bentuk.
+	for _, j := range b.store.jidGabungan(chat) {
+		id := b.store.idSemat(j)
+		if id == "" {
+			continue
+		}
+		p, err := b.store.ambilSatuPesan(j, id)
+		if err != nil {
+			// Pesan tersemat sudah tidak ada (dihapus/ditarik):
+			// bersihkan sematannya supaya tidak menunjuk ke ruang kosong.
+			_ = b.store.hapusSemat(j)
+			continue
+		}
+		return jadian(p)
 	}
-	p, err := b.store.ambilSatuPesan(chat, id)
-	if err != nil {
-		// Pesan tersemat sudah tidak ada (dihapus/ditarik): bersihkan
-		// sematannya supaya tidak menunjuk ke ruang kosong.
-		_ = b.store.hapusSemat(chat)
-		return "null", nil
-	}
-	return jadian(p)
+	return "null", nil
 }
 
 // MediaPath mengubah nama berkas di database menjadi jalur

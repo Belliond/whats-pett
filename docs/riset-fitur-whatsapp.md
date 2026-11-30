@@ -86,19 +86,30 @@ nomor, blokir, view-once permanen, tahan-tarik.
 
 - **Batch 1** — selesai: draf per chat, pembatas & lompat belum dibaca,
   tombol gulir ke bawah, saring hasil cari (media/tautan/dokumen), info
-  pesan (dibaca oleh, per anggota grup). Draf disimpan di
-  `SharedPreferences("draf_pesan")`; tanda terima di tabel `tanda_terima`.
-  Ditunda: pratinjau tautan (butuh ambil OpenGraph di jaringan; risiko
-  SSRF) dan sematkan pesan (butuh `ProtocolMessage` pin di Go). Format
-  composer tidak perlu ditambah: markup WhatsApp (`*tebal*`, `_miring_`,
-  `~coret~`, ``` `kode` ```) memang diketik langsung.
+  pesan (dibaca oleh, per anggota grup), sematkan pesan. Draf disimpan di
+  `SharedPreferences("draf_pesan")`; tanda terima di tabel `tanda_terima`;
+  sematan di tabel `semat` (satu per chat). Sematkan memakai
+  `PinInChatMessage` di ISI pesan — bukan `ProtocolMessage` — dengan tipe
+  `PIN_FOR_ALL`, dan sematan dari perangkat lain ikut tercatat saat
+  pesannya masuk. Ditunda: pratinjau tautan (butuh ambil OpenGraph di
+  jaringan; risiko SSRF). Format composer tidak perlu ditambah: markup
+  WhatsApp (`*tebal*`, `_miring_`, `~coret~`, ``` `kode` ```) memang
+  diketik langsung.
 - **Batch 2** — selesai: import `.wastickers` (ZIP → `*.webp`, aman dari
-  zip slip) dan buat stiker dari gambar (potong persegi 512×512 WebP).
-  Caption dokumen sudah didukung oleh jalur kirim yang ada; media pesan
-  baru sudah diunduh otomatis. Ditunda: video bulat/GIF (perlu
-  perekaman + konversi) dan manajemen penyimpanan.
-- **Batch 3** — sebagian: blokir tangkapan layar (`FLAG_SECURE`, toggle
-  di menu utama). Ditunda sampai bisa diuji di perangkat: app lock/chat
-  lock (risiko mengunci pengguna), komunitas, permintaan gabung, privasi,
-  2FA/perangkat tertaut (butuh kerja Go).
-- **Batch 4** — belum dimulai.
+  zip slip), buat stiker dari gambar (potong persegi 512×512 WebP), dan
+  manajemen penyimpanan (ukuran basis data/media/cadangan/cache + hapus
+  cache). Caption dokumen sudah didukung oleh jalur kirim yang ada; media
+  pesan baru sudah diunduh otomatis. Ditunda: video bulat/GIF (perlu
+  perekaman + konversi dan uji render di perangkat).
+- **Batch 3** — sebagian: blokir tangkapan layar (`FLAG_SECURE`) dan
+  kunci aplikasi (PIN/pola perangkat lewat `KeyguardManager`, tanpa
+  pustaka tambahan; menolak aktif bila layar belum dikunci). Ditunda
+  sampai bisa diuji di perangkat: kunci chat, komunitas, permintaan
+  gabung, pengaturan privasi, 2FA/perangkat tertaut (kerja Go).
+- **Batch 4** — sebagian: ekspor chat ke teks + lembar bagikan. Cadangan
+  basis data sudah otomatis (salinan tiap 6 jam, pulih otomatis saat
+  basis data kosong — `go/mobile/cadangan.go`), tetapi **belum ada tombol
+  pulihkan manual** karena berisiko menimpa data dan belum bisa diuji di
+  perangkat. Ditunda: pesan terjadwal (butuh alarm/pekerjaan latar),
+  broadcast/label, multi-akun, dan balas cepat dari notifikasi (belum ada
+  notifikasi per pesan).

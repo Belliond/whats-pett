@@ -131,8 +131,13 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
   pertama yang belum dibaca, plus tombol **gulir ke bawah**
 - ✅ **Info pesan** — di grup, lihat siapa saja yang sudah membaca
   pesan yang kamu kirim
+- ✅ **Sematkan pesan** — sematkan satu pesan per chat (spanduk di atas
+  daftar, ketuk untuk melompat ke pesannya); berlaku untuk semua peserta
+  grup lewat pesan sematan WhatsApp
 - ✅ **Import paket stiker `.wastickers`** dan **buat stiker dari gambar**
   (potong persegi 512×512 WebP)
+- ✅ **Ekspor chat** — seluruh percakapan jadi berkas teks yang bisa
+  dibagikan; isi tahanan/sekali-lihat tetap mengikuti aturan tampilan
 
 **Chat & daftar:**
 
@@ -144,6 +149,11 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 
 - ✅ **Blokir tangkapan layar** (`FLAG_SECURE`) — nyalakan/matikan dari menu
   utama; pilihannya diingat
+- ✅ **Kunci aplikasi** — pakai PIN/pola perangkat bawaan Android
+  (`KeyguardManager`), diminta saat aplikasi dibuka kembali. Kalau layar
+  belum dikunci, fitur ini menolak diaktifkan agar pengguna tidak terkunci
+- ✅ **Penyimpanan** — menu menampilkan ukuran basis data, media, cadangan,
+  dan cache; tombol hapus hanya menyentuh cache
 
 **Grup:**
 
