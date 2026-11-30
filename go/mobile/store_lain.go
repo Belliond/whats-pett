@@ -576,9 +576,61 @@ func (s *Store) naikkanStatus(chat, id string, status int) (bool, error) {
 	return n > 0, nil
 }
 
-// ---------------------------------------------------------
-//  Edit pesan
-// ---------------------------------------------------------
+// TandaTerima adalah status baca satu anggota grup atas pesan kita.
+type TandaTerima struct {
+	JID    string `json:"jid"`
+	Nama   string `json:"nama"`
+	Status int    `json:"status"`
+	Waktu  int64  `json:"waktu"`
+}
+
+// pesanMilikSaya melaporkan apakah pesan itu dikirim dari akun ini.
+// Hanya pesan sendiri yang masuk akal ditampilkan "dibaca oleh".
+func (s *Store) pesanMilikSaya(chat, id string) bool {
+	var dari int
+	err := s.db.QueryRow(
+		`select dari_saya from pesan where chat_jid = ? and id = ?`, chat, id).Scan(&dari)
+	return err == nil && dari == 1
+}
+
+// simpanTandaTerima mencatat/menaikkan status baca satu peserta.
+// Status hanya boleh naik: laporan "dibaca" bisa datang berulang.
+func (s *Store) simpanTandaTerima(chat, id, jid string, status int) error {
+	_, err := s.db.Exec(`
+		insert into tanda_terima (chat_jid, pesan_id, jid, status, waktu)
+		values (?, ?, ?, ?, ?)
+		on conflict(chat_jid, pesan_id, jid) do update set
+			status = max(tanda_terima.status, excluded.status),
+			waktu  = excluded.waktu`,
+		chat, id, jid, status, sekar())
+	return err
+}
+
+// daftarTandaTerima mengembalikan siapa saja yang sudah membaca,
+// lengkap dengan namanya bila dikenal.
+func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
+	rows, err := s.db.Query(`
+		select t.jid, coalesce(nullif(g.nama, ''), nullif(k.nama, ''), ''),
+		       t.status, t.waktu
+		  from tanda_terima t
+		  left join nama_pengirim g on g.jid = t.jid
+		  left join kontak k on k.jid = t.jid
+		 where t.chat_jid = ? and t.pesan_id = ?
+		 order by t.waktu asc`, chat, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	hasil := make([]TandaTerima, 0, 8)
+	for rows.Next() {
+		var t TandaTerima
+		if err := rows.Scan(&t.JID, &t.Nama, &t.Status, &t.Waktu); err != nil {
+			return nil, err
+		}
+		hasil = append(hasil, t)
+	}
+	return hasil, rows.Err()
+}
 
 // editPesan menyimpan isi baru sebuah pesan beserta waktunya.
 // Baris yang ditahan/dihapus tidak diedit: isinya sudah disalin ke

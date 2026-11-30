@@ -56,6 +56,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -285,6 +286,8 @@ fun MainScreen(
         onMintaRiwayat = viewModel::mintaRiwayat,
         onSetNamaSaya = viewModel::setNamaSaya,
         onMuatStatus = viewModel::muatStatus,
+        onMuatInfoPesan = viewModel::muatInfoPesan,
+        onTutupInfoPesan = viewModel::tutupInfoPesan,
         modifier = modifier,
     )
 }
@@ -337,6 +340,8 @@ private fun Isi(
     onSetNamaSaya: (String) -> Unit,
     onMuatStatus: () -> Unit,
     onUnduhMedia: (String, String) -> Unit,
+    onMuatInfoPesan: (String, String) -> Unit,
+    onTutupInfoPesan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -419,6 +424,8 @@ private fun Isi(
                     onMuatFotoOrang = onMuatFotoOrang,
                     onUnduhMedia = onUnduhMedia,
                     onGalat = onGalat,
+                    onMuatInfoPesan = onMuatInfoPesan,
+                    onTutupInfoPesan = onTutupInfoPesan,
                 )
             }
         }
@@ -2047,6 +2054,8 @@ private fun Percakapan(
     onMuatFotoOrang: (String) -> Unit,
     onGalat: (String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
+    onMuatInfoPesan: (String, String) -> Unit,
+    onTutupInfoPesan: () -> Unit,
 ) {
     val jid = k.terbuka ?: return
     val ctx = LocalContext.current
@@ -2384,6 +2393,11 @@ private fun Percakapan(
                     satu?.let { onHapusSemua(jid, it.id) }
                     keluarPilih()
                 },
+                bisaInfo = satu != null && satu.dariSaya && grup,
+                onInfo = {
+                    satu?.let { onMuatInfoPesan(jid, it.id) }
+                    keluarPilih()
+                },
             )
         } else {
             KepalaPercakapan(
@@ -2686,6 +2700,55 @@ private fun Percakapan(
         )
     }
 
+    if (k.infoPesanId.isNotEmpty()) {
+        val sudah = k.infoPesan.filter { it.status >= 3 }
+        AlertDialog(
+            onDismissRequest = onTutupInfoPesan,
+            title = { Text("Info pesan") },
+            text = {
+                if (sudah.isEmpty()) {
+                    Text("Belum ada anggota yang membaca pesan ini.")
+                } else {
+                    Column(
+                        Modifier
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            "Dibaca oleh ${sudah.size} orang",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = W_TeksKedua,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        sudah.forEach { t ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = W_Langit,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    t.nama.ifEmpty { nomorRapi(t.jid) },
+                                    color = W_Teks,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onTutupInfoPesan) { Text("Tutup") }
+            },
+        )
+    }
+
     // Pemilih tujuan teruskan: daftar percakapan yang sudah ada.
     teruskanPilih?.let { p ->
         PilihTujuan(
@@ -2886,6 +2949,8 @@ private fun BarisPilih(
     onSunting: () -> Unit = {},
     bisaHapusSemua: Boolean = false,
     onHapusSemua: () -> Unit = {},
+    bisaInfo: Boolean = false,
+    onInfo: () -> Unit = {},
 ) {
     val emoji = listOf("?", "??", "😂", "😮", "😢", "?")
     var menu by remember { mutableStateOf(false) }
@@ -2934,6 +2999,13 @@ private fun BarisPilih(
                             text = { Text("Hapus untuk semua") },
                             leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
                             onClick = { menu = false; onHapusSemua() },
+                        )
+                    }
+                    if (bisaInfo) {
+                        DropdownMenuItem(
+                            text = { Text("Info pesan") },
+                            leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                            onClick = { menu = false; onInfo() },
                         )
                     }
                 }

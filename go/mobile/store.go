@@ -209,6 +209,19 @@ var skema = []string{
 		primary key (chat_jid, pesan_id, pengirim)
 	)`,
 
+	// Siapa saja yang sudah membaca pesan KITA di grup. Tabel baru dan
+	// berdiri sendiri; tidak menyentuh data pesan.
+	`create table if not exists tanda_terima (
+		chat_jid text not null,
+		pesan_id text not null,
+		jid      text not null,
+		status   integer not null default 0,
+		waktu    integer not null default 0,
+		primary key (chat_jid, pesan_id, jid)
+	)`,
+
+	`create index if not exists idx_tanda_terima on tanda_terima (chat_jid, pesan_id)`,
+
 	`create table if not exists nama_pengirim (
 		jid           text primary key,
 		nama          text not null,

@@ -185,6 +185,23 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 			berubah = true
 		}
 	}
+
+	// Di grup, simpan siapa saja yang sudah membaca pesan KITA.
+	// `ReadSelf`/`PlayedSelf` adalah perangkat kita sendiri, bukan
+	// pembaca lain, jadi tidak dihitung.
+	if v.IsGroup && v.Sender.String() != "" &&
+		(v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed) {
+		for _, id := range v.MessageIDs {
+			if b.store.pesanMilikSaya(chat, string(id)) {
+				if err := b.store.simpanTandaTerima(
+					chat, string(id), v.Sender.String(), status,
+				); err == nil {
+					berubah = true
+				}
+			}
+		}
+	}
+
 	if berubah {
 		b.emitUpdate(chat)
 	}

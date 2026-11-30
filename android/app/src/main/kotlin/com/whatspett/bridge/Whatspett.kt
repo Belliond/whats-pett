@@ -94,6 +94,19 @@ data class Pesan(
     val poll: Poll? = null,
 )
 
+/**
+ * Satu pembaca pesan kita di grup ("Info pesan").
+ * [status] memakai skala yang sama dengan centang: 2 = diterima,
+ * 3 = dibaca.
+ */
+@Serializable
+data class TandaTerima(
+    val jid: String = "",
+    val nama: String = "",
+    val status: Int = 0,
+    val waktu: Long = 0,
+)
+
 @Serializable
 data class Kontak(
     val jid: String = "",
@@ -259,6 +272,10 @@ data class Keadaan(
     val hasilCek: List<HasilCekNomor> = emptyList(),
     /** jid orang -> jalur foto profil, diunduh dari grup. */
     val fotoOrang: Map<String, String> = emptyMap(),
+    /** id pesan yang infonya sedang dibuka ("" bila tidak ada). */
+    val infoPesanId: String = "",
+    /** Anggota grup yang sudah membaca [infoPesanId]. */
+    val infoPesan: List<TandaTerima> = emptyList(),
 )
 
 /**
@@ -354,6 +371,8 @@ object Whatspett : Listener {
                 belumDibacaAwal = belum,
                 pesan = emptyList(),
                 memuatPesan = true,
+                infoPesanId = "",
+                infoPesan = emptyList(),
                 chats = it.chats.map { c -> if (c.jid == jid) c.copy(belumDibaca = 0) else c },
             )
         }
@@ -375,6 +394,8 @@ object Whatspett : Listener {
                 pesan = emptyList(),
                 memuatPesan = false,
                 infoGrup = null,
+                infoPesanId = "",
+                infoPesan = emptyList(),
             )
         }
     }
@@ -1103,6 +1124,28 @@ object Whatspett : Listener {
                 berbintang = jalanMedia(hasil.getOrDefault(emptyList())),
             )
         }
+    }
+
+    /**
+     * Info pesan: siapa saja yang sudah membaca pesan kita di grup.
+     * Daftar kosong juga berarti "belum ada yang membaca"; UI
+     * membedakannya lewat [Keadaan.infoPesanId] yang tidak kosong.
+     */
+    fun muatInfoPesan(jid: String, id: String) {
+        val b = jembatan ?: return
+        _keadaan.value = _keadaan.value.copy(infoPesanId = id, infoPesan = emptyList())
+        scope.launch {
+            val hasil = runCatching {
+                json.decodeFromString<List<TandaTerima>>(b.infoPesan(jid, id))
+            }.getOrDefault(emptyList())
+            // Abaikan bila pengguna sudah menutup dialog atau pindah pesan.
+            if (_keadaan.value.infoPesanId != id) return@launch
+            _keadaan.value = _keadaan.value.copy(infoPesan = hasil)
+        }
+    }
+
+    fun tutupInfoPesan() {
+        _keadaan.value = _keadaan.value.copy(infoPesanId = "", infoPesan = emptyList())
     }
 
     /** Memeriksa apakah nomor-nomor ini terdaftar di WhatsApp. */

@@ -684,6 +684,20 @@ func (b *Bridge) CariPesan(kueri string, batas int64) (string, error) {
 	return jadian(ps)
 }
 
+// InfoPesan mengembalikan anggota grup yang sudah membaca pesan KITA.
+// Untuk pesan orang lain hasilnya kosong: "dibaca oleh" hanya masuk
+// akal untuk pesan yang kita kirim sendiri.
+func (b *Bridge) InfoPesan(chat, id string) (string, error) {
+	if !b.store.pesanMilikSaya(chat, id) {
+		return jadian([]TandaTerima{})
+	}
+	terima, err := b.store.daftarTandaTerima(chat, id)
+	if err != nil {
+		return "", err
+	}
+	return jadian(terima)
+}
+
 // InfoPengguna mengambil status & foto beberapa JID sekaligus.
 func (b *Bridge) InfoPengguna(jidJSON string) (string, error) {
 	c := b.klien()

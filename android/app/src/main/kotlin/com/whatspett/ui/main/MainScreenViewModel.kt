@@ -112,8 +112,13 @@ class MainScreenViewModel : ViewModel() {
     fun bersihkanCari() = Whatspett.bersihkanCari()
 
     fun muatBerbintang() = Whatspett.muatBerbintang()
-
     fun muatStatus() = Whatspett.muatStatus()
+
+    // ---------------- Info pesan ----------------
+
+    fun muatInfoPesan(jid: String, id: String) = Whatspett.muatInfoPesan(jid, id)
+
+    fun tutupInfoPesan() = Whatspett.tutupInfoPesan()
 
     fun cekNomor(nomor: String) = Whatspett.cekNomor(nomor)
 
