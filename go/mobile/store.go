@@ -922,6 +922,65 @@ func (s *Store) buangPesan(chat, id string) (bool, error) {
 	return n > 0, nil
 }
 
+// hapusChat membuang percakapan beserta seluruh isinya dari basis
+// data LOKAL. Tidak ada yang dikirim ke WhatsApp: percakapan tetap
+// ada di HP primer dan akan muncul lagi kalau ada pesan baru.
+//
+// Isi yang ditahan/sekali-lihat ikut terhapus karena pengguna memang
+// meminta percakapannya dibuang — bukan karena pesan ditarik.
+func (s *Store) hapusChat(jids []string) ([]string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var media []string
+	for _, j := range jids {
+		rows, err := tx.Query(`
+			select media_berkas, cadangan_media_berkas
+			  from pesan where chat_jid = ?`, j)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var a, b sql.NullString
+			if err := rows.Scan(&a, &b); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if a.String != "" {
+				media = append(media, a.String)
+			}
+			if b.String != "" {
+				media = append(media, b.String)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+
+		for _, tabel := range []string{
+			"reaksi", "tanda_terima", "semat", "poll_vote", "poll",
+			"anggota_grup", "pesan",
+		} {
+			if _, err := tx.Exec(`delete from `+tabel+` where chat_jid = ?`, j); err != nil {
+				return nil, err
+			}
+		}
+		if _, err := tx.Exec(`delete from chat where jid = ?`, j); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return media, nil
+}
+
+// editPesanLokal menyimpan isi baru sebuah pesan yang SUDAH ada.
 func (s *Store) editPesanLokal(chat, id, teks string) (bool, error) {
 	res, err := s.db.Exec(`
 		update pesan set teks = ?, jenis = 'teks', dihapus = 0

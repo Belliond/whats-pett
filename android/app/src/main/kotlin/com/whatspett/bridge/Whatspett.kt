@@ -1404,6 +1404,37 @@ object Whatspett : Listener {
         _keadaan.update { it.copy(eksporBerkas = "") }
     }
 
+    /**
+     * Menghapus percakapan dari daftar chat LOKAL beserta isinya.
+     * Tidak ada yang dikirim ke WhatsApp, jadi percakapan tetap ada
+     * di HP primer.
+     */
+    fun hapusChat(jid: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.hapusChat(jid) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        galat = it.message ?: "gagal menghapus chat",
+                    )
+                }
+            // Kalau percakapan itu sedang terbuka, tutup dulu.
+            _keadaan.update { s ->
+                if (s.terbuka != jid) s
+                else s.copy(
+                    terbuka = null,
+                    judulTerbuka = "",
+                    pesan = emptyList(),
+                    memuatPesan = false,
+                    semat = null,
+                    infoPesanId = "",
+                    infoPesan = emptyList(),
+                )
+            }
+            segarkan()
+        }
+    }
+
     /** Ubah nama berkas media di database jadi jalur penuh. */
     private fun jalanMedia(ps: List<Pesan>): List<Pesan> {
         val b = jembatan ?: return ps

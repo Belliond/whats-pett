@@ -1639,6 +1639,22 @@ func (b *Bridge) BuangLokal(chat string, id string) error {
 	return nil
 }
 
+// HapusChat membuang percakapan dari daftar chat LOKAL beserta
+// seluruh isinya (termasuk berkas media). Tidak ada yang dikirim ke
+// WhatsApp, jadi percakapan tetap ada di HP primer.
+func (b *Bridge) HapusChat(jid string) error {
+	media, err := b.store.hapusChat(b.store.jidGabungan(jid))
+	if err != nil {
+		return err
+	}
+	for _, m := range media {
+		if m != "" {
+			_ = os.Remove(b.MediaPath(m))
+		}
+	}
+	return nil
+}
+
 // KirimReaksi mengirim reaksi dan mencatatnya secara lokal.
 func (b *Bridge) KirimReaksi(chat string, id string, emoji string) error {
 	// Reaksi harus menempel pada percakapan tempat pesannya

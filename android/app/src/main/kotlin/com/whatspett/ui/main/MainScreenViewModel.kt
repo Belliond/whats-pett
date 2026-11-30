@@ -51,6 +51,8 @@ class MainScreenViewModel : ViewModel() {
 
     fun selesaiEkspor() = Whatspett.selesaiEkspor()
 
+    fun hapusChat(jid: String) = Whatspett.hapusChat(jid)
+
     fun reaksi(jid: String, id: String, emoji: String) = Whatspett.reaksi(jid, id, emoji)
 
     fun buangLokal(jid: String, id: String) = Whatspett.buangLokal(jid, id)

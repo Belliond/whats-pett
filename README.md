@@ -142,6 +142,9 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 **Chat & daftar:**
 
 - ✅ **Sematkan chat**, **hitung belum dibaca**, tandai dibaca
+- ✅ **Hapus chat** — tekan lama baris chat → "Hapus chat". Lokal saja:
+  pesan dan medianya dibuang dari perangkat ini, percakapan di HP primer
+  tidak terpengaruh
 - ✅ **Foto profil** diunduh **per baris yang tampil** (lazy, tidak memblokir
   daftar) — untuk daftar chat maupun pengirim di grup
 

@@ -291,6 +291,7 @@ fun MainScreen(
         onSematkan = viewModel::sematkanPesan,
         onEksporChat = viewModel::eksporChat,
         onSelesaiEkspor = viewModel::selesaiEkspor,
+        onHapusChat = viewModel::hapusChat,
         modifier = modifier,
     )
 }
@@ -348,6 +349,7 @@ private fun Isi(
     onSematkan: (String, String, Boolean) -> Unit,
     onEksporChat: (String) -> Unit,
     onSelesaiEkspor: () -> Unit,
+    onHapusChat: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -402,6 +404,7 @@ private fun Isi(
                     onBuka = onBuka,
                     onArsip = onArsip,
                     onBisu = onBisu,
+                    onHapusChat = onHapusChat,
                     onSegarkan = onSegarkan,
                     onKeluar = onKeluar,
                     onBersihkanGalat = onBersihkanGalat,
@@ -618,6 +621,7 @@ private fun Beranda(
     onBuka: (String, String) -> Unit,
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
+    onHapusChat: (String) -> Unit,
     onSegarkan: () -> Unit,
     onKeluar: () -> Unit,
     onBersihkanGalat: () -> Unit,
@@ -727,6 +731,7 @@ private fun Beranda(
                     onBuka = onBuka,
                     onArsip = onArsip,
                     onBisu = onBisu,
+                    onHapusChat = onHapusChat,
                     modifier = Modifier.weight(1f),
                 )
 
@@ -1270,6 +1275,7 @@ private fun DaftarChat(
     onBuka: (String, String) -> Unit,
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
+    onHapusChat: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val belumTotal = chats.sumOf { it.belumDibaca }
@@ -1337,7 +1343,7 @@ private fun DaftarChat(
                     if (c.fotoBerkas.isBlank() && !foto.containsKey(j)) {
                         LaunchedEffect(j) { onMuatFoto(j) }
                     }
-                    BarisChat(c, ketik[j], jalur, onBuka, onArsip, onBisu)
+                    BarisChat(c, ketik[j], jalur, onBuka, onArsip, onBisu, onHapus = { onHapusChat(c.jid) })
                 }
             }
         }
@@ -1352,9 +1358,11 @@ private fun BarisChat(
     onBuka: (String, String) -> Unit,
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
+    onHapus: () -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     var menu by remember { mutableStateOf(false) }
+    var konfirmasiHapus by remember { mutableStateOf(false) }
     val bentuk = RoundedCornerShape(20.dp)
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -1451,6 +1459,32 @@ private fun BarisChat(
             DropdownMenuItem(
                 text = { Text(if (c.dibisukan) "Bunyikan" else "Bisukan") },
                 onClick = { menu = false; onBisu(c.jid, !c.dibisukan) },
+            )
+            DropdownMenuItem(
+                text = { Text("Hapus chat", color = W_Bahaya) },
+                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = W_Bahaya) },
+                onClick = { menu = false; konfirmasiHapus = true },
+            )
+        }
+
+        if (konfirmasiHapus) {
+            AlertDialog(
+                onDismissRequest = { konfirmasiHapus = false },
+                title = { Text("Hapus chat?") },
+                text = {
+                    Text(
+                        "$judul akan dihapus dari daftar chat perangkat ini, " +
+                            "termasuk pesan dan medianya. Percakapan di HP primer tidak terpengaruh.",
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { konfirmasiHapus = false; onHapus() }) {
+                        Text("Hapus", color = W_Bahaya)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { konfirmasiHapus = false }) { Text("Batal") }
+                },
             )
         }
     }
