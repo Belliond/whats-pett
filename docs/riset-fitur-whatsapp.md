@@ -79,6 +79,9 @@ nomor, blokir, view-once permanen, tahan-tarik.
 ## Batas
 
 - Panggilan suara/video: whatsmeow tidak punya call stack. Jangan dijadwalkan.
+- Verifikasi dua langkah (2FA): whatsmeow tidak punya API
+  `SetTwoStepVerification`/`GetTwoStepVerification`. Sama seperti panggilan:
+  jangan dijanjikan.
 - Status/Story unggah: jalur berisiko/tidak stabil di whatsmeow. Tunda.
 - Saluran/Newsletter: tetap terbatas sampai pengurai "argo" membaik.
 
@@ -118,3 +121,17 @@ nomor, blokir, view-once permanen, tahan-tarik.
   lalu "Hapus" menghapus semuanya dalam satu transaksi Go. Lokal saja:
   pesan, media, reaksi, tanda terima, sematan, polling, dan cache anggota
   grup dibuang dari perangkat ini; HP primer tidak tersentuh.
+- **Batch 6** — selesai: **kunci chat** (PIN/pola perangkat lewat
+  `KeyguardManager`, disimpan lokal di `SharedPreferences("kunci_chat")`,
+  menolak aktif tanpa kunci layar), **pengaturan privasi akun** (sembilan
+  baris lewat `GetPrivacySettings`/`SetPrivacySetting`), **permintaan
+  bergabung** (`GetGroupRequestParticipants` +
+  `UpdateGroupRequestParticipants` setuju/tolak), dan **buat ulang tautan
+  undangan** (`GetGroupInviteLink(..., reset=true)` dengan konfirmasi).
+  Uji Go: `privasi_test.go` (`TestSusunPrivasi`) memastikan tiap baris UI
+  punya tipe whatsmeow dan hanya menawarkan nilai sah. **Verifikasi dua
+  langkah tidak mungkin**: whatsmeow tidak punya API
+  `SetTwoStepVerification`/2FA, jadi didokumentasikan sebagai batas.
+  Masih ditunda dengan alasan di "Batas": pratinjau tautan (SSRF), video
+  bulat/GIF, komunitas, pesan terjadwal, pulihkan manual, broadcast/label,
+  multi-akun, balas cepat notifikasi, pesan sistem grup.

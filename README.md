@@ -157,6 +157,12 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 - ✅ **Kunci aplikasi** — pakai PIN/pola perangkat bawaan Android
   (`KeyguardManager`), diminta saat aplikasi dibuka kembali. Kalau layar
   belum dikunci, fitur ini menolak diaktifkan agar pengguna tidak terkunci
+- ✅ **Kunci chat** — tekan lama baris chat → "Kunci chat". Saat dibuka (atau
+  saat membuka kuncinya) PIN/pola perangkat diminta. Lokal saja; kalau layar
+  belum dikunci, tombolnya menolak dengan pesan
+- ✅ **Privasi akun** — menu utama → "Privasi": terakhir dilihat, foto profil,
+  status, tambah ke grup, centang dibaca, online, pesan, panggilan, stiker.
+  Nilai dibaca dari server dan ditulis kembali lewat `SetPrivacySetting`
 - ✅ **Penyimpanan** — menu menampilkan ukuran basis data, media, cadangan,
   dan cache; tombol hapus hanya menyentuh cache
 
@@ -166,6 +172,10 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 - ✅ **Buat grup**, **tambah/keluarkan anggota**, **naikkan/turunkan admin**
 - ✅ Ubah nama & deskripsi, hanya-admin-bisa-kirim, hanya-admin-bisa-ubah-info
 - ✅ **Keluar grup**, gabung lewat tautan undangan
+- ✅ **Permintaan bergabung** — admin melihat daftar orang yang menunggu, lalu
+  **Setujui** atau **Tolak**
+- ✅ **Buat ulang tautan undangan** — tautan lama berhenti berlaku (admin),
+  dengan konfirmasi lebih dulu
 
 **Profil & kontak:**
 
@@ -185,6 +195,7 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 | Fitur | Status | Sebab |
 |---|---|---|
 | **Panggilan suara/video** | [x] tidak mungkin | whatsmeow tidak punya call stack sama sekali |
+| **Verifikasi dua langkah (2FA)** | [x] tidak mungkin | whatsmeow tidak punya API `SetTwoStepVerification`; PIN dua langkah hanya bisa diatur dari HP primer |
 | **Status/Story** | [x] tidak dibuat | jalur unggahnya berisiko dan tidak stabil di pustaka |
 | **Saluran/Newsletter** | ⚠? terbatas | whatsmeow belum bisa mengurai balasan berformat "argo" (`newsletter.go`: `argo decoding is currently broken`). Tab Saluran menampilkan penjelasan, bukan galat mentah |
 | **"100% seperti WhatsApp"** | [x] harfiah tidak mungkin | ini **perangkat tertaut**, bukan pengganti aplikasi utama. Beberapa hal memang hanya ada di HP primer |

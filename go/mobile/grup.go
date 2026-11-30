@@ -363,6 +363,64 @@ func (b *Bridge) SetFotoGrup(jid string, berkas string) (string, error) {
 	return id, nil
 }
 
+// MintaGabung adalah satu permintaan bergabung ke grup.
+type MintaGabung struct {
+	JID   string `json:"jid"`
+	Nama  string `json:"nama,omitempty"`
+	Waktu int64  `json:"waktu,omitempty"`
+}
+
+// MintaGabungJSON mengembalikan daftar orang yang menunggu persetujuan
+// untuk masuk ke grup. Hanya admin yang bisa melihat/menyetujui.
+func (b *Bridge) MintaGabungJSON(jid string) (string, error) {
+	c, tujuan, err := b.siapkanKirim(jid)
+	if err != nil {
+		return "", err
+	}
+	daftar, err := c.GetGroupRequestParticipants(context.Background(), tujuan)
+	if err != nil {
+		return "", err
+	}
+	out := make([]MintaGabung, 0, len(daftar))
+	for _, p := range daftar {
+		out = append(out, MintaGabung{
+			JID:   p.JID.String(),
+			Nama:  b.namaTerbaik(p.JID.String()),
+			Waktu: p.RequestedAt.UnixMilli(),
+		})
+	}
+	return jadian(out)
+}
+
+// PutuskanGabung menyetujui atau menolak permintaan bergabung.
+func (b *Bridge) PutuskanGabung(jid string, pesertaJSON string, setuju bool) error {
+	c, tujuan, err := b.siapkanKirim(jid)
+	if err != nil {
+		return err
+	}
+	peserta, err := uraiDaftarJID(pesertaJSON)
+	if err != nil {
+		return err
+	}
+	if len(peserta) == 0 {
+		return errors.New("tidak ada permintaan yang dipilih")
+	}
+	aksi := whatsmeow.ParticipantChangeReject
+	if setuju {
+		aksi = whatsmeow.ParticipantChangeApprove
+	}
+	if _, err := c.UpdateGroupRequestParticipants(context.Background(), tujuan, peserta, aksi); err != nil {
+		return err
+	}
+	if setuju {
+		if err := b.MuatInfoGrup(jid); err != nil {
+			b.catatGalat("muat info grup setelah setujui gabung: " + err.Error())
+		}
+	}
+	b.emitUpdate(jid)
+	return nil
+}
+
 // TautanGrup mengambil (atau membuat ulang) tautan undangan grup.
 func (b *Bridge) TautanGrup(jid string, buatUlang bool) (string, error) {
 	c, tujuan, err := b.siapkanKirim(jid)
@@ -436,6 +494,70 @@ func (b *Bridge) KeluarGrup(jid string) error {
 	}
 	b.emitUpdate(jid)
 	return nil
+}
+
+// ---------------------------------------------------------
+//  Privasi akun
+// ---------------------------------------------------------
+
+// SetelanPrivasi adalah satu baris pengaturan privasi untuk UI.
+type SetelanPrivasi struct {
+	Kunci   string   `json:"kunci"`
+	Judul   string   `json:"judul"`
+	Nilai   string   `json:"nilai"`
+	Pilihan []string `json:"pilihan"`
+}
+
+// susunPrivasi menerjemahkan setelan whatsmeow menjadi daftar yang
+// bisa ditampilkan UI. Dipisah dari klien supaya bisa diuji.
+func susunPrivasi(s types.PrivacySettings) []SetelanPrivasi {
+	return []SetelanPrivasi{
+		{"last", "Terakhir dilihat", string(s.LastSeen), []string{"all", "contacts", "contact_blacklist", "none"}},
+		{"profile", "Foto profil", string(s.Profile), []string{"all", "contacts", "contact_blacklist", "none"}},
+		{"status", "Status", string(s.Status), []string{"all", "contacts", "contact_blacklist", "none"}},
+		{"groupadd", "Tambah ke grup", string(s.GroupAdd), []string{"all", "contacts", "contact_blacklist", "none"}},
+		{"readreceipts", "Centang dibaca", string(s.ReadReceipts), []string{"all", "none"}},
+		{"online", "Terakhir online", string(s.Online), []string{"all", "match_last_seen"}},
+		{"messages", "Pesan", string(s.Messages), []string{"all", "contacts"}},
+		{"calladd", "Panggilan", string(s.CallAdd), []string{"all", "known"}},
+		{"stickers", "Stiker", string(s.Stickers), []string{"contacts", "contact_allowlist", "none"}},
+	}
+}
+
+// tipePrivasi memetakan kunci UI ke tipe whatsmeow.
+var tipePrivasi = map[string]types.PrivacySettingType{
+	"last":         types.PrivacySettingTypeLastSeen,
+	"profile":      types.PrivacySettingTypeProfile,
+	"status":       types.PrivacySettingTypeStatus,
+	"groupadd":     types.PrivacySettingTypeGroupAdd,
+	"readreceipts": types.PrivacySettingTypeReadReceipts,
+	"online":       types.PrivacySettingTypeOnline,
+	"messages":     types.PrivacySettingTypeMessages,
+	"calladd":      types.PrivacySettingTypeCallAdd,
+	"stickers":     types.PrivacySettingTypeStickers,
+}
+
+// PrivasiJSON membaca pengaturan privasi akun dari server.
+func (b *Bridge) PrivasiJSON() (string, error) {
+	c := b.klien()
+	if c == nil || !c.IsLoggedIn() {
+		return "", errors.New("belum tertaut")
+	}
+	return jadian(susunPrivasi(c.GetPrivacySettings(context.Background())))
+}
+
+// SetPrivasi mengubah satu pengaturan privasi akun.
+func (b *Bridge) SetPrivasi(kunci, nilai string) error {
+	c := b.klien()
+	if c == nil || !c.IsLoggedIn() {
+		return errors.New("belum tertaut")
+	}
+	tipe, ok := tipePrivasi[kunci]
+	if !ok {
+		return fmt.Errorf("setelan tidak dikenal: %q", kunci)
+	}
+	_, err := c.SetPrivacySetting(context.Background(), tipe, types.PrivacySetting(nilai))
+	return err
 }
 
 // ---------------------------------------------------------

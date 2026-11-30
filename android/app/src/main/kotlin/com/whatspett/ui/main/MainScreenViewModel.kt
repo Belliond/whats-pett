@@ -78,6 +78,19 @@ class MainScreenViewModel : ViewModel() {
 
     fun gabungGrup(tautan: String) = Whatspett.gabungGrup(tautan)
 
+    fun muatMintaGabung(jid: String) = Whatspett.muatMintaGabung(jid)
+
+    fun putuskanGabung(jid: String, peserta: List<String>, setuju: Boolean) =
+        Whatspett.putuskanGabung(jid, peserta, setuju)
+
+    fun buatUlangTautan(jid: String) = Whatspett.buatUlangTautan(jid)
+
+    // ---------------- Privasi ----------------
+
+    fun muatPrivasi() = Whatspett.muatPrivasi()
+
+    fun setPrivasi(kunci: String, nilai: String) = Whatspett.setPrivasi(kunci, nilai)
+
     // ---------------- Profil & kontak ----------------
 
     fun muatKontak() = Whatspett.muatKontak()

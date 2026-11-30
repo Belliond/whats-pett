@@ -160,10 +160,12 @@ import com.whatspett.bridge.HasilCekNomor
 import com.whatspett.bridge.InfoGrup
 import com.whatspett.bridge.Keadaan
 import com.whatspett.bridge.Kontak
+import com.whatspett.bridge.MintaGabung
 import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Poll
 import com.whatspett.bridge.Saluran
 import com.whatspett.bridge.SekaliTampil
+import com.whatspett.bridge.SetelanPrivasi
 import com.whatspett.ui.theme.LocalGelembung
 import com.whatspett.ui.theme.W_Badge
 import com.whatspett.ui.theme.W_Bahaya
@@ -270,6 +272,11 @@ fun MainScreen(
         onBuatGrup = viewModel::buatGrup,
         onKeluarGrup = viewModel::keluarGrup,
         onGabungGrup = viewModel::gabungGrup,
+        onMuatMintaGabung = viewModel::muatMintaGabung,
+        onPutuskanGabung = viewModel::putuskanGabung,
+        onBuatUlangTautan = viewModel::buatUlangTautan,
+        onMuatPrivasi = viewModel::muatPrivasi,
+        onSetPrivasi = viewModel::setPrivasi,
         onMuatKontak = viewModel::muatKontak,
         onMuatProfil = viewModel::muatProfil,
         onMuatFotoOrang = viewModel::muatFotoOrang,
@@ -329,6 +336,11 @@ private fun Isi(
     onBuatGrup: (String, List<String>) -> Unit,
     onKeluarGrup: (String) -> Unit,
     onGabungGrup: (String) -> Unit,
+    onMuatMintaGabung: (String) -> Unit,
+    onPutuskanGabung: (String, List<String>, Boolean) -> Unit,
+    onBuatUlangTautan: (String) -> Unit,
+    onMuatPrivasi: () -> Unit,
+    onSetPrivasi: (String, String) -> Unit,
     onMuatKontak: () -> Unit,
     onMuatProfil: () -> Unit,
     onMuatFotoOrang: (String) -> Unit,
@@ -421,6 +433,8 @@ private fun Isi(
                     onIkutiSaluran = onIkutiSaluran,
                     onBuatGrup = onBuatGrup,
                     onGabungGrup = onGabungGrup,
+                    onMuatPrivasi = onMuatPrivasi,
+                    onSetPrivasi = onSetPrivasi,
                     onCariPesan = onCariPesan,
                     onBersihkanCari = onBersihkanCari,
                     onMuatBerbintang = onMuatBerbintang,
@@ -456,6 +470,9 @@ private fun Isi(
                     onUbahGrup = onUbahGrup,
                     onUbahPeserta = onUbahPeserta,
                     onKeluarGrup = onKeluarGrup,
+                    onMuatMintaGabung = onMuatMintaGabung,
+                    onPutuskanGabung = onPutuskanGabung,
+                    onBuatUlangTautan = onBuatUlangTautan,
                     onMintaRiwayat = onMintaRiwayat,
                     onUbahNamaKontak = onUbahNamaKontak,
                     onMuatFotoOrang = onMuatFotoOrang,
@@ -639,6 +656,8 @@ private fun Beranda(
     onIkutiSaluran: (String) -> Unit,
     onBuatGrup: (String, List<String>) -> Unit,
     onGabungGrup: (String) -> Unit,
+    onMuatPrivasi: () -> Unit,
+    onSetPrivasi: (String, String) -> Unit,
     onCariPesan: (String) -> Unit,
     onBersihkanCari: () -> Unit,
     onMuatBerbintang: () -> Unit,
@@ -656,6 +675,7 @@ private fun Beranda(
     var cari by rememberSaveable { mutableStateOf("") }
     var saringCari by rememberSaveable { mutableIntStateOf(0) }
     var modeBintang by rememberSaveable { mutableStateOf(false) }
+    var dialogPrivasi by remember { mutableStateOf(false) }
 
     BackHandler(enabled = modeCari || modeBintang) {
         if (modeBintang) {
@@ -692,10 +712,19 @@ private fun Beranda(
                 onSegarkan = onSegarkan,
                 onKontak = { tab = Tab.KONTAK.ordinal },
                 onSaluran = { tab = Tab.SALURAN.ordinal },
+                onPrivasi = { onMuatPrivasi(); dialogPrivasi = true },
             )
             k.galat?.let { BarisGalat(it, onBersihkanGalat) }
             PilTab(aktif = tab, onPilih = { tab = it })
             Spacer(Modifier.height(6.dp))
+
+            if (dialogPrivasi) {
+                DialogPrivasi(
+                    daftar = k.privasi,
+                    onUbah = onSetPrivasi,
+                    onTutup = { dialogPrivasi = false },
+                )
+            }
 
             when {
                 // Pencarian pesan dan daftar bintang menimpa isi
@@ -850,6 +879,7 @@ private fun KepalaBeranda(
     onSegarkan: () -> Unit,
     onKontak: () -> Unit,
     onSaluran: () -> Unit,
+    onPrivasi: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
@@ -971,6 +1001,11 @@ private fun KepalaBeranda(
                         },
                         leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                         onClick = { menu = false; aturKunciAplikasi(!kunciAplikasi) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Privasi") },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        onClick = { menu = false; onPrivasi() },
                     )
                     DropdownMenuItem(
                         text = { Text("Penyimpanan") },
@@ -1290,6 +1325,81 @@ private fun DaftarChat(
     var terpilih by remember { mutableStateOf(emptySet<String>()) }
     var konfirmasiHapus by remember { mutableStateOf(false) }
 
+    // Kunci chat: daftar JID yang dikunci, disimpan lokal. Membuka
+    // chat terkunci (atau membuka kuncinya) minta PIN/pola perangkat.
+    val ctxKunci = LocalContext.current
+    val kmKunci = remember {
+        ctxKunci.getSystemService(android.content.Context.KEYGUARD_SERVICE)
+            as? android.app.KeyguardManager
+    }
+    val prefKunci = remember {
+        ctxKunci.getSharedPreferences("kunci_chat", android.content.Context.MODE_PRIVATE)
+    }
+    var terkunci by remember {
+        mutableStateOf(prefKunci.getStringSet("jid", emptySet())?.toSet() ?: emptySet())
+    }
+    var menungguBuka by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var menungguLepas by remember { mutableStateOf<String?>(null) }
+
+    fun simpanKunci(s: Set<String>) {
+        prefKunci.edit().putStringSet("jid", s).apply()
+        terkunci = s
+    }
+
+    val mintaKunci = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { hasil ->
+        val ok = hasil.resultCode == android.app.Activity.RESULT_OK
+        val buka = menungguBuka
+        val lepas = menungguLepas
+        menungguBuka = null
+        menungguLepas = null
+        if (ok) {
+            buka?.let { onBuka(it.first, it.second) }
+            lepas?.let { simpanKunci(terkunci - it) }
+        }
+    }
+
+    fun mintaKonfirmasi(buka: Pair<String, String>? = null, lepas: String? = null) {
+        val niat = if (kmKunci?.isDeviceSecure == true) {
+            kmKunci.createConfirmDeviceCredentialIntent(
+                "Chat terkunci",
+                "Konfirmasi untuk melanjutkan",
+            )
+        } else {
+            null
+        }
+        if (niat == null) {
+            // Tanpa kunci layar tidak ada yang bisa memverifikasi.
+            buka?.let { onBuka(it.first, it.second) }
+            lepas?.let { simpanKunci(terkunci - it) }
+            return
+        }
+        menungguBuka = buka
+        menungguLepas = lepas
+        mintaKunci.launch(niat)
+    }
+
+    fun bukaChat(j: String, t: String) {
+        if (j in terkunci) mintaKonfirmasi(buka = j to t) else onBuka(j, t)
+    }
+
+    fun ubahKunci(j: String) {
+        if (j in terkunci) {
+            mintaKonfirmasi(lepas = j)
+            return
+        }
+        if (kmKunci?.isDeviceSecure != true) {
+            android.widget.Toast.makeText(
+                ctxKunci,
+                "Atur PIN atau pola layar lebih dulu",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        simpanKunci(terkunci + j)
+    }
+
     // Chat yang sudah tidak ada lagi tidak perlu ikut terpilih.
     LaunchedEffect(chats) {
         if (modePilih) {
@@ -1389,7 +1499,7 @@ private fun DaftarChat(
                         c = c,
                         mengetik = ketik[j],
                         foto = jalur,
-                        onBuka = onBuka,
+                        onBuka = { a, b -> bukaChat(a, b) },
                         onArsip = onArsip,
                         onBisu = onBisu,
                         onHapus = { onHapusChat(c.jid) },
@@ -1399,6 +1509,8 @@ private fun DaftarChat(
                             terpilih = if (j in terpilih) terpilih - j else terpilih + j
                         },
                         onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
+                        terkunci = j in terkunci,
+                        onKunci = { ubahKunci(j) },
                     )
                 }
             }
@@ -1445,6 +1557,8 @@ private fun BarisChat(
     terpilih: Boolean = false,
     onPilih: () -> Unit = {},
     onMulaiPilih: () -> Unit = {},
+    terkunci: Boolean = false,
+    onKunci: () -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     var menu by remember { mutableStateOf(false) }
@@ -1502,6 +1616,15 @@ private fun BarisChat(
 
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (terkunci) {
+                            Icon(
+                                Icons.Filled.Lock,
+                                contentDescription = "Terkunci",
+                                tint = W_TeksRedup,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
                         if (c.disematkan) {
                             Icon(
                                 Icons.Filled.Star,
@@ -1579,6 +1702,11 @@ private fun BarisChat(
             DropdownMenuItem(
                 text = { Text(if (c.dibisukan) "Bunyikan" else "Bisukan") },
                 onClick = { menu = false; onBisu(c.jid, !c.dibisukan) },
+            )
+            DropdownMenuItem(
+                text = { Text(if (terkunci) "Buka kunci chat" else "Kunci chat") },
+                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                onClick = { menu = false; onKunci() },
             )
             DropdownMenuItem(
                 text = { Text("Hapus chat", color = W_Bahaya) },
@@ -2023,6 +2151,102 @@ private fun DialogTeks(
     )
 }
 
+/** Label Indonesia untuk nilai pengaturan privasi WhatsApp. */
+private fun labelPrivasi(v: String): String = when (v) {
+    "all" -> "Semua"
+    "contacts" -> "Kontak saya"
+    "contact_blacklist" -> "Semua kecuali…"
+    "contact_allowlist" -> "Hanya kontak tertentu"
+    "none" -> "Tidak ada"
+    "match_last_seen" -> "Sama seperti terakhir dilihat"
+    "known" -> "Nomor yang dikenal"
+    "on_standard" -> "Standar"
+    "off" -> "Mati"
+    else -> v
+}
+
+/**
+ * Dialog pengaturan privasi akun: setiap baris menampilkan pilihan
+ * yang sah, dan pilihan yang sedang berlaku ditandai.
+ */
+@Composable
+private fun DialogPrivasi(
+    daftar: List<SetelanPrivasi>,
+    onUbah: (String, String) -> Unit,
+    onTutup: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text("Privasi") },
+        text = {
+            if (daftar.isEmpty()) {
+                Text("Memuat pengaturan privasi…", color = W_TeksKedua)
+            } else {
+                Column(
+                    Modifier
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    daftar.forEach { s ->
+                        Text(
+                            s.judul,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = W_Teks,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val bentuk = RoundedCornerShape(12.dp)
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(bentuk)
+                                .border(1.dp, W_KacaTepi, bentuk),
+                        ) {
+                            s.pilihan.forEach { p ->
+                                val hidup = p == s.nilai
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onUbah(s.kunci, p) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(18.dp)
+                                            .border(
+                                                1.5.dp,
+                                                if (hidup) W_Langit else W_TeksRedup,
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (hidup) {
+                                            Box(
+                                                Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(W_Langit),
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        labelPrivasi(p),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (hidup) W_Teks else W_TeksKedua,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onTutup) { Text("Tutup") } },
+    )
+}
+
 @Composable
 private fun DialogDuaTeks(
     judul: String,
@@ -2351,6 +2575,9 @@ private fun Percakapan(
     onUbahGrup: (String, String, String) -> Unit,
     onUbahPeserta: (String, String, List<String>) -> Unit,
     onKeluarGrup: (String) -> Unit,
+    onMuatMintaGabung: (String) -> Unit,
+    onPutuskanGabung: (String, List<String>, Boolean) -> Unit,
+    onBuatUlangTautan: (String) -> Unit,
     onMintaRiwayat: (String) -> Unit,
     onUbahNamaKontak: (String, String) -> Unit,
     onMuatFotoOrang: (String) -> Unit,
@@ -2782,6 +3009,7 @@ private fun Percakapan(
                 onInfo = {
                     if (grup) {
                         onMuatInfoGrup(jid)
+                        onMuatMintaGabung(jid)
                         infoGrup = true
                     }
                 },
@@ -3156,6 +3384,9 @@ private fun Percakapan(
                 onUbah = { apa, nilai -> onUbahGrup(jid, apa, nilai) },
                 onUbahPeserta = { aksi, peserta -> onUbahPeserta(jid, aksi, peserta) },
                 onKeluar = { infoGrup = false; onKeluarGrup(jid) },
+                mintaGabung = k.mintaGabung,
+                onPutuskanGabung = { peserta, setuju -> onPutuskanGabung(jid, peserta, setuju) },
+                onBuatUlangTautan = { onBuatUlangTautan(jid) },
             )
         } else {
             // Masih memuat dari server. Jangan tutupi percakapan:
@@ -5225,12 +5456,16 @@ private fun LembarInfoGrup(
     onUbah: (String, String) -> Unit,
     onUbahPeserta: (String, List<String>) -> Unit,
     onKeluar: () -> Unit,
+    mintaGabung: List<MintaGabung> = emptyList(),
+    onPutuskanGabung: (List<String>, Boolean) -> Unit = { _, _ -> },
+    onBuatUlangTautan: () -> Unit = {},
 ) {
     val lembar = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var ubahNama by remember { mutableStateOf(false) }
     var ubahDeskripsi by remember { mutableStateOf(false) }
     var tambahAnggota by remember { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
+    var konfirmasiTautan by remember { mutableStateOf(false) }
     var anggotaDipilih by remember { mutableStateOf<AnggotaGrup?>(null) }
 
     ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
@@ -5348,6 +5583,53 @@ private fun LembarInfoGrup(
                             style = MaterialTheme.typography.bodySmall,
                             color = W_Langit,
                         )
+                        if (info.sayaAdmin) {
+                            Spacer(Modifier.height(6.dp))
+                            TextButton(onClick = { konfirmasiTautan = true }) {
+                                Text("Buat ulang tautan", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Permintaan bergabung (hanya admin yang melihat).
+            if (info.sayaAdmin && mintaGabung.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Surface(
+                    color = W_KacaNaik,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, W_KacaTepi),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "Permintaan bergabung (${mintaGabung.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = W_TeksKedua,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        mintaGabung.forEach { m ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    m.nama.ifEmpty { nomorRapi(m.jid) },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = W_Teks,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(onClick = { onPutuskanGabung(listOf(m.jid), false) }) {
+                                    Text("Tolak", color = W_Bahaya, style = MaterialTheme.typography.labelMedium)
+                                }
+                                TextButton(onClick = { onPutuskanGabung(listOf(m.jid), true) }) {
+                                    Text("Setujui", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -5469,6 +5751,27 @@ private fun LembarInfoGrup(
             },
             dismissButton = {
                 TextButton(onClick = { konfirmasiKeluar = false }) { Text("Batal") }
+            },
+        )
+    }
+
+    if (konfirmasiTautan) {
+        AlertDialog(
+            onDismissRequest = { konfirmasiTautan = false },
+            title = { Text("Buat ulang tautan undangan?") },
+            text = {
+                Text(
+                    "Tautan lama akan berhenti berlaku. Siapa pun yang belum " +
+                        "bergabung harus memakai tautan baru.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { konfirmasiTautan = false; onBuatUlangTautan() }) {
+                    Text("Buat ulang", color = W_Bahaya)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { konfirmasiTautan = false }) { Text("Batal") }
             },
         )
     }

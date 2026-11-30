@@ -150,6 +150,21 @@ data class InfoGrup(
 )
 
 @Serializable
+data class MintaGabung(
+    val jid: String = "",
+    val nama: String = "",
+    val waktu: Long = 0,
+)
+
+@Serializable
+data class SetelanPrivasi(
+    val kunci: String = "",
+    val judul: String = "",
+    val nilai: String = "",
+    val pilihan: List<String> = emptyList(),
+)
+
+@Serializable
 data class Saluran(
     val jid: String = "",
     val nama: String = "",
@@ -254,6 +269,10 @@ data class Keadaan(
     /** Pembaruan status (tab Status), terbaru dulu. */
     val status: List<Pesan> = emptyList(),
     val infoGrup: InfoGrup? = null,
+    /** Permintaan bergabung ke grup yang sedang dibuka. */
+    val mintaGabung: List<MintaGabung> = emptyList(),
+    /** Pengaturan privasi akun. */
+    val privasi: List<SetelanPrivasi> = emptyList(),
     val saluran: List<Saluran> = emptyList(),
     /**
      * Alasan tab Saluran tidak bisa menampilkan apa pun.
@@ -888,6 +907,57 @@ object Whatspett : Listener {
             runCatching { b.gabungGrup(tautan) }
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal gabung grup") }
             segarkan()
+        }
+    }
+
+    fun muatMintaGabung(jid: String) = scope.launch {
+        val b = jembatan ?: return@launch
+        val daftar = runCatching {
+            json.decodeFromString<List<MintaGabung>>(b.mintaGabungJSON(jid))
+        }.getOrDefault(emptyList())
+        _keadaan.value = _keadaan.value.copy(mintaGabung = daftar)
+    }
+
+    fun putuskanGabung(jid: String, peserta: List<String>, setuju: Boolean) {
+        val b = jembatan ?: return
+        scope.launch {
+            val daftar = peserta.joinToString(",") { "\"${esc(it)}\"" }
+            runCatching { b.putuskanGabung(jid, "[$daftar]", setuju) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        galat = it.message ?: if (setuju) "gagal menyetujui" else "gagal menolak",
+                    )
+                }
+            muatMintaGabung(jid)
+            muatInfoGrup(jid)
+        }
+    }
+
+    fun buatUlangTautan(jid: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.tautanGrup(jid, true) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal membuat ulang tautan") }
+            muatInfoGrup(jid)
+        }
+    }
+
+    // ---------------- Privasi ----------------
+
+    fun muatPrivasi() = scope.launch {
+        val b = jembatan ?: return@launch
+        val daftar = runCatching {
+            json.decodeFromString<List<SetelanPrivasi>>(b.privasiJSON())
+        }.getOrDefault(emptyList())
+        _keadaan.value = _keadaan.value.copy(privasi = daftar)
+    }
+
+    fun setPrivasi(kunci: String, nilai: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.setPrivasi(kunci, nilai) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengubah privasi") }
+            muatPrivasi()
         }
     }
 
