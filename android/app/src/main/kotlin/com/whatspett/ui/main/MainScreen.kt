@@ -288,6 +288,7 @@ fun MainScreen(
         onMuatStatus = viewModel::muatStatus,
         onMuatInfoPesan = viewModel::muatInfoPesan,
         onTutupInfoPesan = viewModel::tutupInfoPesan,
+        onSematkan = viewModel::sematkanPesan,
         modifier = modifier,
     )
 }
@@ -342,6 +343,7 @@ private fun Isi(
     onUnduhMedia: (String, String) -> Unit,
     onMuatInfoPesan: (String, String) -> Unit,
     onTutupInfoPesan: () -> Unit,
+    onSematkan: (String, String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -426,6 +428,7 @@ private fun Isi(
                     onGalat = onGalat,
                     onMuatInfoPesan = onMuatInfoPesan,
                     onTutupInfoPesan = onTutupInfoPesan,
+                    onSematkan = onSematkan,
                 )
             }
         }
@@ -2083,6 +2086,7 @@ private fun Percakapan(
     onUnduhMedia: (String, String) -> Unit,
     onMuatInfoPesan: (String, String) -> Unit,
     onTutupInfoPesan: () -> Unit,
+    onSematkan: (String, String, Boolean) -> Unit,
 ) {
     val jid = k.terbuka ?: return
     val ctx = LocalContext.current
@@ -2479,6 +2483,12 @@ private fun Percakapan(
                     satu?.let { onMuatInfoPesan(jid, it.id) }
                     keluarPilih()
                 },
+                bisaSemat = satu != null && !satu.sekaliLihat && !satu.dihapus && !satu.ditahan,
+                sudahSemat = satu != null && k.semat?.id == satu.id,
+                onSemat = {
+                    satu?.let { onSematkan(jid, it.id, k.semat?.id != it.id) }
+                    keluarPilih()
+                },
             )
         } else {
             KepalaPercakapan(
@@ -2507,6 +2517,22 @@ private fun Percakapan(
         }
 
         k.galat?.let { BarisGalat(it, onBersihkanGalat) }
+
+        // Spanduk pesan tersemat: ketuk untuk melompat ke pesannya,
+        // tombol silang untuk melepas sematan.
+        k.semat?.let { s ->
+            SpandukSemat(
+                p = s,
+                onKetuk = {
+                    val idx = baris.indexOfFirst { it is Baris.Isi && it.p.id == s.id }
+                    if (idx >= 0) {
+                        sorot = s.id
+                        skop.launch { listState.animateScrollToItem(idx) }
+                    }
+                },
+                onLepas = { onSematkan(jid, s.id, false) },
+            )
+        }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (baris.isEmpty()) {
@@ -2922,6 +2948,54 @@ private fun Percakapan(
 }
 
 @Composable
+private fun SpandukSemat(p: Pesan, onKetuk: () -> Unit, onLepas: () -> Unit) {
+    val ringkas = when {
+        p.teks.isNotBlank() -> p.teks
+        p.jenis == "gambar" -> "Foto"
+        p.jenis == "video" -> "Video"
+        p.jenis == "audio" -> "Pesan suara"
+        p.jenis == "stiker" -> "Stiker"
+        p.jenis == "dokumen" -> "Dokumen"
+        p.jenis == "lokasi" -> "Lokasi"
+        p.jenis == "kontak" -> "Kontak"
+        else -> "Pesan"
+    }
+    Row(
+        Modifier.fillMaxWidth()
+            .background(W_KacaNaik)
+            .clickable(onClick = onKetuk)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.Lock,
+            contentDescription = null,
+            tint = W_Langit,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Pesan tersemat", style = MaterialTheme.typography.labelSmall, color = W_Langit)
+            Text(
+                ringkas,
+                style = MaterialTheme.typography.bodySmall,
+                color = W_Teks,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onLepas) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "Lepas sematan",
+                tint = W_TeksKedua,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun KepalaPercakapan(
     judul: String,
     jid: String,
@@ -3040,6 +3114,9 @@ private fun BarisPilih(
     onHapusSemua: () -> Unit = {},
     bisaInfo: Boolean = false,
     onInfo: () -> Unit = {},
+    bisaSemat: Boolean = false,
+    sudahSemat: Boolean = false,
+    onSemat: () -> Unit = {},
 ) {
     val emoji = listOf("?", "??", "😂", "😮", "😢", "?")
     var menu by remember { mutableStateOf(false) }
@@ -3095,6 +3172,13 @@ private fun BarisPilih(
                             text = { Text("Info pesan") },
                             leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
                             onClick = { menu = false; onInfo() },
+                        )
+                    }
+                    if (bisaSemat) {
+                        DropdownMenuItem(
+                            text = { Text(if (sudahSemat) "Lepas sematan" else "Sematkan") },
+                            leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                            onClick = { menu = false; onSemat() },
                         )
                     }
                 }

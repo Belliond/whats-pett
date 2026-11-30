@@ -632,6 +632,34 @@ func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
 	return hasil, rows.Err()
 }
 
+// simpanSemat mencatat pesan yang tersemat di sebuah percakapan.
+// Satu percakapan hanya menyimpan satu sematan: yang lama tertimpa.
+func (s *Store) simpanSemat(chat, id string) error {
+	_, err := s.db.Exec(`
+		insert into semat (chat_jid, pesan_id, waktu) values (?, ?, ?)
+		on conflict(chat_jid) do update set
+			pesan_id = excluded.pesan_id,
+			waktu    = excluded.waktu`,
+		chat, id, sekar())
+	return err
+}
+
+// hapusSemat melepas sematan sebuah percakapan.
+func (s *Store) hapusSemat(chat string) error {
+	_, err := s.db.Exec(`delete from semat where chat_jid = ?`, chat)
+	return err
+}
+
+// idSemat mengembalikan id pesan yang tersemat, kosong kalau tidak ada.
+func (s *Store) idSemat(chat string) string {
+	var id string
+	if err := s.db.QueryRow(
+		`select pesan_id from semat where chat_jid = ?`, chat).Scan(&id); err != nil {
+		return ""
+	}
+	return id
+}
+
 // editPesan menyimpan isi baru sebuah pesan beserta waktunya.
 // Baris yang ditahan/dihapus tidak diedit: isinya sudah disalin ke
 // kolom cadangan dan tidak boleh tertimpa.

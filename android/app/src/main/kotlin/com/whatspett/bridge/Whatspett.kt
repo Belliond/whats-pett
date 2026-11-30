@@ -276,6 +276,8 @@ data class Keadaan(
     val infoPesanId: String = "",
     /** Anggota grup yang sudah membaca [infoPesanId]. */
     val infoPesan: List<TandaTerima> = emptyList(),
+    /** Pesan yang tersemat di percakapan yang sedang dibuka. */
+    val semat: Pesan? = null,
 )
 
 /**
@@ -373,6 +375,7 @@ object Whatspett : Listener {
                 memuatPesan = true,
                 infoPesanId = "",
                 infoPesan = emptyList(),
+                semat = null,
                 chats = it.chats.map { c -> if (c.jid == jid) c.copy(belumDibaca = 0) else c },
             )
         }
@@ -396,6 +399,7 @@ object Whatspett : Listener {
                 infoGrup = null,
                 infoPesanId = "",
                 infoPesan = emptyList(),
+                semat = null,
             )
         }
     }
@@ -1340,6 +1344,33 @@ object Whatspett : Listener {
             // menutup atau berpindah percakapan.
             if (s.terbuka != jid) s
             else s.copy(pesan = sudah, memuatPesan = false)
+        }
+        // Spanduk sematan ikut disegarkan di sini supaya [onUpdate]
+        // (yang memanggil muatPesan) juga memperbarui sematan baru
+        // dari perangkat lain.
+        muatSemat(jid)
+    }
+
+    /** Memuat pesan yang tersemat di percakapan, bila ada. */
+    private fun muatSemat(jid: String) = scope.launch {
+        val b = jembatan ?: return@launch
+        val hasil = runCatching {
+            json.decodeFromString<Pesan>(b.pesanTersemat(jid))
+        }.getOrNull()
+        _keadaan.update { s ->
+            if (s.terbuka != jid) s else s.copy(semat = hasil)
+        }
+    }
+
+    /** Menyematkan atau melepas sematan sebuah pesan. */
+    fun sematkanPesan(jid: String, id: String, semat: Boolean) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.sematkanPesan(jid, id, semat) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyematkan")
+                }
+            muatPesan(jid)
         }
     }
 

@@ -45,6 +45,8 @@ class MainScreenViewModel : ViewModel() {
 
     fun bintangi(jid: String, id: String, on: Boolean) = Whatspett.bintangi(jid, id, on)
 
+    fun sematkanPesan(jid: String, id: String, semat: Boolean) = Whatspett.sematkanPesan(jid, id, semat)
+
     fun reaksi(jid: String, id: String, emoji: String) = Whatspett.reaksi(jid, id, emoji)
 
     fun buangLokal(jid: String, id: String) = Whatspett.buangLokal(jid, id)

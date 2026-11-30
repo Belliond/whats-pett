@@ -222,6 +222,14 @@ var skema = []string{
 
 	`create index if not exists idx_tanda_terima on tanda_terima (chat_jid, pesan_id)`,
 
+	// Satu pesan tersemat per percakapan ("Sematkan pesan"). Tabel
+	// baru, tidak menyentuh data pesan.
+	`create table if not exists semat (
+		chat_jid text primary key,
+		pesan_id text not null,
+		waktu    integer not null default 0
+	)`,
+
 	`create table if not exists nama_pengirim (
 		jid           text primary key,
 		nama          text not null,

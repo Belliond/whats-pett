@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
@@ -822,6 +823,25 @@ func (b *Bridge) handleMessage(v *events.Message) {
 		}
 		_ = b.store.simpanReaksi(chat, target, v.Info.Sender.String(), r.GetText())
 		b.emitUpdate(chat)
+		return
+	}
+
+	// --- Sematkan pesan --------------------------------------
+	//
+	// PinInChatMessage datang sebagai ISI pesan (bukan
+	// ProtocolMessage). Isinya hanya menunjuk pesan lain; pesan
+	// yang disemat TIDAK ikut terkirim ulang, jadi barisnya harus
+	// sudah ada di basis data.
+	if pin := v.Message.GetPinInChatMessage(); pin != nil {
+		target := pin.GetKey().GetID()
+		if target != "" {
+			if pin.GetType() == waE2E.PinInChatMessage_UNPIN_FOR_ALL {
+				_ = b.store.hapusSemat(chat)
+			} else {
+				_ = b.store.simpanSemat(chat, target)
+			}
+			b.emitUpdate(chat)
+		}
 		return
 	}
 
@@ -1646,6 +1666,65 @@ func (b *Bridge) KirimReaksi(chat string, id string, emoji string) error {
 	_ = b.store.simpanReaksi(asal, id, sender.String(), emoji)
 	b.emitUpdate(chat)
 	return nil
+}
+
+// SematkanPesan menyematkan pesan di sebuah percakapan, atau
+// melepasnya kalau semat bernilai false.
+//
+// WhatsApp memakai PinInChatMessage di dalam ISI pesan — BUKAN
+// ProtocolMessage — dengan tipe PIN_FOR_ALL supaya semua peserta
+// grup melihat sematan yang sama.
+func (b *Bridge) SematkanPesan(chat string, id string, semat bool) error {
+	asal := b.jidPesan(chat, id)
+	tujuan, err := types.ParseJID(asal)
+	if err != nil {
+		return fmt.Errorf("jid tidak sah: %w", err)
+	}
+	c := b.klien()
+	if c == nil {
+		return errors.New("klien belum siap")
+	}
+	tipe := waE2E.PinInChatMessage_PIN_FOR_ALL
+	if !semat {
+		tipe = waE2E.PinInChatMessage_UNPIN_FOR_ALL
+	}
+	if _, err := c.SendMessage(context.Background(), tujuan, &waE2E.Message{
+		PinInChatMessage: &waE2E.PinInChatMessage{
+			Key: &waCommon.MessageKey{
+				RemoteJID: proto.String(asal),
+				FromMe:    proto.Bool(b.store.pesanMilikSaya(asal, id)),
+				ID:        proto.String(id),
+			},
+			Type:              tipe.Enum(),
+			SenderTimestampMS: proto.Int64(time.Now().UnixMilli()),
+		},
+	}); err != nil {
+		return err
+	}
+	if semat {
+		_ = b.store.simpanSemat(asal, id)
+	} else {
+		_ = b.store.hapusSemat(asal)
+	}
+	b.emitUpdate(chat)
+	return nil
+}
+
+// PesanTersemat mengembalikan isi pesan yang disematkan di sebuah
+// percakapan, atau "null" kalau tidak ada.
+func (b *Bridge) PesanTersemat(chat string) (string, error) {
+	id := b.store.idSemat(chat)
+	if id == "" {
+		return "null", nil
+	}
+	p, err := b.store.ambilSatuPesan(chat, id)
+	if err != nil {
+		// Pesan tersemat sudah tidak ada (dihapus/ditarik): bersihkan
+		// sematannya supaya tidak menunjuk ke ruang kosong.
+		_ = b.store.hapusSemat(chat)
+		return "null", nil
+	}
+	return jadian(p)
 }
 
 // MediaPath mengubah nama berkas di database menjadi jalur
