@@ -32,6 +32,12 @@ class MainActivity : ComponentActivity() {
     // ROM Vivo/OriginOS memaksa adjust=pan (header ikut tergeser keluar
     // layar). Matikan pan; inset IME diurus Compose.
     window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+    // Blokir tangkapan layar bila pengguna mengaktifkannya.
+    if (getSharedPreferences("keamanan", MODE_PRIVATE)
+            .getBoolean("blokir_tangkapan", false)
+    ) {
+      window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+    }
     setContent {
       WhatsPettTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
     }

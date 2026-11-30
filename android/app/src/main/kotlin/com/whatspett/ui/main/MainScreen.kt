@@ -811,6 +811,23 @@ private fun KepalaBeranda(
     var menu by remember { mutableStateOf(false) }
     var konfirmasiKeluar by remember { mutableStateOf(false) }
 
+    // Blokir tangkapan layar (FLAG_SECURE). Langsung berlaku dan
+    // diingat antar-jalankan.
+    val ctxAman = LocalContext.current
+    val prefAman = remember {
+        ctxAman.getSharedPreferences("keamanan", android.content.Context.MODE_PRIVATE)
+    }
+    var blokirTangkap by remember {
+        mutableStateOf(prefAman.getBoolean("blokir_tangkapan", false))
+    }
+    fun aturBlokirTangkap(on: Boolean) {
+        prefAman.edit().putBoolean("blokir_tangkapan", on).apply()
+        val jendela = (ctxAman as? android.app.Activity)?.window
+        if (on) jendela?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        else jendela?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        blokirTangkap = on
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -870,6 +887,16 @@ private fun KepalaBeranda(
                         text = { Text("Muat ulang") },
                         leadingIcon = { Icon(Icons.Filled.Refresh, contentDescription = null) },
                         onClick = { menu = false; onSegarkan() },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (blokirTangkap) "Blokir tangkapan layar: aktif"
+                                else "Blokir tangkapan layar: nonaktif",
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        onClick = { menu = false; aturBlokirTangkap(!blokirTangkap) },
                     )
                     DropdownMenuItem(
                         text = { Text("Keluar dari tautan") },
