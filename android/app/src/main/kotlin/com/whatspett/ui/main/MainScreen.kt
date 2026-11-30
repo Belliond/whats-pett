@@ -2359,6 +2359,32 @@ private fun Percakapan(
         balas = null
     }
 
+    // Impor paket stiker `.wastickers` (ZIP berisi berkas *.webp).
+    val pemilihWastickers = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            skop.launch {
+                val n = withContext(Dispatchers.IO) {
+                    runCatching {
+                        ctx.contentResolver.openInputStream(uri)?.use { inp ->
+                            imporWastickers(inp, File(ctx.filesDir, "stiker"))
+                        } ?: 0
+                    }.getOrDefault(0)
+                }
+                stikerTersimpan = withContext(Dispatchers.IO) {
+                    File(ctx.filesDir, "stiker").listFiles()
+                        ?.filter { it.length() > 0 } ?: emptyList()
+                }
+                android.widget.Toast.makeText(
+                    ctx,
+                    if (n > 0) "Berhasil mengimpor $n stiker." else "Paket stiker kosong atau tidak valid.",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         if (modePilih) {
             // Mode Pilih: bilah simbol di ATAS menggantikan kepala
@@ -2630,6 +2656,10 @@ private fun Percakapan(
             onPilihStiker = { f ->
                 menuLampiran = false
                 onKirimMedia(jid, "stiker", f.absolutePath, "", null)
+            },
+            onImporStiker = {
+                menuLampiran = false
+                pemilihWastickers.launch("*/*")
             },
             onTutup = { menuLampiran = false },
             onPilih = { jenis ->
@@ -4420,6 +4450,7 @@ private fun IkonBulat(ikon: ImageVector, label: String, onClick: () -> Unit) {
 private fun Lampiran(
     stiker: List<File> = emptyList(),
     onPilihStiker: (File) -> Unit = {},
+    onImporStiker: () -> Unit = {},
     onTutup: () -> Unit,
     onPilih: (String) -> Unit,
 ) {
@@ -4445,6 +4476,7 @@ private fun Lampiran(
             ItemMenu(ikon = Icons.Filled.PlayArrow, teks = "Suara") { onPilih("audio") }
             ItemMenu(ikon = Icons.Filled.Edit, teks = "Dokumen") { onPilih("dokumen") }
             ItemMenu(ikon = Icons.Filled.Star, teks = "Stiker") { onPilih("stiker") }
+            ItemMenu(ikon = Icons.Filled.Star, teks = "Impor stiker (.wastickers)") { onImporStiker() }
             ItemMenu(ikon = Icons.Filled.Info, teks = "Lokasi") { onPilih("lokasi") }
             ItemMenu(ikon = Icons.Filled.Person, teks = "Kartu kontak") { onPilih("kontak") }
             ItemMenu(ikon = Icons.Filled.CheckCircle, teks = "Polling") { onPilih("poll") }
