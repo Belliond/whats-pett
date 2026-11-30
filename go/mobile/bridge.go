@@ -1643,7 +1643,31 @@ func (b *Bridge) BuangLokal(chat string, id string) error {
 // seluruh isinya (termasuk berkas media). Tidak ada yang dikirim ke
 // WhatsApp, jadi percakapan tetap ada di HP primer.
 func (b *Bridge) HapusChat(jid string) error {
-	media, err := b.store.hapusChat(b.store.jidGabungan(jid))
+	return b.hapusChatJIDs([]string{jid})
+}
+
+// HapusChatBanyak menghapus beberapa percakapan sekaligus dalam SATU
+// transaksi. `jidJSON` adalah array JSON berisi JID seperti yang
+// tampil di daftar chat.
+func (b *Bridge) HapusChatBanyak(jidJSON string) (int64, error) {
+	var daftar []string
+	if err := json.Unmarshal([]byte(jidJSON), &daftar); err != nil {
+		return 0, err
+	}
+	if err := b.hapusChatJIDs(daftar); err != nil {
+		return 0, err
+	}
+	return int64(len(daftar)), nil
+}
+
+// hapusChatJIDs mengerjakan penghapusan untuk sekumpulan JID, termasuk
+// bentuk gabungan (nomor↔LID) dan berkas medionya.
+func (b *Bridge) hapusChatJIDs(daftar []string) error {
+	var semua []string
+	for _, j := range daftar {
+		semua = append(semua, b.store.jidGabungan(j)...)
+	}
+	media, err := b.store.hapusChat(semua)
 	if err != nil {
 		return err
 	}

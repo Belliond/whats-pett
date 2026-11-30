@@ -145,6 +145,8 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 - ✅ **Hapus chat** — tekan lama baris chat → "Hapus chat". Lokal saja:
   pesan dan medianya dibuang dari perangkat ini, percakapan di HP primer
   tidak terpengaruh
+- ✅ **Pilih banyak chat** — tekan lama baris chat → "Pilih", lalu ketuk
+  baris untuk memilih beberapa chat sekaligus dan hapus dalam satu proses
 - ✅ **Foto profil** diunduh **per baris yang tampil** (lazy, tidak memblokir
   daftar) — untuk daftar chat maupun pengirim di grup
 

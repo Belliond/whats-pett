@@ -113,3 +113,8 @@ nomor, blokir, view-once permanen, tahan-tarik.
   perangkat. Ditunda: pesan terjadwal (butuh alarm/pekerjaan latar),
   broadcast/label, multi-akun, dan balas cepat dari notifikasi (belum ada
   notifikasi per pesan).
+- **Batch 5** — selesai: hapus chat tunggal dan **hapus banyak chat**
+  (mode pilih). Tekan lama baris → "Pilih", ketuk baris untuk memilih,
+  lalu "Hapus" menghapus semuanya dalam satu transaksi Go. Lokal saja:
+  pesan, media, reaksi, tanda terima, sematan, polling, dan cache anggota
+  grup dibuang dari perangkat ini; HP primer tidak tersentuh.

@@ -66,6 +66,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -292,6 +293,7 @@ fun MainScreen(
         onEksporChat = viewModel::eksporChat,
         onSelesaiEkspor = viewModel::selesaiEkspor,
         onHapusChat = viewModel::hapusChat,
+        onHapusChatBanyak = viewModel::hapusChatBanyak,
         modifier = modifier,
     )
 }
@@ -350,6 +352,7 @@ private fun Isi(
     onEksporChat: (String) -> Unit,
     onSelesaiEkspor: () -> Unit,
     onHapusChat: (String) -> Unit,
+    onHapusChatBanyak: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -405,6 +408,7 @@ private fun Isi(
                     onArsip = onArsip,
                     onBisu = onBisu,
                     onHapusChat = onHapusChat,
+                    onHapusChatBanyak = onHapusChatBanyak,
                     onSegarkan = onSegarkan,
                     onKeluar = onKeluar,
                     onBersihkanGalat = onBersihkanGalat,
@@ -622,6 +626,7 @@ private fun Beranda(
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
+    onHapusChatBanyak: (List<String>) -> Unit,
     onSegarkan: () -> Unit,
     onKeluar: () -> Unit,
     onBersihkanGalat: () -> Unit,
@@ -732,6 +737,7 @@ private fun Beranda(
                     onArsip = onArsip,
                     onBisu = onBisu,
                     onHapusChat = onHapusChat,
+                    onHapusChatBanyak = onHapusChatBanyak,
                     modifier = Modifier.weight(1f),
                 )
 
@@ -1276,9 +1282,22 @@ private fun DaftarChat(
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
+    onHapusChatBanyak: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val belumTotal = chats.sumOf { it.belumDibaca }
+    var modePilih by remember { mutableStateOf(false) }
+    var terpilih by remember { mutableStateOf(emptySet<String>()) }
+    var konfirmasiHapus by remember { mutableStateOf(false) }
+
+    // Chat yang sudah tidak ada lagi tidak perlu ikut terpilih.
+    LaunchedEffect(chats) {
+        if (modePilih) {
+            val ada = chats.map { it.jid }.toSet()
+            terpilih = terpilih.intersect(ada)
+        }
+    }
+
     val tampil = chats.filter { c ->
         val lolosSaring = when (Saring.entries[saring]) {
             Saring.SEMUA -> true
@@ -1293,29 +1312,52 @@ private fun DaftarChat(
     }
 
     Column(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Saring.entries.forEachIndexed { i, s ->
-                val hidup = i == saring
-                val label = when (s) {
-                    Saring.BELUM -> if (belumTotal > 0) "Belum dibaca ($belumTotal)" else s.label
-                    Saring.FAVORIT -> "Favorit ★"
-                    else -> s.label
+        if (modePilih) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { modePilih = false; terpilih = emptySet() }) {
+                    Text("Batal")
                 }
-                Surface(
-                    onClick = { onSaring(i) },
-                    shape = CircleShape,
-                    color = if (hidup) W_KacaNaik else Color.Transparent,
-                    contentColor = if (hidup) W_Teks else W_TeksRedup,
-                    border = BorderStroke(1.dp, if (hidup) W_Langit.copy(alpha = 0.45f) else W_KacaTepi),
+                Text(
+                    "${terpilih.size} dipilih",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = W_Teks,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    enabled = terpilih.isNotEmpty(),
+                    onClick = { konfirmasiHapus = true },
                 ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
+                    Text("Hapus", color = if (terpilih.isEmpty()) W_TeksRedup else W_Bahaya)
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Saring.entries.forEachIndexed { i, s ->
+                    val hidup = i == saring
+                    val label = when (s) {
+                        Saring.BELUM -> if (belumTotal > 0) "Belum dibaca ($belumTotal)" else s.label
+                        Saring.FAVORIT -> "Favorit ★"
+                        else -> s.label
+                    }
+                    Surface(
+                        onClick = { onSaring(i) },
+                        shape = CircleShape,
+                        color = if (hidup) W_KacaNaik else Color.Transparent,
+                        contentColor = if (hidup) W_Teks else W_TeksRedup,
+                        border = BorderStroke(1.dp, if (hidup) W_Langit.copy(alpha = 0.45f) else W_KacaTepi),
+                    ) {
+                        Text(
+                            label,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
+                    }
                 }
             }
         }
@@ -1343,10 +1385,50 @@ private fun DaftarChat(
                     if (c.fotoBerkas.isBlank() && !foto.containsKey(j)) {
                         LaunchedEffect(j) { onMuatFoto(j) }
                     }
-                    BarisChat(c, ketik[j], jalur, onBuka, onArsip, onBisu, onHapus = { onHapusChat(c.jid) })
+                    BarisChat(
+                        c = c,
+                        mengetik = ketik[j],
+                        foto = jalur,
+                        onBuka = onBuka,
+                        onArsip = onArsip,
+                        onBisu = onBisu,
+                        onHapus = { onHapusChat(c.jid) },
+                        pilihAktif = modePilih,
+                        terpilih = j in terpilih,
+                        onPilih = {
+                            terpilih = if (j in terpilih) terpilih - j else terpilih + j
+                        },
+                        onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
+                    )
                 }
             }
         }
+    }
+
+    if (konfirmasiHapus) {
+        val nama = chats.filter { it.jid in terpilih }.joinToString(", ") { judulChat(it.jid, it.nama) }
+        AlertDialog(
+            onDismissRequest = { konfirmasiHapus = false },
+            title = { Text("Hapus ${terpilih.size} chat?") },
+            text = {
+                Text(
+                    "$nama akan dihapus dari daftar chat perangkat ini, " +
+                        "termasuk pesan dan medianya. Percakapan di HP primer tidak terpengaruh.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    konfirmasiHapus = false
+                    modePilih = false
+                    val jids = terpilih.toList()
+                    terpilih = emptySet()
+                    onHapusChatBanyak(jids)
+                }) { Text("Hapus", color = W_Bahaya) }
+            },
+            dismissButton = {
+                TextButton(onClick = { konfirmasiHapus = false }) { Text("Batal") }
+            },
+        )
     }
 }
 
@@ -1359,6 +1441,10 @@ private fun BarisChat(
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
     onHapus: () -> Unit = {},
+    pilihAktif: Boolean = false,
+    terpilih: Boolean = false,
+    onPilih: () -> Unit = {},
+    onMulaiPilih: () -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     var menu by remember { mutableStateOf(false) }
@@ -1367,21 +1453,50 @@ private fun BarisChat(
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Surface(
-            color = W_Kaca,
+            color = if (terpilih) W_KacaNaik else W_Kaca,
             shape = bentuk,
-            border = BorderStroke(1.dp, if (c.disematkan) W_Langit.copy(alpha = 0.45f) else W_KacaTepi),
+            border = BorderStroke(
+                1.dp,
+                when {
+                    terpilih -> W_Langit.copy(alpha = 0.75f)
+                    c.disematkan -> W_Langit.copy(alpha = 0.45f)
+                    else -> W_KacaTepi
+                },
+            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(bentuk)
                 .combinedClickable(
-                    onClick = { onBuka(c.jid, judul) },
-                    onLongClick = { menu = true },
+                    onClick = { if (pilihAktif) onPilih() else onBuka(c.jid, judul) },
+                    onLongClick = { if (pilihAktif) onPilih() else menu = true },
                 ),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (pilihAktif) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .border(
+                                1.5.dp,
+                                if (terpilih) W_Langit else W_TeksRedup,
+                                CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (terpilih) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = "Terpilih",
+                                tint = W_Langit,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
                 Avatar(nama = judul, jid = c.jid, ukuran = 46.dp, foto = foto)
                 Spacer(Modifier.width(12.dp))
 
@@ -1452,6 +1567,11 @@ private fun BarisChat(
         }
 
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Pilih") },
+                leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
+                onClick = { menu = false; onMulaiPilih() },
+            )
             DropdownMenuItem(
                 text = { Text(if (c.diarsip) "Keluarkan dari arsip" else "Arsipkan") },
                 onClick = { menu = false; onArsip(c.jid, !c.diarsip) },

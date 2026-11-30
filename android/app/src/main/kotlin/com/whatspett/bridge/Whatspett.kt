@@ -1409,18 +1409,27 @@ object Whatspett : Listener {
      * Tidak ada yang dikirim ke WhatsApp, jadi percakapan tetap ada
      * di HP primer.
      */
-    fun hapusChat(jid: String) {
+    fun hapusChat(jid: String) = hapusChatBanyak(listOf(jid))
+
+    /**
+     * Menghapus beberapa percakapan sekaligus dalam satu transaksi.
+     * Sama seperti [hapusChat]: lokal saja, HP primer tidak tersentuh.
+     */
+    fun hapusChatBanyak(jids: List<String>) {
         val b = jembatan ?: return
+        if (jids.isEmpty()) return
         scope.launch {
-            runCatching { b.hapusChat(jid) }
+            val arr = jids.joinToString(",", "[", "]") { "\"${esc(it)}\"" }
+            runCatching { b.hapusChatBanyak(arr) }
                 .onFailure {
                     _keadaan.value = _keadaan.value.copy(
                         galat = it.message ?: "gagal menghapus chat",
                     )
                 }
-            // Kalau percakapan itu sedang terbuka, tutup dulu.
+            // Kalau salah satu percakapan yang dihapus sedang terbuka,
+            // tutup dulu.
             _keadaan.update { s ->
-                if (s.terbuka != jid) s
+                if (s.terbuka == null || s.terbuka !in jids) s
                 else s.copy(
                     terbuka = null,
                     judulTerbuka = "",
