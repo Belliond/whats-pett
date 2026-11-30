@@ -15,8 +15,20 @@ import androidx.compose.ui.Modifier
 import com.whatspett.ui.theme.WhatsPettTheme
 
 class MainActivity : ComponentActivity() {
+  private val prefKeamanan by lazy { getSharedPreferences("keamanan", MODE_PRIVATE) }
+
+  /** Sudah lolos kunci aplikasi pada proses ini? */
+  private var terbuka = false
+
+  /** Sedang menampilkan layar konfirmasi PIN/pola perangkat. */
+  private var meminta = false
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+
+    // Kalau kunci aplikasi aktif, layar harus dikonfirmasi dulu
+    // sebelum isi percakapan terlihat.
+    terbuka = !prefKeamanan.getBoolean("kunci_aplikasi", false)
 
     // Layanan latar: QR tetap berputar saat WhatsApp dibuka untuk
     // memindai, dan pesan tetap diterima saat aplikasi ditinggalkan.
@@ -33,13 +45,50 @@ class MainActivity : ComponentActivity() {
     // layar). Matikan pan; inset IME diurus Compose.
     window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
     // Blokir tangkapan layar bila pengguna mengaktifkannya.
-    if (getSharedPreferences("keamanan", MODE_PRIVATE)
-            .getBoolean("blokir_tangkapan", false)
-    ) {
+    if (prefKeamanan.getBoolean("blokir_tangkapan", false)) {
       window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
     setContent {
       WhatsPettTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+    }
+  }
+
+  /**
+   * Kunci aplikasi memakai konfirmasi PIN/pola perangkat bawaan
+   * Android — tanpa pustaka tambahan dan tanpa menyimpan rahasia
+   * sendiri. Kalau perangkat belum punya kunci layar, fitur ini
+   * tidak dipaksakan (lihat menu "Kunci aplikasi").
+   */
+  override fun onResume() {
+    super.onResume()
+    if (terbuka || meminta) return
+    if (!prefKeamanan.getBoolean("kunci_aplikasi", false)) {
+      terbuka = true
+      return
+    }
+    val km = getSystemService(KEYGUARD_SERVICE) as? android.app.KeyguardManager
+    val niat = if (km?.isDeviceSecure == true) {
+      km.createConfirmDeviceCredentialIntent("WhatsPett terkunci", "Konfirmasi untuk membuka")
+    } else {
+      null
+    }
+    if (niat == null) {
+      // Tidak ada kunci layar: jangan biarkan pengguna terkunci.
+      terbuka = true
+      return
+    }
+    meminta = true
+    @Suppress("DEPRECATION")
+    startActivityForResult(niat, 771)
+  }
+
+  @Deprecated("Dipakai untuk hasil konfirmasi kunci perangkat")
+  override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+    super.onActivityResult(requestCode, resultCode, data)
+    if (requestCode == 771) {
+      meminta = false
+      // Batal = tetap terkunci; onResume akan menawarkan lagi.
+      if (resultCode == RESULT_OK) terbuka = true
     }
   }
 }

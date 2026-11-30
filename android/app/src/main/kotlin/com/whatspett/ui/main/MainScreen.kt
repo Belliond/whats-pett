@@ -861,6 +861,26 @@ private fun KepalaBeranda(
         blokirTangkap = on
     }
 
+    // Kunci aplikasi memakai PIN/pola perangkat. Kalau layar belum
+    // dikunci sama sekali, fitur ini tidak bisa diaktifkan.
+    var kunciAplikasi by remember {
+        mutableStateOf(prefAman.getBoolean("kunci_aplikasi", false))
+    }
+    fun aturKunciAplikasi(on: Boolean) {
+        val km = ctxAman.getSystemService(android.content.Context.KEYGUARD_SERVICE)
+            as? android.app.KeyguardManager
+        if (on && km?.isDeviceSecure != true) {
+            android.widget.Toast.makeText(
+                ctxAman,
+                "Atur PIN atau pola layar lebih dulu",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        prefAman.edit().putBoolean("kunci_aplikasi", on).apply()
+        kunciAplikasi = on
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -930,6 +950,16 @@ private fun KepalaBeranda(
                         },
                         leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
                         onClick = { menu = false; aturBlokirTangkap(!blokirTangkap) },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                if (kunciAplikasi) "Kunci aplikasi: aktif"
+                                else "Kunci aplikasi: nonaktif",
+                            )
+                        },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        onClick = { menu = false; aturKunciAplikasi(!kunciAplikasi) },
                     )
                     DropdownMenuItem(
                         text = { Text("Penyimpanan") },
