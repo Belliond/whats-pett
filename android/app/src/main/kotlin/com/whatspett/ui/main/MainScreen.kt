@@ -2,6 +2,7 @@
 
 package com.whatspett.ui.main
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
@@ -4375,6 +4376,9 @@ private fun Gelembung(
     // termasuk saat berkasnya belum terunduh, supaya tidak jadi
     // gelembung kosong berisi jam saja.
     val stiker = p.jenis == "stiker"
+    // Video bulat juga TANPA gelembung, persis WhatsApp: hanya
+    // lingkarannya yang tampak di atas latar, bukan kartu terang.
+    val tanpaGelembung = stiker || p.jenis == "ptv"
     // Semua media bergambar (foto, video, video bulat, GIF) yang
     // berkasnya sudah ada digambar sebagai BINGKAI: gelembung rapat
     // mengelilingi medianya, bukan baris teks. Dulu hanya foto yang
@@ -4442,13 +4446,13 @@ private fun Gelembung(
         }
         Column(horizontalAlignment = if (sendiri) Alignment.End else Alignment.Start) {
             Surface(
-                color = if (stiker) Color.Transparent else if (sendiri) g.keluar else warnaMasuk,
+                color = if (tanpaGelembung) Color.Transparent else if (sendiri) g.keluar else warnaMasuk,
                 shape = bentuk,
-                border = if (stiker) null else BorderStroke(
+                border = if (tanpaGelembung) null else BorderStroke(
                     if (terpilih) 2.dp else 1.dp,
                     if (terpilih) W_Langit else if (sendiri) Color(0x33FFFFFF) else Color(0x1FFFFFFF),
                 ),
-                shadowElevation = if (stiker) 0.dp else 1.dp,
+                shadowElevation = if (tanpaGelembung) 0.dp else 1.dp,
                 modifier = Modifier
                     .widthIn(max = 300.dp)
                     .combinedClickable(
@@ -5407,15 +5411,10 @@ private fun BingkaiMedia(
     val isi: @Composable BoxScope.() -> Unit = {
         when {
             // Video bulat & GIF diputar sendiri tanpa suara, seperti
-            // WhatsApp; poster tetap di bawahnya sebagai cadangan
-            // sampai video siap atau kalau berkasnya tak bisa diputar.
+            // WhatsApp. Hanya pemutarnya (tanpa poster terpisah di
+            // bawahnya supaya tidak ada dua bingkai yang bertumpuk).
             ptv || gif -> {
-                if (b != null) Image(
-                    bitmap = b,
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
-                )
+                Box(Modifier.fillMaxSize().background(Color(0xFF22303C)))
                 VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
             }
             b != null -> Image(
@@ -5570,10 +5569,10 @@ private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
     var pemutar by remember(berkas) { mutableStateOf<MediaPlayer?>(null) }
     AndroidView(
         factory = { c ->
-            TextureView(c).apply {
-                val tv = this
+            TexturePotong(c).apply {
                 surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                        val tv = this@apply
                         val mp = MediaPlayer()
                         runCatching {
                             mp.setDataSource(berkas)
@@ -5581,22 +5580,7 @@ private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
                             mp.isLooping = true
                             mp.setVolume(0f, 0f)
                             mp.setOnPreparedListener { p ->
-                                // Isi video dipangkas-tengah (center crop)
-                                // supaya tidak gepeng di kotak bulat.
-                                val vw = p.videoWidth
-                                val vh = p.videoHeight
-                                if (vw > 0 && vh > 0) {
-                                    val skala = maxOf(w.toFloat() / vw, h.toFloat() / vh)
-                                    tv.setTransform(
-                                        Matrix().apply {
-                                            setScale(skala, skala)
-                                            postTranslate(
-                                                (w - vw * skala) / 2f,
-                                                (h - vh * skala) / 2f,
-                                            )
-                                        }
-                                    )
-                                }
+                                tv.videoSize(p.videoWidth, p.videoHeight)
                                 p.start()
                             }
                             mp.prepareAsync()
@@ -5621,6 +5605,43 @@ private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
             runCatching { pemutar?.release() }
             pemutar = null
         }
+    }
+}
+
+/**
+ * TextureView yang memangkas-tengah (center crop) videonya: rasio
+ * aslinya dipertahankan sambil memenuhi seluruh kotak, seperti
+ * WhatsApp. Dipakai untuk video bulat dan GIF.
+ */
+private class TexturePotong(context: Context) : TextureView(context) {
+    private var vw = 0
+    private var vh = 0
+
+    fun videoSize(w: Int, h: Int) {
+        vw = w
+        vh = h
+        atur()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        atur()
+    }
+
+    private fun atur() {
+        if (vw <= 0 || vh <= 0 || width <= 0 || height <= 0) return
+        val w = width.toFloat()
+        val h = height.toFloat()
+        // TextureView sudah MERENTANG video mengisi kotak (rasio
+        // terdistorsi). Kembalikan rasionya dulu (skala X/Y berbeda),
+        // lalu pangkas-tengah supaya memenuhi kotak tanpa gepeng.
+        val s = maxOf(w / vw, h / vh)
+        setTransform(
+            Matrix().apply {
+                setScale(s * vw / w, s * vh / h)
+                postTranslate((w - vw * s) / 2f, (h - vh * s) / 2f)
+            }
+        )
     }
 }
 
