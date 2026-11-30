@@ -1321,7 +1321,6 @@ private fun DaftarChat(
     onHapusChatBanyak: (List<String>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val belumTotal = chats.sumOf { it.belumDibaca }
     var modePilih by remember { mutableStateOf(false) }
     var terpilih by remember { mutableStateOf(emptySet<String>()) }
     var konfirmasiHapus by remember { mutableStateOf(false) }
@@ -1341,6 +1340,26 @@ private fun DaftarChat(
     }
     var menungguBuka by remember { mutableStateOf<Pair<String, String>?>(null) }
     var menungguLepas by remember { mutableStateOf<String?>(null) }
+
+    // "Tandai belum dibaca": WhatsApp asli menandainya lewat app-state,
+    // dan whatsmeow belum terbukti bisa menyamakannya ke HP primer.
+    // Karena itu penanda ini LOKAL — disimpan di perangkat dan hilang
+    // begitu chat dibuka, sama seperti batas yang didokumentasikan.
+    val prefBelum = remember {
+        ctxKunci.getSharedPreferences("belum_dibaca_lokal", android.content.Context.MODE_PRIVATE)
+    }
+    var belumLokal by remember {
+        mutableStateOf(prefBelum.getStringSet("jid", emptySet())?.toSet() ?: emptySet())
+    }
+    fun tandaiBelum(j: String, on: Boolean) {
+        val s = if (on) belumLokal + j else belumLokal - j
+        prefBelum.edit().putStringSet("jid", s).apply()
+        belumLokal = s
+    }
+    // Satu chat dihitung sekali: yang benar-benar belum dibaca di server
+    // sudah masuk hitungan pertama, jadi yang lokal hanya yang belum ada.
+    val belumTotal = chats.sumOf { it.belumDibaca } +
+        chats.count { it.belumDibaca == 0 && it.jid in belumLokal }
 
     fun simpanKunci(s: Set<String>) {
         prefKunci.edit().putStringSet("jid", s).apply()
@@ -1382,6 +1401,8 @@ private fun DaftarChat(
     }
 
     fun bukaChat(j: String, t: String) {
+        // Membuka chat otomatis mencabut penanda "belum dibaca" lokal.
+        if (j in belumLokal) tandaiBelum(j, false)
         if (j in terkunci) mintaKonfirmasi(buka = j to t) else onBuka(j, t)
     }
 
@@ -1412,7 +1433,7 @@ private fun DaftarChat(
     val tampil = chats.filter { c ->
         val lolosSaring = when (Saring.entries[saring]) {
             Saring.SEMUA -> true
-            Saring.BELUM -> c.belumDibaca > 0
+            Saring.BELUM -> c.belumDibaca > 0 || c.jid in belumLokal
             Saring.GRUP -> c.jid.endsWith("@g.us")
             Saring.FAVORIT -> c.disematkan
         }
@@ -1512,6 +1533,8 @@ private fun DaftarChat(
                         onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
                         terkunci = j in terkunci,
                         onKunci = { ubahKunci(j) },
+                        belumLokal = j in belumLokal,
+                        onTandaiBelum = { tandaiBelum(j, j !in belumLokal) },
                     )
                 }
             }
@@ -1560,6 +1583,8 @@ private fun BarisChat(
     onMulaiPilih: () -> Unit = {},
     terkunci: Boolean = false,
     onKunci: () -> Unit = {},
+    belumLokal: Boolean = false,
+    onTandaiBelum: () -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     var menu by remember { mutableStateOf(false) }
@@ -1675,11 +1700,12 @@ private fun BarisChat(
                     Text(
                         waktuRapi(c.waktu),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (c.belumDibaca > 0) W_Langit else W_TeksRedup,
+                        color = if (c.belumDibaca > 0 || belumLokal) W_Langit else W_TeksRedup,
                     )
                     Spacer(Modifier.height(4.dp))
                     when {
                         c.belumDibaca > 0 -> Lencana(c.belumDibaca)
+                        belumLokal -> Lencana(1)
                         c.diarsip || c.dibisukan -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             if (c.diarsip) Penanda("arsip")
                             if (c.dibisukan) Penanda("bisu")
@@ -1695,6 +1721,10 @@ private fun BarisChat(
                 text = { Text("Pilih") },
                 leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
                 onClick = { menu = false; onMulaiPilih() },
+            )
+            DropdownMenuItem(
+                text = { Text(if (belumLokal) "Tandai sudah dibaca" else "Tandai belum dibaca") },
+                onClick = { menu = false; onTandaiBelum() },
             )
             DropdownMenuItem(
                 text = { Text(if (c.diarsip) "Keluarkan dari arsip" else "Arsipkan") },
@@ -2990,6 +3020,24 @@ private fun Percakapan(
                     satu?.let { onSematkan(jid, it.id, k.semat?.id != it.id) }
                     keluarPilih()
                 },
+                bisaSalin = k.pesan.any { terpilih.contains(it.id) && it.teks.isNotBlank() },
+                onSalin = {
+                    val isi = k.pesan.filter { terpilih.contains(it.id) }
+                        .sortedBy { it.waktu }
+                        .map { it.teks }
+                        .filter { it.isNotBlank() }
+                    if (isi.isNotEmpty()) {
+                        val papan = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+                            as android.content.ClipboardManager
+                        papan.setPrimaryClip(
+                            android.content.ClipData.newPlainText("pesan", isi.joinToString("\n")),
+                        )
+                        android.widget.Toast.makeText(
+                            ctx, "Disalin ke papan klip", android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                    keluarPilih()
+                },
             )
         } else {
             KepalaPercakapan(
@@ -3629,6 +3677,8 @@ private fun BarisPilih(
     bisaSemat: Boolean = false,
     sudahSemat: Boolean = false,
     onSemat: () -> Unit = {},
+    bisaSalin: Boolean = false,
+    onSalin: () -> Unit = {},
 ) {
     val emoji = listOf("?", "??", "😂", "😮", "😢", "?")
     var menu by remember { mutableStateOf(false) }
@@ -3665,6 +3715,13 @@ private fun BarisPilih(
                     Icon(Icons.Filled.MoreVert, contentDescription = "Lainnya", tint = W_Teks)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (bisaSalin) {
+                        DropdownMenuItem(
+                            text = { Text("Salin") },
+                            leadingIcon = { Icon(IkonSalin, contentDescription = null) },
+                            onClick = { menu = false; onSalin() },
+                        )
+                    }
                     if (bisaSunting) {
                         DropdownMenuItem(
                             text = { Text("Sunting") },
@@ -4219,7 +4276,7 @@ private fun Gelembung(
                                         ),
                                     ) {
                                         Text(
-                                            p.teks,
+                                            formatWhatsApp(p.teks),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = warnaTeks,
                                             modifier = Modifier.weight(1f, fill = false),
@@ -4394,7 +4451,7 @@ private fun Kutipan(
                         )
                     }
                     Text(
-                        teks,
+                        formatWhatsApp(teks),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (sendiri) g.metaKeluar else g.metaMasuk,
                         maxLines = 2,
@@ -4489,7 +4546,7 @@ private fun IsiPesan(
             GambarMedia(p.mediaBerkas, onKlik = onBukaPenuh)
             if (p.teks.isNotEmpty() && !sembunyikanTeks) {
                 Spacer(Modifier.height(4.dp))
-                Text(p.teks, style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
+                Text(formatWhatsApp(p.teks), style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
             }
         }
 
@@ -4623,7 +4680,7 @@ private fun IsiPesan(
                 (pv.judul.isNotEmpty() || pv.deskripsi.isNotEmpty())
             if (!hanyaTautan) {
                 Text(
-                    p.teks,
+                    formatWhatsApp(p.teks),
                     style = MaterialTheme.typography.bodyMedium,
                     color = warnaTeks,
                     fontStyle = if (p.ditahan || p.dihapus) FontStyle.Italic else FontStyle.Normal,
@@ -5397,6 +5454,73 @@ private fun PemutarVideo(berkas: String, modifier: Modifier = Modifier) {
 
 @Composable
 private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
+    val ctxP = LocalContext.current
+    val skopP = rememberCoroutineScope()
+    val video = p.jenis == "video"
+    val nama = p.mediaNama.ifEmpty { File(p.mediaBerkas).name }
+    val mime = p.mediaMime.ifEmpty { if (video) "video/mp4" else "image/*" }
+
+    // Bagikan: berkas media ada di penyimpanan privat app, sedangkan
+    // FileProvider hanya membuka cache. Jadi salin dulu ke cache, baru
+    // dibagikan — tidak perlu izin penyimpanan sama sekali.
+    fun bagikan() {
+        runCatching {
+            val salin = File(ctxP.cacheDir, "bagi_${System.currentTimeMillis()}_$nama")
+            File(p.mediaBerkas).copyTo(salin, overwrite = true)
+            val uri = FileProvider.getUriForFile(ctxP, ctxP.packageName + ".fileprovider", salin)
+            val niat = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctxP.startActivity(android.content.Intent.createChooser(niat, "Bagikan"))
+        }.onFailure {
+            android.widget.Toast.makeText(ctxP, "Gagal membagikan berkas", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Simpan ke galeri lewat MediaStore (Android 10+). Di bawah itu
+    // penulisan penyimpanan publik butuh izin WRITE_EXTERNAL_STORAGE
+    // yang tidak diminta app ini, jadi jalurnya tidak dipaksakan.
+    fun simpan() {
+        if (android.os.Build.VERSION.SDK_INT < 29) {
+            android.widget.Toast.makeText(
+                ctxP, "Butuh Android 10+; pakai Bagikan", android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+        skopP.launch {
+            val hasil = runCatching {
+                withContext(Dispatchers.IO) {
+                    val nilai = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, nama)
+                        put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
+                        put(
+                            android.provider.MediaStore.MediaColumns.RELATIVE_PATH,
+                            if (video) android.os.Environment.DIRECTORY_MOVIES
+                            else android.os.Environment.DIRECTORY_PICTURES,
+                        )
+                    }
+                    val koleksi = if (video) {
+                        android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                    } else {
+                        android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                    }
+                    val uri = ctxP.contentResolver.insert(koleksi, nilai)
+                        ?: error("MediaStore menolak berkas")
+                    ctxP.contentResolver.openOutputStream(uri)?.use { keluar ->
+                        File(p.mediaBerkas).inputStream().use { masuk -> masuk.copyTo(keluar) }
+                    } ?: error("berkas tidak bisa ditulis")
+                }
+            }
+            android.widget.Toast.makeText(
+                ctxP,
+                if (hasil.isSuccess) "Disimpan ke galeri" else "Gagal menyimpan berkas",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     Dialog(
         onDismissRequest = onTutup,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -5423,11 +5547,18 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
                     )
                 }
             }
-            IconButton(
-                onClick = onTutup,
-                modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-            ) {
-                Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
+            Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                if (p.mediaBerkas.isNotEmpty()) {
+                    IconButton(onClick = { simpan() }) {
+                        Icon(Icons.Filled.Star, contentDescription = "Simpan ke galeri", tint = Color.White)
+                    }
+                    IconButton(onClick = { bagikan() }) {
+                        Icon(Icons.Filled.Share, contentDescription = "Bagikan", tint = Color.White)
+                    }
+                }
+                IconButton(onClick = onTutup) {
+                    Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
+                }
             }
         }
     }

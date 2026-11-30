@@ -142,10 +142,24 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
   deskripsi, URL) dari WhatsApp menampilkannya di bawah teks; ketuk untuk
   membuka di peramban. Metadata berasal dari server WhatsApp, jadi tidak
   ada halaman web yang diambil dari HP ini. Gambar mini belum ditampilkan
+- ✅ **Format teks WhatsApp** di gelembung pesan: `*tebal*`, `_miring_`,
+  `~coret~`, `` `kode` ``, dan blok ```kode``` dirender seperti aplikasi
+  asli. Penanda tanpa pasangan atau yang berisi spasi di tepi dibiarkan
+  mentah (jadi `2 * 3 * 4` tidak menebal)
+- ✅ **Salin pesan** — mode pilih → menu **⋮** → **Salin**. Bisa satu pesan
+  atau beberapa sekaligus (digabung per baris) ke papan klip
+- ✅ **Penampil media** penuh untuk foto/video kini punya **Simpan ke
+  galeri** (lewat MediaStore, Android 10+) dan **Bagikan** (lewat pemilih
+  berbagi Android, tanpa izin penyimpanan)
 
 **Chat & daftar:**
 
 - ✅ **Sematkan chat**, **hitung belum dibaca**, tandai dibaca
+- ✅ **Tandai belum dibaca** — tekan lama baris chat → "Tandai belum
+  dibaca". Penandanya **lokal** (disimpan di perangkat, muncul di saring
+  "Belum dibaca", hilang begitu chat dibuka). WhatsApp asli
+  menyinkronkannya lewat app-state; whatsmeow belum terbukti bisa, jadi
+  fitur ini tidak menjanjikan ikut ke HP primer
 - ✅ **Hapus chat** — tekan lama baris chat → "Hapus chat". Lokal saja:
   pesan dan medianya dibuang dari perangkat ini, percakapan di HP primer
   tidak terpengaruh

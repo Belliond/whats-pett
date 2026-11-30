@@ -39,7 +39,8 @@ pemutar media, balas, teruskan, sunting, hapus untuk semua, reaksi, bintang,
 arsip, bisu, hapus lokal, mode pilih, simpan stiker, centang berjenjang,
 mengetik, online, polling, pencarian, sematkan, belum dibaca, foto profil,
 grup (info/anggota/admin/pengaturan/keluar/gabung), profil, buku alamat, cek
-nomor, blokir, view-once permanen, tahan-tarik.
+nomor, blokir, view-once permanen, tahan-tarik, format teks WhatsApp, salin
+pesan, tandai belum dibaca (lokal), simpan/bagikan media.
 
 ## Backlog (prioritas)
 
@@ -160,3 +161,29 @@ nomor, blokir, view-once permanen, tahan-tarik.
   memakai `chatJid|id`. Uji: `kembar_test.go`
   (`TestPesanGabunganTanpaKembar`). Diverifikasi di perangkat: HMNM
   terbuka, pesan tampil, tanpa `FATAL EXCEPTION`.
+- **Batch 9** — selesai: empat celah UX yang menonjol di klien
+  referensi (wptui, zapfast, whatsie) tetapi belum ada di WhatsPett.
+  Tidak ada dependensi baru dan tidak ada perubahan skema basis data.
+  - **Format teks WhatsApp** di gelembung (`*tebal*`, `_miring_`,
+    `~coret~`, `` `kode` ``, blok ```kode```), termasuk keterangan foto,
+    kutipan balasan, dan pesan yang ditarik (tetap miring). Penanda yang
+    tidak berpasangan atau berisi spasi di tepi dibiarkan apa adanya.
+    Parser murni Kotlin di `FormatTeks.kt`; uji `FormatTeksTest` (8
+    kasus: biasa, tebal/miring, coret/kode, blok kode, tanpa pasangan,
+    spasi pembatal, gaya bertingkat, teks bercampur).
+  - **Salin pesan** — menu **⋮** di bilah mode pilih. Satu atau banyak
+    pesan disalin ke papan klip (urut waktu, satu baris per pesan).
+    Ikon `content_copy` digambar sendiri di `Ikon.kt` karena app hanya
+    memakai `material-icons-core`.
+  - **Tandai belum dibaca** — tekan lama baris chat. Penanda **lokal**
+    (`SharedPreferences("belum_dibaca_lokal")`): masuk saring "Belum
+    dibaca", tampil sebagai lencana, dan dicabut saat chat dibuka.
+    Sinkronisasi ke HP primer **tidak** diklaim; docs wptui pun mencatat
+    batas yang sama.
+  - **Penampil media penuh**: tombol **Simpan ke galeri** (MediaStore,
+    Android 10+; di bawahnya diarahkan ke Bagikan) dan **Bagikan**
+    (salin ke cache lalu `FileProvider` + pemilih Android, tanpa izin
+    penyimpanan).
+  Masih ditunda dengan alasan lama: video bulat/GIF, komunitas, pesan
+  terjadwal, pulihkan manual, broadcast/label, multi-akun, notifikasi
+  per pesan.
