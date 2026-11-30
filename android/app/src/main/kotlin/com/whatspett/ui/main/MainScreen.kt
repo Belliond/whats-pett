@@ -784,7 +784,6 @@ private fun Beranda(
                     chats = k.chats,
                     saring = saring,
                     onSaring = { saring = it },
-                    cari = "",
                     ketik = k.ketik,
                     foto = k.fotoOrang,
                     onMuatFoto = onMuatFotoOrang,
@@ -1431,7 +1430,6 @@ private fun DaftarChat(
     chats: List<Chat>,
     saring: Int,
     onSaring: (Int) -> Unit,
-    cari: String,
     ketik: Map<String, String>,
     foto: Map<String, String> = emptyMap(),
     onMuatFoto: (String) -> Unit = {},
@@ -1569,17 +1567,12 @@ private fun DaftarChat(
     }
 
     val tampil = chats.filter { c ->
-        val lolosSaring = when (Saring.entries[saring]) {
+        when (Saring.entries[saring]) {
             Saring.SEMUA -> true
             Saring.BELUM -> c.belumDibaca > 0 || c.jid in belumLokal
             Saring.GRUP -> c.jid.endsWith("@g.us")
             Saring.FAVORIT -> c.disematkan
         }
-        val q = cari.trim()
-        lolosSaring && (q.isEmpty() ||
-            c.nama.contains(q, ignoreCase = true) ||
-            nomorRapi(c.jid).contains(q) ||
-            labels[c.jid].orEmpty().contains(q, ignoreCase = true))
     }
 
     Column(modifier) {
@@ -1641,12 +1634,8 @@ private fun DaftarChat(
 
         if (tampil.isEmpty()) {
             KosongKaca(
-                judul = if (cari.isNotBlank()) "Tidak ada chat cocok" else "Belum ada percakapan",
-                isi = if (cari.isNotBlank()) {
-                    "Coba kata kunci lain."
-                } else {
-                    "Pesan baru akan muncul di sini. Tarik tombol muat ulang kalau chat lama belum tampil."
-                },
+                judul = "Belum ada percakapan",
+                isi = "Pesan baru akan muncul di sini. Tarik tombol muat ulang kalau chat lama belum tampil.",
             )
         } else {
             LazyColumn(
