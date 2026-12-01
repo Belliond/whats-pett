@@ -99,7 +99,12 @@ func jenisMediaWhatsmeow(jenis string) whatsmeow.MediaType {
 	switch jenis {
 	case "gambar", "stiker":
 		return whatsmeow.MediaImage
-	case "video":
+	// GIF dan video bulat diunggah sebagai VIDEO biasa: GIF adalah
+	// MP4 pendek, video bulat adalah VideoMessage di dalam
+	// `ptvMessage`. Tanpa dua jenis ini, media dari riwayat yang
+	// berkasnya belum terunduh tidak akan pernah bisa diunduh —
+	// tombol Unduh selalu menjawab "tidak bisa diunduh".
+	case "video", "gif", "ptv":
 		return whatsmeow.MediaVideo
 	case "audio", "suara":
 		return whatsmeow.MediaAudio
@@ -459,7 +464,7 @@ func (b *Bridge) MediaTertunda() (string, error) {
 		  from pesan
 		 where coalesce(media_berkas, '') = ''
 		   and coalesce(media_mime, '') <> ''
-		   and jenis in ('gambar', 'video', 'audio', 'stiker', 'dokumen')
+		   and jenis in ('gambar', 'video', 'gif', 'ptv', 'audio', 'stiker', 'dokumen')
 		 group by jenis order by count(*) desc`)
 	if err != nil {
 		return "", err

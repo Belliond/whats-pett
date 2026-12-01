@@ -18,6 +18,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"fmt"
+	"os"
 	"strings"
 	"time"
 
@@ -94,7 +95,11 @@ func (b *Bridge) tanganiKejadianTambahan(evt any) bool {
 			return true
 		}
 		if v.Action.GetRead() {
-			_ = b.store.nolkanBelumDibaca(v.JID.String())
+			// Versi GABUNGAN: satu orang bisa punya baris LID dan
+			// baris nomor telepon, dan lencananya menempel di baris
+			// tempat pesannya masuk. Menolkan satu baris saja
+			// menyisakan lencana yang tidak bisa hilang.
+			b.store.nolkanBelumDibacaGabungan(v.JID.String())
 		}
 		b.emitUpdate(v.JID.String())
 
@@ -141,8 +146,17 @@ func (b *Bridge) tanganiKejadianTambahan(evt any) bool {
 
 	// --- Pesan dihapus hanya untuk saya (dari perangkat lain) ----
 	case *events.DeleteForMe:
-		if _, err := b.store.buangPesan(v.ChatJID.String(), v.MessageID); err == nil {
-			b.emitUpdate(v.ChatJID.String())
+		chat := v.ChatJID.String()
+		// Barisnya bisa tersimpan di JID pasangan (LID/nomor),
+		// bukan di JID yang dipakai menampilkan percakapan. Tanpa
+		// ini penghapusan dari HP utama diam saja.
+		asal := b.jidPesan(chat, v.MessageID)
+		if nama := b.store.berkasPesan(asal, v.MessageID); nama != "" {
+			_ = os.Remove(b.MediaPath(nama))
+		}
+		if _, err := b.store.buangPesan(asal, v.MessageID); err == nil {
+			b.perbaruiCuplikan(chat)
+			b.emitUpdate(chat)
 		}
 
 	// --- Media retry: whatsmeow menangani sendiri ----------------
@@ -786,6 +800,16 @@ func (b *Bridge) tanganiPollPesan(v *events.Message) bool {
 				break
 			}
 		}
+	}
+
+	// Hash yang tidak cocok dengan pilihan yang tersimpan berarti
+	// data kita tentang pertanyaan polling tidak lengkap. Jangan
+	// diperlakukan sebagai "suara dicabut" — `simpanPollSuara`
+	// dengan daftar kosong MENGHAPUS suara orang.
+	if len(vote.GetSelectedOptions()) > 0 && len(indeks) != len(vote.GetSelectedOptions()) {
+		b.catat(fmt.Sprintf("suara polling %s: %d dari %d pilihan tidak dikenal, diabaikan",
+			pollID, len(vote.GetSelectedOptions())-len(indeks), len(vote.GetSelectedOptions())))
+		return true
 	}
 
 	if err := b.store.simpanPollSuara(chat, pollID, v.Info.Sender.String(), indeks); err != nil {

@@ -537,3 +537,182 @@ func TestSebutanDigantiNama(t *testing.T) {
 		t.Fatalf("sebutan tak dikenal berubah: %q", m2.pesan.Teks)
 	}
 }
+
+// ---------------------------------------------------------
+//  Audit fitur: unduh, konteks, suntingan, lencana
+// ---------------------------------------------------------
+
+// GIF dan video bulat adalah video saat diunduh. Dulu keduanya tidak
+// punya jenis media, jadi tombol Unduh selalu menjawab "tidak bisa
+// diunduh" untuk media yang datang dari riwayat.
+func TestJenisMediaGifDanVideoBulat(t *testing.T) {
+	video := jenisMediaWhatsmeow("video")
+	if video == "" {
+		t.Fatal("jenis video tidak dikenal")
+	}
+	if jenisMediaWhatsmeow("gif") != video {
+		t.Fatalf("gif dipetakan ke %v, seharusnya seperti video", jenisMediaWhatsmeow("gif"))
+	}
+	if jenisMediaWhatsmeow("ptv") != video {
+		t.Fatalf("ptv dipetakan ke %v, seharusnya seperti video", jenisMediaWhatsmeow("ptv"))
+	}
+}
+
+// Konteks (kutipan / tag / "diteruskan") ada juga di stiker, video
+// bulat, lokasi, dan kartu kontak — bukan hanya di lima jenis yang
+// dulu dibaca.
+func TestKonteksStikerDanVideoBulat(t *testing.T) {
+	ci := func() *waE2E.ContextInfo {
+		return &waE2E.ContextInfo{
+			StanzaID:        proto.String("m0"),
+			ForwardingScore: proto.Uint32(2),
+		}
+	}
+
+	kasus := map[string]*waE2E.Message{
+		"stiker":      {StickerMessage: &waE2E.StickerMessage{ContextInfo: ci()}},
+		"video bulat": {PtvMessage: &waE2E.VideoMessage{ContextInfo: ci()}},
+		"lokasi":      {LocationMessage: &waE2E.LocationMessage{ContextInfo: ci()}},
+		"kontak":      {ContactMessage: &waE2E.ContactMessage{ContextInfo: ci()}},
+	}
+	for nama, m := range kasus {
+		p := petakanPesan(pesanMasukUji(m, false))
+		if p == nil {
+			t.Fatalf("%s: pesan tidak terpetakan", nama)
+		}
+		if p.pesan.BalasID != "m0" || !p.diteruskan {
+			t.Fatalf("%s: konteks hilang (balasID=%q diteruskan=%v)",
+				nama, p.pesan.BalasID, p.diteruskan)
+		}
+	}
+}
+
+// Balasan tombol/daftar yang dikirim pelanggan bisnis dulu dibuang
+// seluruhnya karena teksnya tidak dikenali.
+func TestPetakanBalasanTombol(t *testing.T) {
+	p := petakanPesan(pesanMasukUji(&waE2E.Message{
+		ButtonsResponseMessage: &waE2E.ButtonsResponseMessage{
+			Response: &waE2E.ButtonsResponseMessage_SelectedDisplayText{
+				SelectedDisplayText: "Ya, lanjut",
+			},
+		},
+	}, false))
+	if p == nil || p.pesan.Teks != "Ya, lanjut" || p.pesan.Jenis != "teks" {
+		t.Fatalf("balasan tombol tidak terpetakan: %+v", p)
+	}
+}
+
+// Suntingan dari HP utama datang sebagai ProtocolMessage MESSAGE_EDIT
+// di jalur langsung: ID sasaran ada di dalamnya, bukan di Info.ID.
+// Dulu cabang ini memakai Info.ID sehingga suntingan tidak pernah
+// tersimpan.
+func TestEditPesanDariOrangLain(t *testing.T) {
+	b := bridgeUji(t)
+	chat := jid("6281").String()
+	b.simpan(petakanPesan(pesanMasukUji(
+		&waE2E.Message{Conversation: proto.String("halo")}, false)))
+
+	env := pesanMasukUji(&waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Type:          waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(),
+		Key:           &waCommon.MessageKey{ID: proto.String("m1")},
+		EditedMessage: &waE2E.Message{Conversation: proto.String("halo, sudah diedit")},
+	}}, false)
+	env.Info.ID = "envelope-1"
+	env.Info.Edit = types.EditAttributeMessageEdit
+	b.handleMessage(env)
+
+	ps, err := b.store.ambilPesan(chat, 10)
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("ambilPesan: %v (%d baris)", err, len(ps))
+	}
+	if ps[0].Teks != "halo, sudah diedit" {
+		t.Fatalf("suntingan tidak tersimpan: %q", ps[0].Teks)
+	}
+	if ps[0].EditWaktu == 0 {
+		t.Fatal("waktu suntingan tidak dicatat (label diedit tidak akan muncul)")
+	}
+}
+
+// Menyunting keterangan foto TIDAK boleh mengubah jenis pesannya:
+// dulu `jenis` dipaksa 'teks' dan fotonya lenyap dari gelembung.
+func TestEditKeteranganFotoTetapFoto(t *testing.T) {
+	b := bridgeUji(t)
+	chat := jid("6281").String()
+	b.simpan(petakanPesan(pesanMasukUji(&waE2E.Message{
+		ImageMessage: &waE2E.ImageMessage{Caption: proto.String("keterangan lama")},
+	}, false)))
+
+	env := pesanMasukUji(&waE2E.Message{ProtocolMessage: &waE2E.ProtocolMessage{
+		Type: waE2E.ProtocolMessage_MESSAGE_EDIT.Enum(),
+		Key:  &waCommon.MessageKey{ID: proto.String("m1")},
+		EditedMessage: &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
+			Caption: proto.String("keterangan baru"),
+		}},
+	}}, false)
+	env.Info.Edit = types.EditAttributeMessageEdit
+	b.handleMessage(env)
+
+	ps, err := b.store.ambilPesan(chat, 10)
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("ambilPesan: %v (%d baris)", err, len(ps))
+	}
+	if ps[0].Jenis != "gambar" {
+		t.Fatalf("jenis foto berubah jadi %q", ps[0].Jenis)
+	}
+	if ps[0].Teks != "keterangan baru" {
+		t.Fatalf("keterangan tidak diperbarui: %q", ps[0].Teks)
+	}
+}
+
+// Satu pesan bisa tersimpan dua kali: penanda "belum terbaca" dulu,
+// lalu isinya setelah didekripsi ulang. Lencana belum dibaca hanya
+// boleh bertambah sekali.
+func TestPesanSamaTidakMenambahLencanaDuaKali(t *testing.T) {
+	b := bridgeUji(t)
+	chat := jid("6281").String()
+
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: chat, ID: "m1", Pengirim: chat,
+		Waktu: 1_700_000_000_000, Jenis: "tak-terbaca",
+	}})
+	b.simpan(petakanPesan(pesanMasukUji(
+		&waE2E.Message{Conversation: proto.String("halo")}, false)))
+
+	cs, err := b.store.daftarChat()
+	if err != nil || len(cs) != 1 {
+		t.Fatalf("daftarChat: %v (%d baris)", err, len(cs))
+	}
+	if cs[0].BelumDibaca != 1 {
+		t.Fatalf("lencana belum dibaca = %d, seharusnya 1", cs[0].BelumDibaca)
+	}
+}
+
+// Setelah pesan TERBARU dibuang ("hapus untuk saya"), cuplikan daftar
+// chat harus ikut berubah ke pesan yang tersisa — walau waktunya
+// lebih lama. Urutan chat (waktu) tetap tidak boleh mundur.
+func TestCuplikanIkutBerubahSetelahPesanTerbaruDibuang(t *testing.T) {
+	b := bridgeUji(t)
+	chat := jid("6281").String()
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: chat, ID: "m1", Waktu: 1_000, Jenis: "teks", Teks: "pesan lama",
+	}})
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: chat, ID: "m2", Waktu: 2_000, Jenis: "teks", Teks: "isi rahasia",
+	}})
+
+	if ok, err := b.store.buangPesan(chat, "m2"); err != nil || !ok {
+		t.Fatalf("buangPesan: ok=%v err=%v", ok, err)
+	}
+	b.perbaruiCuplikan(chat)
+
+	cs, err := b.store.daftarChat()
+	if err != nil || len(cs) != 1 {
+		t.Fatalf("daftarChat: %v (%d baris)", err, len(cs))
+	}
+	if cs[0].Terakhir != "pesan lama" {
+		t.Fatalf("cuplikan masih %q, seharusnya pesan yang tersisa", cs[0].Terakhir)
+	}
+	if cs[0].Waktu != 2_000 {
+		t.Fatalf("waktu chat berubah jadi %d, urutan tidak boleh mundur", cs[0].Waktu)
+	}
+}

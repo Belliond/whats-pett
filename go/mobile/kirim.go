@@ -303,7 +303,12 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			FileLength:    proto.Uint64(up.FileLength),
 			Mimetype:      proto.String(mime),
 			Caption:       optStr(teks),
-			ContextInfo:   ci,
+			// Durasi WAJIB ikut. Tanpa ini penerima melihat 0:00
+			// dan tidak bisa menggeser posisi putar, sedangkan
+			// salinan lokal kita menampilkan durasi yang benar —
+			// dua tampilan berbeda untuk satu pesan.
+			Seconds:     proto.Uint32(uint32(k.Durasi)),
+			ContextInfo: ci,
 		}}
 	case "gif":
 		// GIF WhatsApp = video MP4 pendek dengan penanda gifPlayback.
@@ -316,6 +321,7 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			FileLength:     proto.Uint64(up.FileLength),
 			Mimetype:       proto.String(mime),
 			Caption:        optStr(teks),
+			Seconds:        proto.Uint32(uint32(k.Durasi)),
 			GifPlayback:    proto.Bool(true),
 			GifAttribution: waE2E.VideoMessage_NONE.Enum(),
 			ContextInfo:    ci,
@@ -624,6 +630,7 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
 				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
 				Mimetype: proto.String(asal.MediaMime), Caption: optStr(asal.Teks),
+				Seconds:     proto.Uint32(uint32(asal.Durasi)),
 				ContextInfo: ci,
 			}}
 		case "gif":
@@ -632,6 +639,7 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
 				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
 				Mimetype: proto.String(asal.MediaMime), Caption: optStr(asal.Teks),
+				Seconds:        proto.Uint32(uint32(asal.Durasi)),
 				GifPlayback:    proto.Bool(true),
 				GifAttribution: waE2E.VideoMessage_NONE.Enum(),
 				ContextInfo:    ci,
@@ -714,9 +722,12 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 
 // HapusUntukSemua menarik pesan dari semua orang.
 //
-// Ini satu-satunya tempat yang memanggil Revoke. Fitur tahan-tarik
-// TIDAK dilewati: pesan yang kita tarik tetap ditandai `dihapus`,
-// dan salinan isinya tetap tersimpan sesuai aturan yang sudah ada.
+// Ini satu-satunya tempat yang memanggil Revoke. Aturan tahan-tarik
+// TIDAK berlaku untuk pesan sendiri: yang kita tarik memang harus
+// hilang. Dulu di sini `tahan=true`, jadi isinya disalin ke kolom
+// cadangan dan gelembungnya menampilkan teks asli lagi — persis
+// kebalikan dari yang diminta. Arah yang sama sudah dipakai jalur
+// pesan masuk (`tahan = !dariSaya`, lihat bridge.go).
 func (b *Bridge) HapusUntukSemua(chat string, id string) error {
 	c, tujuan, err := b.siapkanKirim(chat)
 	if err != nil {
@@ -731,7 +742,12 @@ func (b *Bridge) HapusUntukSemua(chat string, id string) error {
 	// Baris pesannya bisa tersimpan di JID pasangan (LID/nomor),
 	// bukan di JID yang dipakai menampilkan percakapan.
 	asal := b.jidPesan(chat, id)
-	_, _ = b.store.hapusPesan(asal, id, true)
+	// Berkasnya ikut dibuang: pesan yang sudah ditarik tidak boleh
+	// masih bisa dipulihkan dari folder media.
+	if nama := b.store.berkasPesan(asal, id); nama != "" {
+		_ = os.Remove(b.MediaPath(nama))
+	}
+	_, _ = b.store.hapusPesan(asal, id, false)
 	b.perbaruiCuplikan(chat)
 	b.emitUpdate(chat)
 	return nil

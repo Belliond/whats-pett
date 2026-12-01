@@ -828,15 +828,29 @@ func (b *Bridge) handleMessage(v *events.Message) {
 
 	// --- Edit pesan ------------------------------------------
 	//
-	// whatsmeow sudah membongkar edit sebelum memancarkannya:
-	// `Info.ID` berisi ID pesan ASAL, dan `Message` berisi isi
-	// BARU. Jadi tidak ada ProtocolMessage di sini.
-	if v.Info.Edit == types.EditAttributeMessageEdit {
+	// Dua bentuk harus ditangani, dan dulu hanya bentuk RIWAYAT yang
+	// tertangani — sehingga suntingan dari HP utama tidak pernah
+	// muncul di perangkat ini:
+	//
+	//   1. jalur riwayat: whatsmeow sudah membongkar (Info.ID = ID
+	//      pesan asal, Message = isi BARU);
+	//   2. jalur LANGSUNG: Message masih berupa ProtocolMessage
+	//      MESSAGE_EDIT, ID sasaran ada di `key`-nya dan isi barunya
+	//      di `editedMessage`. Info.ID di sini ID envelope, bukan
+	//      sasaran.
+	if v.Info.Edit == types.EditAttributeMessageEdit ||
+		v.Message.GetProtocolMessage().GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
 		target := string(v.Info.ID)
+		baru := v.Message
+		if pm := v.Message.GetProtocolMessage(); pm != nil &&
+			pm.GetType() == waE2E.ProtocolMessage_MESSAGE_EDIT {
+			target = pm.GetKey().GetID()
+			baru = pm.GetEditedMessage()
+		}
 		if target == "" {
 			return
 		}
-		if ok, _ := b.store.editPesanLokal(chat, target, teksDari(v.Message)); ok {
+		if ok, _ := b.store.editPesanLokal(chat, target, teksDari(baru)); ok {
 			b.perbaruiCuplikan(chat)
 			b.emitUpdate(chat)
 		}
@@ -891,7 +905,7 @@ func (b *Bridge) handleMessage(v *events.Message) {
 	if m == nil {
 		return
 	}
-	b.simpan(m)
+	ubah := b.simpan(m)
 
 	// Pesan membawa pasangan JID alternatif: pengirim bisa datang
 	// sebagai LID, sementara `SenderAlt` berisi nomor teleponnya
@@ -913,8 +927,10 @@ func (b *Bridge) handleMessage(v *events.Message) {
 	b.emitUpdate(chat)
 
 	// Pesan masuk yang benar-benar baru (bukan riwayat, bukan pesan
-	// sendiri) diberitahukan ke sisi Kotlin untuk notifikasi.
-	if !m.pesan.DariSaya {
+	// sendiri) diberitahukan ke sisi Kotlin untuk notifikasi. Hanya
+	// kalau barisnya memang baru: pesan yang sama bisa datang dua
+	// kali (penanda lalu isinya) dan dulu memicu dua notifikasi.
+	if ubah && !m.pesan.DariSaya {
 		p := m.pesan
 		b.safe(func() { b.list.OnPesanBaru(chat, p.Pengirim, p.Nama, cuplikan(p), p.SekaliLihat) })
 	}
@@ -1043,11 +1059,19 @@ func (b *Bridge) mintaUlangSekali(info types.MessageInfo) {
 	}
 }
 
-func (b *Bridge) simpan(m *pesanMasuk) {
+// simpan mencatat pesan masuk. Hasilnya melaporkan apakah barisnya
+// baru/berubah — pesan yang sama bisa datang dua kali (mis. penanda
+// "tak terbaca" lalu isinya setelah didekripsi ulang). Tanpa laporan
+// itu, notifikasi ikut muncul dua kali untuk satu pesan.
+func (b *Bridge) simpan(m *pesanMasuk) bool {
 	b.rapikanSebutan(m)
 	p := m.pesan
+	// Lencana belum dibaca hanya untuk pesan yang BARISNYA BARU.
+	// "Berubah" saja belum cukup: penanda "tak terbaca" lalu isinya
+	// adalah dua penyimpanan untuk satu pesan, dan lencananya jadi 2.
+	adaBaris, _ := b.store.arahPesan(p.ChatJID, p.ID)
 	_ = b.store.simpanChat(p.ChatJID, namaChatUntuk(p), cuplikan(p), p.Waktu)
-	_, _ = b.store.simpanPesan(p, m.diteruskan)
+	ubah, _ := b.store.simpanPesan(p, m.diteruskan)
 	// Bahan unduhan ikut dicatat. Pesan langsung memang langsung
 	// diunduh di latar, tapi unduhan itu bisa gagal (jaringan
 	// putus, server 404). Tanpa kunci yang tersimpan, kegagalan
@@ -1058,9 +1082,10 @@ func (b *Bridge) simpan(m *pesanMasuk) {
 	}
 	// Pesan masuk menambah hitungan belum dibaca. Riwayat TIDAK
 	// lewat jalur ini, jadi riwayat lama tidak ikut jadi lencana.
-	if !p.DariSaya {
+	if ubah && !adaBaris && !p.DariSaya {
 		_ = b.store.tambahBelumDibaca(p.ChatJID)
 	}
+	return ubah
 }
 
 // simpanStatus mencatat satu pembaruan status di tabel status.
@@ -1100,6 +1125,12 @@ func (b *Bridge) perbaruiCuplikan(chat string) {
 	}
 	p := ps[len(ps)-1]
 	_ = b.store.simpanChat(chat, namaChatUntuk(p), cuplikan(p), p.Waktu)
+	// Cuplikan WAJIB bisa berubah walau waktunya tidak maju: setelah
+	// pesan terbaru dibuang, pesan yang tersisa lebih lama dan
+	// `simpanChat` menolak menurunkannya (supaya urutan chat stabil).
+	// Tanpa penulisan terpisah ini, teks pesan yang baru dibuang
+	// tetap tertinggal di daftar chat.
+	_ = b.store.setCuplikan(chat, cuplikan(p))
 }
 
 // =========================================================
@@ -1294,6 +1325,29 @@ func teksDari(m *waE2E.Message) string {
 	if dm := m.GetDocumentMessage(); dm != nil && dm.GetCaption() != "" {
 		return dm.GetCaption()
 	}
+	// Balasan tombol/daftar, undangan grup, dan acara: isinya teks
+	// biasa, tapi fieldnya bukan `conversation`. Dulu semuanya
+	// menghasilkan "" sehingga pesannya dibuang sama sekali
+	// (`petakanPesan` menganggapnya kosong) — percakapan tampak
+	// bolong padahal ada pesan masuk.
+	if b := m.GetButtonsResponseMessage(); b != nil && b.GetSelectedDisplayText() != "" {
+		return b.GetSelectedDisplayText()
+	}
+	if l := m.GetListResponseMessage(); l != nil && l.GetTitle() != "" {
+		return l.GetTitle()
+	}
+	if t := m.GetTemplateButtonReplyMessage(); t != nil && t.GetSelectedDisplayText() != "" {
+		return t.GetSelectedDisplayText()
+	}
+	if b := m.GetButtonsMessage(); b != nil && b.GetContentText() != "" {
+		return b.GetContentText()
+	}
+	if gi := m.GetGroupInviteMessage(); gi != nil {
+		return gi.GetCaption()
+	}
+	if e := m.GetEventMessage(); e != nil {
+		return e.GetName()
+	}
 	return ""
 }
 
@@ -1369,6 +1423,12 @@ func penggunaJID(jid string) string {
 	return jid
 }
 
+// konteks mengembalikan ContextInfo pesan: kutipan balasan, daftar
+// orang yang di-tag, dan penanda "diteruskan" semuanya ada di sini.
+//
+// Dulu hanya lima jenis yang dibaca, sehingga balasan atas stiker /
+// video bulat / lokasi / kartu kontak kehilangan kutipannya, dan
+// stiker hasil teruskan tidak pernah diberi label "Diteruskan".
 func konteks(m *waE2E.Message) *waE2E.ContextInfo {
 	if e := m.GetExtendedTextMessage(); e != nil {
 		return e.GetContextInfo()
@@ -1379,11 +1439,34 @@ func konteks(m *waE2E.Message) *waE2E.ContextInfo {
 	if vm := m.GetVideoMessage(); vm != nil {
 		return vm.GetContextInfo()
 	}
+	// Video bulat punya field sendiri: `ptvMessage` diisi
+	// *VideoMessage, jadi GetVideoMessage() nil untuk PTV.
+	if vm := m.GetPtvMessage(); vm != nil {
+		return vm.GetContextInfo()
+	}
 	if am := m.GetAudioMessage(); am != nil {
 		return am.GetContextInfo()
 	}
 	if dm := m.GetDocumentMessage(); dm != nil {
 		return dm.GetContextInfo()
+	}
+	if sm := m.GetStickerMessage(); sm != nil {
+		return sm.GetContextInfo()
+	}
+	if lm := m.GetLocationMessage(); lm != nil {
+		return lm.GetContextInfo()
+	}
+	if ll := m.GetLiveLocationMessage(); ll != nil {
+		return ll.GetContextInfo()
+	}
+	if cm := m.GetContactMessage(); cm != nil {
+		return cm.GetContextInfo()
+	}
+	if pc := m.GetPollCreationMessage(); pc != nil {
+		return pc.GetContextInfo()
+	}
+	if gi := m.GetGroupInviteMessage(); gi != nil {
+		return gi.GetContextInfo()
 	}
 	return nil
 }

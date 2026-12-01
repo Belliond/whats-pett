@@ -997,16 +997,41 @@ func (s *Store) hapusChat(jids []string) ([]string, error) {
 	return media, nil
 }
 
-// editPesanLokal menyimpan isi baru sebuah pesan yang SUDAH ada.
+// editPesanLokal menyimpan isi baru sebuah pesan yang SUDAH ada,
+// untuk suntingan yang datang dari ORANG LAIN (jalur pesan masuk).
+//
+// Bedanya dengan `editPesan` (pesan sendiri): di sini tidak ada
+// syarat `dari_saya`, karena suntingan memang datang dari pengirim.
+// Yang tetap dijaga: pesan yang ditahan/dihapus/telah ditarik, pesan
+// sekali lihat, dan MEDIA. Dulu kolom `jenis` selalu ditimpa 'teks',
+// sehingga menyunting keterangan foto menghapus fotonya dari
+// gelembung. Sekarang hanya pesan teks yang berubah jenisnya.
 func (s *Store) editPesanLokal(chat, id, teks string) (bool, error) {
 	res, err := s.db.Exec(`
-		update pesan set teks = ?, jenis = 'teks', dihapus = 0
-		 where chat_jid = ? and id = ?`, teks, chat, id)
+		update pesan set
+			teks = ?,
+			jenis = case when jenis in ('teks', 'lain', '') then 'teks' else jenis end,
+			edit_waktu = ?
+		 where chat_jid = ? and id = ?
+		   and ditahan = 0 and dihapus = 0
+		   and sekali_lihat = 0`, teks, sekar(), chat, id)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// setCuplikan mengganti teks cuplikan daftar chat TANPA menyentuh
+// urutan/waktunya.
+//
+// Diperlukan setelah pesan TERBARU dibuang ("hapus untuk saya"):
+// pesan yang tersisa waktunya lebih lama, sedangkan `simpanChat`
+// menolak menurunkan waktu — jadi tanpa ini cuplikan lama (isi pesan
+// yang baru dibuang) tetap tertinggal di daftar chat.
+func (s *Store) setCuplikan(jid, teks string) error {
+	_, err := s.db.Exec(`update chat set terakhir = ? where jid = ?`, teks, jid)
+	return err
 }
 
 func (s *Store) bintangi(chat, id string, on bool) (bool, error) {

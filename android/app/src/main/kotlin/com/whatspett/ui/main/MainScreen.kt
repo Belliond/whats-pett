@@ -4385,9 +4385,17 @@ private fun Gelembung(
     // masuk ke sini; video/ptv/gif jatuh ke cabang "sisanya" dan
     // tampil sebagai baris teks — akar keluhan "video bulat kok
     // bentuknya file".
+    // Berkasnya bisa SUDAH TIDAK ADA walau namanya masih tercatat:
+    // cadangan (VACUUM INTO) hanya menyimpan basis data, sedangkan
+    // folder media tidak ikut. Tanpa pemeriksaan ini, gelembungnya
+    // digambar sebagai bingkai kosong dan tombol unduh tidak pernah
+    // ditawarkan — padahal kunci unduhannya ikut tersimpan.
+    val adaBerkas = remember(p.mediaBerkas) {
+        p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists()
+    }
     val tampilMedia = !stiker && p.poll == null && !p.sekaliLihat && !(p.dihapus && !p.ditahan) &&
         (p.jenis == "gambar" || p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif") &&
-        p.mediaBerkas.isNotEmpty()
+        adaBerkas
 
     // Gelembung media (foto/stiker/video) TIDAK memakai ekor. Isinya
     // sengaja rapat ke tepi (padding 3–6dp), sedangkan ekor menyita
@@ -4802,7 +4810,10 @@ private fun IsiPesan(
     }
 
     when {
-        p.mediaBerkas.isNotEmpty() && p.jenis == "gambar" -> {
+        // Berkas yang namanya tercatat tapi hilang dari disk (mis.
+        // setelah pulihkan cadangan) diperlakukan sama dengan "belum
+        // terunduh": tombol unduh muncul, bukan gambar kosong.
+        p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists() && p.jenis == "gambar" -> {
             GambarMedia(p.mediaBerkas, onKlik = onBukaPenuh)
             if (p.teks.isNotEmpty() && !sembunyikanTeks) {
                 Spacer(Modifier.height(4.dp))
@@ -4827,7 +4838,7 @@ private fun IsiPesan(
 
         p.jenis == "stiker" -> {
             // Stiker: kecil dan tanpa gelembung, seperti WhatsApp.
-            if (p.mediaBerkas.isNotEmpty()) {
+            if (p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists()) {
                 GambarMedia(p.mediaBerkas, maksLebar = 150.dp, maksTinggi = 150.dp)
             } else {
                 // Berkasnya belum ada. Dulu hanya ada tulisan
@@ -5338,11 +5349,28 @@ private fun muatGambar(berkas: String, maksSisi: Int = 1080): ImageBitmap? {
     val tepi = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(berkas, tepi)
     var skala = 1
-    while (tepi.outWidth / (skala * 2) >= maksSisi || tepi.outHeight / (skala * 2) >= maksSisi) skala *= 2
+    // Syaratnya "hasil BAGI masih lebih besar dari batas", bukan
+    // "hasil bagi DUA kali lipat masih lebih besar". Versi lama
+    // berhenti satu langkah terlalu awal: foto 4000×3000 dengan
+    // batas 2048 tetap didekode penuh (48 MB) lalu memenuhi seluruh
+    // cache 32 MB dan berisiko OOM.
+    while (tepi.outWidth / skala > maksSisi || tepi.outHeight / skala > maksSisi) skala *= 2
     val bmp = runCatching {
         BitmapFactory.decodeFile(berkas, BitmapFactory.Options().apply { inSampleSize = skala })
     }.getOrNull() ?: return null
-    return bmp.asImageBitmap().also { cacheGambar.put(kunci, it) }
+    // `inSampleSize` hanya pangkat dua, jadi hasilnya masih bisa
+    // sampai dua kali batas (4096×3072 = 50 MB untuk layar penuh).
+    // Bitmap sebesar itu melebihi seluruh cache 32 MB: semua
+    // thumbnail terbuang dan dekode berikutnya bisa OOM. Kecilkan
+    // tepat ke batas, lalu buang yang besar.
+    val sisi = maxOf(bmp.width, bmp.height)
+    val pas = if (sisi > maksSisi) {
+        Bitmap.createScaledBitmap(bmp, bmp.width * maksSisi / sisi, bmp.height * maksSisi / sisi, true)
+            .also { if (it !== bmp) bmp.recycle() }
+    } else {
+        bmp
+    }
+    return pas.asImageBitmap().also { cacheGambar.put(kunci, it) }
 }
 
 @Composable
@@ -5567,6 +5595,19 @@ private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar:
 @Composable
 private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
     var pemutar by remember(berkas) { mutableStateOf<MediaPlayer?>(null) }
+    // Surface harus disimpan dan dilepas sendiri. Dulu ia dibuat
+    // tanpa pegangan, jadi tidak pernah di-release: satu permukaan
+    // grafis tertinggal untuk tiap GIF/video bulat yang pernah
+    // tampil.
+    var permukaan by remember(berkas) { mutableStateOf<Surface?>(null) }
+
+    fun lepas() {
+        runCatching { pemutar?.release() }
+        pemutar = null
+        runCatching { permukaan?.release() }
+        permukaan = null
+    }
+
     AndroidView(
         factory = { c ->
             TexturePotong(c).apply {
@@ -5574,14 +5615,22 @@ private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
                     override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                         val tv = this@apply
                         val mp = MediaPlayer()
+                        val srf = Surface(st)
+                        permukaan = srf
                         runCatching {
                             mp.setDataSource(berkas)
-                            mp.setSurface(Surface(st))
+                            mp.setSurface(srf)
                             mp.isLooping = true
                             mp.setVolume(0f, 0f)
                             mp.setOnPreparedListener { p ->
-                                tv.videoSize(p.videoWidth, p.videoHeight)
-                                p.start()
+                                // runCatching: permukaan bisa dilepas
+                                // selagi video masih disiapkan (gelembung
+                                // digulir keluar layar). Memanggil start()
+                                // pada pemutar yang sudah dilepas = crash.
+                                runCatching {
+                                    tv.videoSize(p.videoWidth, p.videoHeight)
+                                    p.start()
+                                }
                             }
                             mp.prepareAsync()
                         }
@@ -5591,8 +5640,7 @@ private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
                     override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                     override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
                     override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                        runCatching { pemutar?.release() }
-                        pemutar = null
+                        lepas()
                         return true
                     }
                 }
@@ -5601,10 +5649,7 @@ private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
         modifier = modifier,
     )
     DisposableEffect(berkas) {
-        onDispose {
-            runCatching { pemutar?.release() }
-            pemutar = null
-        }
+        onDispose { lepas() }
     }
 }
 
@@ -5666,11 +5711,14 @@ private fun posterVideo(berkas: String): ImageBitmap? {
         val lurus = if (rot % 360 == 0) asal else Bitmap.createBitmap(
             asal, 0, 0, asal.width, asal.height,
             Matrix().apply { postRotate(rot.toFloat()) }, true,
-        )
+        ).also { asal.recycle() }
         // Perkecil supaya cache tidak habis oleh bingkai video beresolusi besar.
+        // Bitmap perantara dibuang eksplisit: satu bingkai 4K = ~33 MB,
+        // dan tanpa recycle tiga salinannya hidup bersamaan.
         val sisi = maxOf(lurus.width, lurus.height)
         if (sisi > 720) {
             Bitmap.createScaledBitmap(lurus, lurus.width * 720 / sisi, lurus.height * 720 / sisi, true)
+                .also { lurus.recycle() }
         } else {
             lurus
         }
