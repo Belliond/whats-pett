@@ -253,6 +253,21 @@ var skema = []string{
 
 	`create index if not exists idx_tanda_terima on tanda_terima (chat_jid, pesan_id)`,
 
+	// Riwayat panggilan akun (terlihat dari perangkat tertaut).
+	// Tabel baru, tidak menyentuh data pesan.
+	`create table if not exists panggilan (
+		id     text primary key,
+		jid    text not null default '',
+		nama   text not null default '',
+		media  text not null default 'suara',
+		arah   text not null default 'masuk',
+		status text not null default 'berdering',
+		waktu  integer not null default 0,
+		durasi integer not null default 0
+	)`,
+
+	`create index if not exists idx_panggilan_waktu on panggilan (waktu desc)`,
+
 	// Satu pesan tersemat per percakapan ("Sematkan pesan"). Tabel
 	// baru, tidak menyentuh data pesan.
 	`create table if not exists semat (

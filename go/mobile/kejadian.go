@@ -56,6 +56,19 @@ func (b *Bridge) tanganiKejadianTambahan(evt any) bool {
 	case *events.Presence:
 		b.emitKehadiran(v.From.String(), !v.Unavailable)
 
+	// --- Panggilan suara / video ---------------------------------
+	// Perangkat tertaut tidak bisa menelepon, tetapi panggilan yang
+	// masuk (atau dipanggil dari HP utama) tetap dicatat supaya tab
+	// Panggilan berisi riwayat nyata, lengkap dengan status terlewat.
+	case *events.CallOffer:
+		b.tanganiTawaranPanggilan(v)
+	case *events.CallAccept:
+		b.tanganiPanggilanDiterima(v)
+	case *events.CallTerminate:
+		b.tanganiPanggilanSelesai(v)
+	case *events.CallReject:
+		b.tanganiPanggilanDitolak(v)
+
 	// --- Bintang -------------------------------------------------
 	case *events.Star:
 		if v.Action == nil {

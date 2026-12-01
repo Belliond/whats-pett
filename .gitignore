@@ -9,6 +9,7 @@
 
 # Android: hasil build & konfigurasi lokal
 android/.gradle/
+android/.kotlin/
 android/.idea/
 android/build/
 android/app/build/

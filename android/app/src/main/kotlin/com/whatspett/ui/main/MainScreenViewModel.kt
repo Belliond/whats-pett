@@ -190,6 +190,9 @@ class MainScreenViewModel : ViewModel() {
     fun muatBerbintang() = Whatspett.muatBerbintang()
     fun muatStatus() = Whatspett.muatStatus()
 
+    /** Muat riwayat panggilan (tab Panggilan). */
+    fun muatPanggilan() = Whatspett.muatPanggilan()
+
     // ---------------- Status (pembaruan) ----------------
 
     fun kirimStatusTeks(teks: String, warna: Long, font: Long) =

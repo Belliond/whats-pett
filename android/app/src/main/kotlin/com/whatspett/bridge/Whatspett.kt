@@ -38,6 +38,21 @@ data class Chat(
 )
 
 @Serializable
+data class Panggilan(
+    val id: String = "",
+    val jid: String = "",
+    val nama: String = "",
+    /** "suara" atau "video". */
+    val media: String = "suara",
+    /** "masuk" atau "keluar". */
+    val arah: String = "masuk",
+    /** berdering / diterima / terlewat / ditolak / dibatalkan. */
+    val status: String = "berdering",
+    val waktu: Long = 0,
+    val durasi: Long = 0,
+)
+
+@Serializable
 data class Reaksi(
     val pengirim: String = "",
     val nama: String = "",
@@ -315,6 +330,8 @@ data class Keadaan(
     val profil: Profil? = null,
     /** Pembaruan status (tab Status), terbaru dulu. */
     val status: List<Pesan> = emptyList(),
+    /** Riwayat panggilan (tab Panggilan), terbaru dulu. */
+    val panggilan: List<Panggilan> = emptyList(),
     val infoGrup: InfoGrup? = null,
     /** Anggota grup untuk saran "@sebutan" (basis data, tanpa jaringan). */
     val anggotaTag: List<AnggotaGrup> = emptyList(),
@@ -1664,6 +1681,14 @@ object Whatspett : Listener {
         _keadaan.value = _keadaan.value.copy(status = jalanMedia(ps))
     }
 
+    /** Muat riwayat panggilan (tab Panggilan). */
+    fun muatPanggilan() = scope.launch {
+        val b = jembatan ?: return@launch
+        val ps = runCatching { json.decodeFromString<List<Panggilan>>(b.daftarPanggilan()) }
+            .getOrDefault(_keadaan.value.panggilan)
+        _keadaan.update { it.copy(panggilan = ps) }
+    }
+
     /** Muat ulang daftar chat (dan pesan yang sedang terbuka). */
     fun segarkan(jid: String? = null) = scope.launch {
         val b = jembatan ?: return@launch
@@ -1931,6 +1956,7 @@ object Whatspett : Listener {
         segarkan()
         muatProfil()
         muatStatus()
+        muatPanggilan()
     }
 
     override fun onDisconnected(reason: String) {
@@ -1970,6 +1996,9 @@ object Whatspett : Listener {
             val b = jembatan
             if (b != null) scope.launch { runCatching { b.tandaiDibaca(jid) } }
         }
+        // Kejadian panggilan memakai jid kosong: muat riwayat lagi
+        // supaya tab Panggilan ikut berubah saat masih terbuka.
+        if (jid.isEmpty()) muatPanggilan()
         segarkan(jid)
     }
 
