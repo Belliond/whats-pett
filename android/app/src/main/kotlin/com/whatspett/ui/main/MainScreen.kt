@@ -4465,6 +4465,10 @@ private fun Gelembung(
                     .widthIn(max = 300.dp)
                     .combinedClickable(
                         onClick = { if (modePilih) onPilih() else onKetuk() },
+                        // Tekan lama di GELEMBUNG sendiri juga harus memilih:
+                        // tanpa ini, klik gelembung menelan tekan lama dan
+                        // pengguna harus menekan pita kosong di sampingnya.
+                        onLongClick = onPilih,
                     ),
             ) {
                 Column(

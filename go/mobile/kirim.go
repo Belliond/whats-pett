@@ -175,6 +175,11 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 			ok = false
 		}
 		if ok {
+			// Cuplikan daftar chat ikut disegarkan: kalau yang
+			// disunting adalah pesan TERBARU, teks lamanya masih
+			// tertinggal di daftar chat (terlihat seperti suntingan
+			// gagal).
+			b.perbaruiCuplikan(chat)
 			b.emitUpdate(chat)
 		}
 		return k.EditID, nil

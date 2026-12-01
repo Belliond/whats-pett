@@ -222,3 +222,22 @@ grup tampil sebagai nama (bukan nomor).
     whatsmeow belum bisa membuat/mengelola komunitas.
   Semua benar-benar selesai; tidak ada yang ditunda kecuali fitur yang
   memang mustahil di whatsmeow (panggilan, 2FA, status/story).
+
+## Keterbatasan yang diketahui
+
+Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug
+diam-diam):
+
+- **Sematkan pesan**: hanya satu pin per chat. WhatsApp mengizinkan
+  sampai tiga; skema `pin` kini satu kolom per chat, jadi banyak pin
+  menuntut perubahan skema basis data.
+- **Jembatan HTTP lokal** (`127.0.0.1:8770`) tanpa token. Hanya
+  mendengarkan di loopback, tetapi aplikasi lain di perangkat yang sama
+  bisa memanggilnya. Autentikasi token belum ada.
+- **Status/story**: hanya dibaca. Pencabutan (revoke) belum ditangani
+  dan media status tidak disimpan ke berkas.
+- **Tautan di gelembung belum bisa diketuk** (belum ada linkify).
+- **Kiriman teks bertautan** tidak menghasilkan kartu pratinjau tautan
+  (thumbnail belum dibuat untuk tautan yang kita kirim).
+- **@sebutan pada kiriman**: nama sudah tampil benar, tetapi pengguna
+  belum bisa mengetik `@` untuk memilih peserta saat mengirim.
