@@ -1,11 +1,24 @@
 package com.whatspett.ui.main
 
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import com.whatspett.bridge.Sebutan
+import com.whatspett.ui.theme.W_Langit
+
+/**
+ * Warna tag. Dua nuansa karena gelembung masuk gelap dan gelembung
+ * keluar terang: satu warna tidak cukup kontras di keduanya.
+ */
+val WARNA_SEBUTAN_MASUK = W_Langit
+val WARNA_SEBUTAN_KELUAR = Color(0xFF1B7FC4)
 
 /**
  * Menyulap markup WhatsApp di dalam teks jadi gaya, seperti aplikasi asli:
@@ -19,10 +32,52 @@ import androidx.compose.ui.text.style.TextDecoration
  * yang lolos tetap tampil mentah. Ini sengaja: lebih baik beberapa teks tampil
  * datar daripada markup pengguna hilang.
  */
-fun formatWhatsApp(teks: String): AnnotatedString {
-    if (teks.isEmpty() || !punyaPenanda(teks)) return AnnotatedString(teks)
+fun formatWhatsApp(teks: String): AnnotatedString =
+    formatWhatsApp(teks, emptyList(), null, WARNA_SEBUTAN_MASUK)
+
+/**
+ * Seperti [formatWhatsApp], tetapi "@nama" milik orang yang di-tag
+ * disorot biru dan bisa diketuk untuk membuka kontaknya.
+ *
+ * Pencocokan memakai teks HASIL render (penanda gaya sudah dibuang),
+ * karena di situlah posisi karakter yang digambar.
+ */
+fun formatWhatsApp(
+    teks: String,
+    sebutan: List<Sebutan>,
+    onKetukSebutan: ((Sebutan) -> Unit)?,
+    warnaSebutan: Color,
+): AnnotatedString {
     val b = AnnotatedString.Builder()
-    tulisGaya(b, teks)
+    if (teks.isEmpty() || !punyaPenanda(teks)) {
+        b.append(teks)
+    } else {
+        tulisGaya(b, teks)
+    }
+    if (sebutan.isNotEmpty()) {
+        val jadi = b.toAnnotatedString().text
+        for (s in sebutan) {
+            val nama = s.nama.ifEmpty { s.jid.substringBefore('@') }
+            if (nama.isEmpty()) continue
+            val token = "@$nama"
+            var i = jadi.indexOf(token)
+            while (i >= 0) {
+                b.addStyle(SpanStyle(color = warnaSebutan), i, i + token.length)
+                if (onKetukSebutan != null) {
+                    b.addLink(
+                        LinkAnnotation.Clickable(
+                            tag = s.jid,
+                            styles = TextLinkStyles(style = SpanStyle(color = warnaSebutan)),
+                            linkInteractionListener = LinkInteractionListener { onKetukSebutan(s) },
+                        ),
+                        i,
+                        i + token.length,
+                    )
+                }
+                i = jadi.indexOf(token, i + token.length)
+            }
+        }
+    }
     return b.toAnnotatedString()
 }
 

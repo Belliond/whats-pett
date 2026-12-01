@@ -499,6 +499,19 @@ func (s *Store) namaKontak(jid string) string {
 	return nama.String
 }
 
+// namaChat mengembalikan nama percakapan yang sudah tersimpan untuk
+// sebuah JID.
+//
+// Dipakai sebagai sumber TERAKHIR saat mengganti "@<nomor>" jadi nama:
+// sebagian orang punya baris `chat` bernama (dari buku alamat) tanpa
+// baris `kontak`, jadi tanpa fallback ini tag mereka tetap tampil
+// sebagai deretan angka.
+func (s *Store) namaChat(jid string) string {
+	var nama sql.NullString
+	_ = s.db.QueryRow(`select coalesce(nama, '') from chat where jid = ?`, jid).Scan(&nama)
+	return nama.String
+}
+
 // ---------------------------------------------------------
 //  Profil diri sendiri
 // ---------------------------------------------------------
@@ -670,14 +683,14 @@ func (s *Store) idSemat(chat string) string {
 // membuat tampilan berbeda dari yang dilihat semua orang.
 // Pesan sekali lihat juga tidak pernah disunting — isinya memang
 // tidak boleh berubah setelah dibuka.
-func (s *Store) editPesan(chat, id, teks string) (bool, error) {
+func (s *Store) editPesan(chat, id, teks string, sebutan []Sebutan) (bool, error) {
 	res, err := s.db.Exec(`
-		update pesan set teks = ?, jenis = 'teks', edit_waktu = ?
+		update pesan set teks = ?, jenis = 'teks', edit_waktu = ?, sebutan = ?
 		 where chat_jid = ? and id = ?
 		   and dari_saya = 1
 		   and ditahan = 0 and dihapus = 0
 		   and sekali_lihat = 0`,
-		teks, sekar(), chat, id)
+		teks, sekar(), sebutanTeks(sebutan), chat, id)
 	if err != nil {
 		return false, err
 	}

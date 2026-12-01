@@ -178,6 +178,7 @@ import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Poll
 import com.whatspett.bridge.Pratinjau
 import com.whatspett.bridge.Saluran
+import com.whatspett.bridge.Sebutan
 import com.whatspett.bridge.SekaliTampil
 import com.whatspett.bridge.SetelanPrivasi
 import com.whatspett.bridge.Whatspett
@@ -481,6 +482,7 @@ private fun Isi(
                 Percakapan(
                     k = k,
                     onTutup = onTutup,
+                    onBuka = onBuka,
                     onKirim = onKirim,
                     onKirimMedia = onKirimMedia,
                     onKirimLokasi = onKirimLokasi,
@@ -2914,6 +2916,7 @@ private fun KosongKaca(judul: String, isi: String, modifier: Modifier = Modifier
 private fun Percakapan(
     k: Keadaan,
     onTutup: () -> Unit,
+    onBuka: (String, String) -> Unit,
     onKirim: (String, String, Pesan?, Pesan?) -> Unit,
     onKirimMedia: (String, String, String, String, Pesan?) -> Unit,
     onKirimLokasi: (String, Double, Double, String) -> Unit,
@@ -2975,6 +2978,8 @@ private fun Percakapan(
     var dialogNama by remember { mutableStateOf(false) }
     var dialogJadwal by remember { mutableStateOf(false) }
     var penuh by remember { mutableStateOf<Pesan?>(null) }
+    // Orang yang di-tag dan baru diketuk: lembar info kontaknya.
+    var sebutanTerbuka by remember(jid) { mutableStateOf<Sebutan?>(null) }
     var emojiTerbuka by remember { mutableStateOf(false) }
     var modePilih by remember { mutableStateOf(false) }
     var terpilih by remember { mutableStateOf(setOf<String>()) }
@@ -3457,6 +3462,7 @@ private fun Percakapan(
                                 terpilih = terpilih.contains(b.p.id),
                                 sorot = sorot == b.p.id,
                                 onBukaSekali = { onBukaSekali(jid, b.p.id) },
+                                onKetukSebutan = { sebutanTerbuka = it },
                                 onPilih = {
                                     // Tekan lama = mulai Mode Pilih (seperti
                                     // WhatsApp), bukan panel bawah.
@@ -3856,6 +3862,17 @@ private fun Percakapan(
                 }
             }
         }
+    }
+
+    // Orang yang di-tag dan baru diketuk: lembar kecil berisi kontaknya.
+    sebutanTerbuka?.let { s ->
+        LembarSebutan(
+            jid = s.jid,
+            nama = s.nama,
+            foto = fotoOrang[s.jid].orEmpty(),
+            onBukaChat = { sebutanTerbuka = null; onBuka(s.jid, s.nama) },
+            onTutup = { sebutanTerbuka = null },
+        )
     }
 
     if (dialogNama) {
@@ -4384,6 +4401,7 @@ private fun Gelembung(
     terpilih: Boolean,
     sorot: Boolean = false,
     onBukaSekali: () -> Unit,
+    onKetukSebutan: (Sebutan) -> Unit,
     onPilih: () -> Unit,
     onKetuk: () -> Unit,
     onBalasCepat: () -> Unit,
@@ -4624,6 +4642,7 @@ private fun Gelembung(
                                 warnaTeks = warnaTeks,
                                 onBukaPenuh = onKetuk,
                                 onPilih = onPilih,
+                                onKetukSebutan = onKetukSebutan,
                             )
                         }
                         // Stiker: tanpa gelembung; waktu di bawah, rata kanan.
@@ -4631,6 +4650,7 @@ private fun Gelembung(
                             Column(horizontalAlignment = Alignment.End) {
                                 IsiPesan(
                                     p, sendiri, saya, onBukaSekali, onPilihPoll, onKetuk, onPilih,
+                                    onKetukSebutan = onKetukSebutan,
                                     onUnduhMedia = onUnduhMedia,
                                     sedangUnduh = sedangUnduh,
                                 )
@@ -4644,6 +4664,7 @@ private fun Gelembung(
                                 Column(Modifier.weight(1f, fill = false)) {
                                     IsiPesan(
                                         p, sendiri, saya, onBukaSekali, onPilihPoll, onKetuk, onPilih,
+                                        onKetukSebutan = onKetukSebutan,
                                         onUnduhMedia = onUnduhMedia,
                                         sedangUnduh = sedangUnduh,
                                     )
@@ -4811,6 +4832,7 @@ private fun IsiPesan(
     onPilihPoll: (List<Int>) -> Unit,
     onBukaPenuh: () -> Unit,
     onPilih: () -> Unit,
+    onKetukSebutan: (Sebutan) -> Unit,
     // Foto berisi keterangan: keterangannya digambar oleh pemanggil
     // (di bawah gambar, di dalam gelembung yang sama), supaya lebar
     // gelembung tetap ditentukan gambarnya. Tanpa ini, teks akan
@@ -4832,6 +4854,7 @@ private fun IsiPesan(
 ) {
     val g = LocalGelembung.current
     val warnaTeks = if (sendiri) g.onKeluar else g.onMasuk
+    val warnaSebutan = if (sendiri) WARNA_SEBUTAN_KELUAR else WARNA_SEBUTAN_MASUK
 
     // Sekali lihat: isinya TIDAK pernah dirender di sini. Isi hanya
     // keluar lewat overlay "buka", sekali saja. Tombol buka muncul
@@ -4888,7 +4911,7 @@ private fun IsiPesan(
             GambarMedia(p.mediaBerkas, onKlik = onBukaPenuh)
             if (p.teks.isNotEmpty() && !sembunyikanTeks) {
                 Spacer(Modifier.height(4.dp))
-                Text(formatWhatsApp(p.teks), style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
+                Text(formatWhatsApp(p.teks, p.sebutan, onKetukSebutan, warnaSebutan), style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
             }
         }
 
@@ -5002,7 +5025,7 @@ private fun IsiPesan(
                 (pv.judul.isNotEmpty() || pv.deskripsi.isNotEmpty())
             if (!hanyaTautan) {
                 Text(
-                    formatWhatsApp(p.teks),
+                    formatWhatsApp(p.teks, p.sebutan, onKetukSebutan, warnaSebutan),
                     style = MaterialTheme.typography.bodyMedium,
                     color = warnaTeks,
                     fontStyle = if (p.ditahan || p.dihapus) FontStyle.Italic else FontStyle.Normal,
@@ -5493,6 +5516,7 @@ private fun BingkaiMedia(
     warnaTeks: Color,
     onBukaPenuh: () -> Unit,
     onPilih: () -> Unit,
+    onKetukSebutan: (Sebutan) -> Unit,
 ) {
     val ptv = p.jenis == "ptv"
     val gif = p.jenis == "gif"
@@ -5624,7 +5648,7 @@ private fun BingkaiMedia(
                     BarisMeta(p, sendiri)
                 }
             }
-            if (p.teks.isNotEmpty()) KeteranganMedia(p, sendiri, warnaTeks, lebar)
+            if (p.teks.isNotEmpty()) KeteranganMedia(p, sendiri, warnaTeks, lebar, onKetukSebutan)
         }
     } else {
         Column {
@@ -5634,14 +5658,14 @@ private fun BingkaiMedia(
                     .clip(RoundedCornerShape(10.dp))
                     .combinedClickable(onClick = onBukaPenuh, onLongClick = onPilih),
             ) { isi() }
-            if (p.teks.isNotEmpty()) KeteranganMedia(p, sendiri, warnaTeks, lebar)
+            if (p.teks.isNotEmpty()) KeteranganMedia(p, sendiri, warnaTeks, lebar, onKetukSebutan)
         }
     }
 }
 
 /** Baris keterangan di bawah media, lebarnya dikunci selebar media. */
 @Composable
-private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar: Dp) {
+private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar: Dp, onKetukSebutan: (Sebutan) -> Unit) {
     Row(
         verticalAlignment = Alignment.Bottom,
         modifier = Modifier
@@ -5649,7 +5673,12 @@ private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar:
             .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 3.dp),
     ) {
         Text(
-            formatWhatsApp(p.teks),
+            formatWhatsApp(
+                p.teks,
+                p.sebutan,
+                onKetukSebutan,
+                if (sendiri) WARNA_SEBUTAN_KELUAR else WARNA_SEBUTAN_MASUK,
+            ),
             style = MaterialTheme.typography.bodyMedium,
             color = warnaTeks,
             modifier = Modifier.weight(1f, fill = false),
@@ -6330,6 +6359,49 @@ private fun PilihTujuan(
                 }
             }
             ItemMenu(ikon = Icons.Filled.Close, teks = "Tutup", onClick = onTutup)
+        }
+    }
+}
+
+/**
+ * Lembar kecil untuk orang yang di-tag: identitasnya + jalan pintas ke
+ * obrolan pribadinya. Sengaja tidak memuat aksi admin grup — lembar ini
+ * tentang ORANGNYA, bukan tentang keanggotaannya.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LembarSebutan(
+    jid: String,
+    nama: String,
+    foto: String,
+    onBukaChat: () -> Unit,
+    onTutup: () -> Unit,
+) {
+    val lembar = rememberModalBottomSheetState()
+    val label = nama.ifEmpty { nomorRapi(jid) }
+    ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Avatar(nama = label, jid = jid, ukuran = 48.dp, foto = foto)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = W_Teks,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        nomorRapi(jid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksKedua,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            HorizontalDivider(color = W_KacaTepi)
+            ItemMenu(ikon = Icons.Filled.Send, teks = "Kirim pesan", onClick = onBukaChat)
         }
     }
 }

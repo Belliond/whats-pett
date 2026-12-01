@@ -262,8 +262,43 @@ Yang dipasang di WhatsPett:
   diganti dari luar (sisip tag, emoji, atau saat menyunting pesan).
   Jalan yang sama juga membetulkan kursor saat menyunting pesan lama.
 - Batas yang jujur: saran hanya untuk token `@...` di **ujung** teks
-  (bukan kursor di tengah), dan `@sebutan` di gelembung belum
-  disorot biru seperti WhatsApp.
+  (bukan kursor di tengah). Sorotan biru + ketuk pada `@nama`
+  ditambahkan kemudian - lihat Batch 12.
+
+### Batch 12 - Tag grup: nama, biru, dan bisa diketuk
+
+Riset ulang protokol (dokumentasi whatsmeow-node, uji aldinokemal, diskusi
+tulir #676) memastikan WhatsApp hanya mengenali tag dari **teks
+`@<bagian-JID>`** ditambah **`contextInfo.mentionedJID`**. Nama tampilan
+tidak dikenali server, dan tidak ada field terpisah "teks tampilan".
+
+Artinya mengganti teks jadi `@Nama` saat disimpan aman untuk tampilan,
+tetapi membuat sorotan/ketuk mustahil: setelah reload tidak ada lagi
+tautan ke JID orangnya. Karena itu daftar orang yang di-tag kini ikut
+disimpan.
+
+Yang dipasang:
+
+- **Simpan daftar sebutan** - kolom `pesan.sebutan` berisi JSON
+  `[{jid,nama}]`. Diisi dari `rapikanSebutan` (jalur masuk) dan
+  `sebutanDalamText` (jalur kirim), jadi tag tetap dikenali setelah
+  aplikasi dibuka ulang.
+- **Penambal pesan lama** - pesan yang tersimpan sebelum kolom ini ada
+  masih memuat `@<nomor>`. Saat mulai, latar (`perbaikiSebutanLama`)
+  mencocokkan nomornya ke nama tersimpan (`kontak` -> nama pengirim ->
+  baris `chat`) dan menulis ulang teksnya beserta `sebutan`. Baris yang
+  namanya belum dikenal dibiarkan dan dicoba lagi pada start berikutnya.
+- **Sorot biru + ketuk** - `formatWhatsApp` menambahkan `LinkAnnotation`
+  di atas `@<nama>`: warnanya beda untuk gelembung masuk (gelap) dan
+  keluar (terang) supaya tetap kontras. Mengetuknya membuka lembar
+  kecil berisi identitas orangnya dan tombol "Kirim pesan" ke obrolan
+  pribadi.
+- **Suntingan** menyimpan ulang `sebutan`, jadi tag pada pesan yang
+  disunting tetap tersorot.
+- Uji: `TestSebutanDigantiNama` (pasangan `{jid,nama}` tersimpan, dedup)
+  dan `TestSebutanLamaDiperbaiki` (nomor -> nama lewat baris `chat`).
+- Batas: sorotan hanya untuk `@<nama>` di teks utama dan keterangan
+  media; tag di dalam kutipan belum disorot.
 
 ## Keterbatasan yang diketahui
 

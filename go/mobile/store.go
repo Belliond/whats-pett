@@ -100,6 +100,17 @@ type Pesan struct {
 	// bukan hasil mengambil halaman web sendiri — jadi tidak ada
 	// permintaan jaringan yang bisa disalahgunakan (SSRF).
 	Pratinjau *Pratinjau `json:"pratinjau,omitempty"`
+	// Orang yang DI-TAG di teks ("@nama"). JID dipakai UI untuk
+	// membuka kontaknya, Nama untuk menandai bagian teks yang
+	// disorot biru. Disimpan supaya sorotan tetap ada setelah
+	// aplikasi dibuka ulang.
+	Sebutan []Sebutan `json:"sebutan,omitempty"`
+}
+
+// Sebutan adalah satu orang yang di-tag di dalam teks pesan.
+type Sebutan struct {
+	JID  string `json:"jid"`
+	Nama string `json:"nama,omitempty"`
 }
 
 // Pratinjau adalah kartu tautan yang menempel di pesan teks.
@@ -428,6 +439,10 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	// Kartu pratinjau tautan (JSON: url/judul/deskripsi) yang
 	// menempel di pesan teks.
 	{"pesan", "pratinjau", "text"},
+	// Orang yang di-tag di teks (JSON: [{jid,nama}]). Tanpa kolom
+	// ini, "@nama" hanya bisa ditampilkan sebagai teks biasa —
+	// tidak bisa disorot biru atau dibuka kontaknya.
+	{"pesan", "sebutan", "text"},
 }
 
 // adaKolom melaporkan apakah `tabel`.`kolom` sudah ada.
@@ -723,8 +738,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			jenis, teks, ptt, media_durasi,
 			balas_id, balas_pengirim, balas_teks, diteruskan,
 			sekali_lihat, pernah_sekali_lihat,
-			lintang, bujur, vcard, status, pratinjau)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			lintang, bujur, vcard, status, pratinjau, sebutan)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(chat_jid, id) do update set
 			pengirim = excluded.pengirim,
 			pengirim_nama = excluded.pengirim_nama,
@@ -748,7 +763,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			-- "dibaca" tidak boleh mundur ke "terkirim" hanya
 			-- karena barisnya disimpan ulang (mis. media selesai
 			-- diunduh).
-			status = max(pesan.status, excluded.status)
+			status = max(pesan.status, excluded.status),
+			sebutan = coalesce(excluded.sebutan, pesan.sebutan)
 		where (pesan.sekali_lihat = 1 and pesan.sekali_isi = 0)
 		   or pesan.jenis = 'tak-terbaca'`,
 		p.ChatJID, p.ID, p.Pengirim, p.Nama, b2i(p.DariSaya), p.Waktu,
@@ -757,12 +773,23 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 		b2i(diteruskan),
 		b2i(p.SekaliLihat), b2i(p.SekaliLihat),
 		nullLintang(p.Lintang), nullLintang(p.Bujur), nullStr(p.VCard),
-		p.Status, pratinjauTeks(p.Pratinjau))
+		p.Status, pratinjauTeks(p.Pratinjau), sebutanTeks(p.Sebutan))
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// perbaruiSebutan menulis ulang teks pesan lama beserta daftar
+// orang yang di-tag. Hanya baris yang belum punya `sebutan` yang
+// disentuh, supaya pesan baru tidak tertimpa.
+func (s *Store) perbaruiSebutan(chat, id, teks string, sebutan []Sebutan) error {
+	_, err := s.db.Exec(`
+		update pesan set teks = ?, sebutan = ?
+		 where chat_jid = ? and id = ? and sebutan is null`,
+		teks, sebutanTeks(sebutan), chat, id)
+	return err
 }
 
 // setMedia menempelkan berkas hasil unduhan ke pesannya.
@@ -1102,7 +1129,8 @@ const kolomTampil = `
 	p.status, p.edit_waktu,
 	coalesce(p.lintang, 0), coalesce(p.bujur, 0), coalesce(p.vcard, ''),
 	case when p.dihapus = 1 or p.sekali_lihat = 1 then null
-	     else p.pratinjau end`
+	     else p.pratinjau end,
+	p.sebutan`
 
 func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var p Pesan
@@ -1114,6 +1142,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var lintang, bujur float64
 	var vcard string
 	var pratinjau sql.NullString
+	var sebutan sql.NullString
 
 	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
 		&p.Jenis, &p.Teks,
@@ -1121,7 +1150,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		&berkas, &mime, &nama, &ukuran,
 		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
 		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
-		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau)
+		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan)
 	if err != nil {
 		return p, err
 	}
@@ -1150,6 +1179,9 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		if err := json.Unmarshal([]byte(pratinjau.String), &pv); err == nil {
 			p.Pratinjau = &pv
 		}
+	}
+	if sebutan.Valid && sebutan.String != "" {
+		_ = json.Unmarshal([]byte(sebutan.String), &p.Sebutan)
 	}
 	return p, nil
 }
@@ -1289,6 +1321,20 @@ func pratinjauTeks(p *Pratinjau) any {
 		return nil
 	}
 	b, err := json.Marshal(p)
+	if err != nil {
+		return nil
+	}
+	return string(b)
+}
+
+// sebutanTeks menyimpan daftar orang yang di-tag sebagai JSON.
+// Kosong disimpan sebagai NULL supaya pesan biasa tanpa tag tidak
+// membawa beban tambahan.
+func sebutanTeks(s []Sebutan) any {
+	if len(s) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(s)
 	if err != nil {
 		return nil
 	}

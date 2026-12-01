@@ -190,7 +190,7 @@ func TestEditPesanSendiri(t *testing.T) {
 		t.Fatalf("simpanPesan: %v", err)
 	}
 
-	ok, err := st.editPesan("c", "m1", "baru")
+	ok, err := st.editPesan("c", "m1", "baru", nil)
 	if err != nil || !ok {
 		t.Fatalf("editPesan: ok=%v err=%v", ok, err)
 	}
@@ -212,7 +212,7 @@ func TestEditPesanOrangLainDitolak(t *testing.T) {
 		t.Fatalf("simpanPesan: %v", err)
 	}
 
-	if ok, _ := st.editPesan("c", "m1", "diubah"); ok {
+	if ok, _ := st.editPesan("c", "m1", "diubah", nil); ok {
 		t.Fatal("pesan orang lain tidak boleh bisa disunting")
 	}
 	p, _ := st.ambilSatuPesan("c", "m1")

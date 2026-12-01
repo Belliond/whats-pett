@@ -94,6 +94,14 @@ data class Pesan(
     val vcard: String = "",
     val poll: Poll? = null,
     val pratinjau: Pratinjau? = null,
+    /** Orang yang di-tag di teks ("@nama"); jid untuk membuka kontak. */
+    val sebutan: List<Sebutan> = emptyList(),
+)
+
+@Serializable
+data class Sebutan(
+    val jid: String = "",
+    val nama: String = "",
 )
 
 @Serializable

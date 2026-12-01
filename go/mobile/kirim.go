@@ -109,7 +109,10 @@ func (b *Bridge) siapkanKirim(chat string) (*whatsmeow.Client, types.JID, error)
 // dengan saran tag di layar). Anggota tanpa nama dicocokkan lewat
 // nomornya. Kalau dua anggota bernama sama, yang pertama dipakai
 // (admin lebih dulu — lihat daftarAnggota).
-func (b *Bridge) sebutanDalamText(chat, teks string) (string, []string) {
+//
+// Hasil keduanya dikembalikan: teks berisi nomor untuk server, dan
+// daftar `Sebutan` berguna untuk menyorot tag di gelembung.
+func (b *Bridge) sebutanDalamText(chat, teks string) (string, []Sebutan) {
 	if b.store == nil || !strings.Contains(teks, "@") {
 		return teks, nil
 	}
@@ -121,7 +124,7 @@ func (b *Bridge) sebutanDalamText(chat, teks string) (string, []string) {
 	sort.SliceStable(anggota, func(i, j int) bool {
 		return len(anggota[i].Nama) > len(anggota[j].Nama)
 	})
-	var jids []string
+	var hasil []Sebutan
 	for _, a := range anggota {
 		user, _, _ := strings.Cut(a.JID, "@")
 		token := a.Nama
@@ -132,9 +135,22 @@ func (b *Bridge) sebutanDalamText(chat, teks string) (string, []string) {
 			continue
 		}
 		teks = strings.ReplaceAll(teks, "@"+token, "@"+user)
-		jids = append(jids, a.JID)
+		hasil = append(hasil, Sebutan{JID: a.JID, Nama: token})
 	}
-	return teks, jids
+	return teks, hasil
+}
+
+// jidsDari mengambil JID dari daftar sebutan untuk
+// `contextInfo.mentionedJID`.
+func jidsDari(s []Sebutan) []string {
+	if len(s) == 0 {
+		return nil
+	}
+	out := make([]string, len(s))
+	for i, x := range s {
+		out[i] = x.JID
+	}
+	return out
 }
 
 // konteksPesan merangkai ContextInfo untuk balasan/teruskan.
@@ -197,7 +213,8 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 
 	// EDIT: bukan pesan baru, tapi ProtocolMessage berisi isi baru.
 	if k.EditID != "" {
-		teksKirim, jids := b.sebutanDalamText(chat, teks)
+		teksKirim, sebutan := b.sebutanDalamText(chat, teks)
+		jids := jidsDari(sebutan)
 		isi := &waE2E.Message{Conversation: proto.String(teksKirim)}
 		if len(jids) > 0 {
 			isi.Conversation = nil
@@ -213,7 +230,7 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 			return "", err
 		}
 		// Baris pesannya bisa tersimpan di JID pasangan.
-		ok, err := b.store.editPesan(b.jidPesan(chat, k.EditID), k.EditID, teks)
+		ok, err := b.store.editPesan(b.jidPesan(chat, k.EditID), k.EditID, teks, sebutan)
 		if err != nil {
 			// Suntingan SUDAH sampai ke server. Melaporkan galat di
 			// sini membuat pengguna mengulang suntingan padahal
@@ -234,7 +251,8 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 
 	// Teks yang DIKIRIM berbeda dari yang disimpan bila ada @sebutan:
 	// WhatsApp menuntut "@<nomor>" di teks, kotak ketik memakai nama.
-	teksKirim, jids := b.sebutanDalamText(chat, teks)
+	teksKirim, sebutan := b.sebutanDalamText(chat, teks)
+	jids := jidsDari(sebutan)
 	msg := &waE2E.Message{}
 	ci := konteksPesan(chat, k, tujuan)
 	if len(jids) > 0 {
@@ -259,6 +277,7 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 	b.simpanKiriman(chat, string(resp.ID), Pesan{
 		Jenis:   "teks",
 		Teks:    teks,
+		Sebutan: sebutan,
 		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
 	}, k)
 	b.emitUpdate(chat)

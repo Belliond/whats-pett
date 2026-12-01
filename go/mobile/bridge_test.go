@@ -526,6 +526,11 @@ func TestSebutanDigantiNama(t *testing.T) {
 	if m.pesan.Teks != harap {
 		t.Fatalf("teks sebutan = %q, harap %q", m.pesan.Teks, harap)
 	}
+	// Daftar orang yang di-tag ikut disimpan supaya UI bisa menyorot
+	// dan membuka kontaknya. Dicatat SEKALI walau disebut dua kali.
+	if len(m.pesan.Sebutan) != 1 || m.pesan.Sebutan[0].JID != lid || m.pesan.Sebutan[0].Nama != "Budi" {
+		t.Fatalf("sebutan tersimpan = %+v", m.pesan.Sebutan)
+	}
 
 	// Nama belum dikenal: nomornya dibiarkan, bukan diganti "+62...".
 	m2 := &pesanMasuk{
@@ -559,18 +564,42 @@ func TestSebutanKeluarNamaJadiNomor(t *testing.T) {
 		t.Fatalf("simpanAnggota: %v", err)
 	}
 
-	teks, jids := b.sebutanDalamText(g, "@Budi Santoso halo @Budi dan @6281000000003")
+	teks, sebutan := b.sebutanDalamText(g, "@Budi Santoso halo @Budi dan @6281000000003")
 	const harap = "@6281000000002 halo @6281000000001 dan @6281000000003"
 	if teks != harap {
 		t.Fatalf("teks tag = %q, harap %q", teks, harap)
 	}
+	jids := jidsDari(sebutan)
 	if len(jids) != 3 || jids[0] != santoso || jids[1] != budi || jids[2] != tanpaNama {
 		t.Fatalf("jids = %v", jids)
 	}
+	// Nama untuk sorotan di gelembung = nama yang diketik pengguna.
+	if len(sebutan) != 3 || sebutan[0].Nama != "Budi Santoso" || sebutan[1].Nama != "Budi" {
+		t.Fatalf("sebutan = %+v", sebutan)
+	}
 
 	// Bukan grup: tidak ada anggota, teks harus utuh.
-	if teks2, jids2 := b.sebutanDalamText("6281@s.whatsapp.net", "hai @Budi"); teks2 != "hai @Budi" || len(jids2) != 0 {
-		t.Fatalf("tag di luar grup berubah: %q %v", teks2, jids2)
+	if teks2, s2 := b.sebutanDalamText("6281@s.whatsapp.net", "hai @Budi"); teks2 != "hai @Budi" || len(s2) != 0 {
+		t.Fatalf("tag di luar grup berubah: %q %v", teks2, s2)
+	}
+}
+
+// Pesan lama terlanjur menyimpan "@<nomor>" tanpa daftar sebutan.
+// Penambal harus menggantinya dengan nama dan mencatat orangnya.
+func TestSebutanLamaDiperbaiki(t *testing.T) {
+	b := bridgeUji(t)
+	const rasya = "179959146520823@lid"
+	// Nama hanya ada di baris chat (kasus nyata: baris `kontak` belum
+	// ada, sedangkan `chat` sudah bernama dari buku alamat).
+	if err := b.store.simpanChat(rasya, "Rasya", "", 0); err != nil {
+		t.Fatalf("simpanChat: %v", err)
+	}
+	teks, sb := b.sebutanDariNomor("@179959146520823 suruh udahan")
+	if teks != "@Rasya suruh udahan" {
+		t.Fatalf("teks = %q", teks)
+	}
+	if len(sb) != 1 || sb[0].JID != rasya || sb[0].Nama != "Rasya" {
+		t.Fatalf("sebutan = %+v", sb)
 	}
 }
 

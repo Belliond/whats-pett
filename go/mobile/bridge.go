@@ -263,6 +263,11 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 	// data yang mungkin baru saja ditutup karena gagal menyambung.
 	go b.cadangkanKalauPerlu()
 
+	// Pesan lama yang masih menampilkan tag sebagai angka diperbaiki
+	// di latar: tidak boleh menahan layar mulai, dan hasilnya hanya
+	// terlihat setelah daftar pesan dimuat ulang.
+	go b.perbaikiSebutanLama()
+
 	b.mulaiServerQR()
 	return b, nil
 }
@@ -1368,6 +1373,7 @@ func (b *Bridge) rapikanSebutan(m *pesanMasuk) {
 		return
 	}
 	nama := make(map[string]string, len(m.sebutan)*2)
+	pasangan := make(map[string]Sebutan, len(m.sebutan)*2)
 	for _, jid := range m.sebutan {
 		k := kunciKontak(jid)
 		// Teks sering memakai bentuk JID yang berbeda dari daftar
@@ -1388,21 +1394,39 @@ func (b *Bridge) rapikanSebutan(m *pesanMasuk) {
 			if n = b.namaTerbaik(x); n != "" {
 				break
 			}
+			// Sumber terakhir: nama percakapan yang sudah tersimpan.
+			// Sebagian orang punya baris `chat` bernama tapi tidak
+			// punya baris `kontak`, sehingga tanpa ini tag mereka
+			// tetap tampil sebagai deretan angka.
+			if b.store != nil {
+				if c := b.store.namaChat(x); c != "" && !namaTersamar(c) {
+					n = c
+					break
+				}
+			}
 		}
 		if n == "" {
 			// Nama belum dikenal: biarkan nomornya tampil. Lebih
 			// jujur daripada diganti "+62..." atau "Seseorang".
 			continue
 		}
+		sb := Sebutan{JID: jid, Nama: n}
 		for _, x := range bentuk {
 			nama[penggunaJID(x)] = n
+			pasangan[penggunaJID(x)] = sb
 		}
 	}
 	if len(nama) == 0 {
 		return
 	}
+	var hasil []Sebutan
+	dipakai := make(map[string]bool, len(m.sebutan))
 	ganti := func(s string) string {
 		if n := nama[s[1:]]; n != "" {
+			if sb, ok := pasangan[s[1:]]; ok && !dipakai[sb.JID] {
+				dipakai[sb.JID] = true
+				hasil = append(hasil, sb)
+			}
 			return "@" + n
 		}
 		return s
@@ -1413,6 +1437,7 @@ func (b *Bridge) rapikanSebutan(m *pesanMasuk) {
 	if strings.Contains(m.pesan.BalasTeks, "@") {
 		m.pesan.BalasTeks = polaSebutan.ReplaceAllStringFunc(m.pesan.BalasTeks, ganti)
 	}
+	m.pesan.Sebutan = hasil
 }
 
 // penggunaJID mengembalikan bagian sebelum "@" sebuah JID.
@@ -1421,6 +1446,85 @@ func penggunaJID(jid string) string {
 		return jid[:i]
 	}
 	return jid
+}
+
+// perbaikiSebutanLama menambal pesan LAMA yang masih menampilkan tag
+// sebagai deretan angka.
+//
+// Pesan yang masuk sebelum daftar `sebutan` disimpan terlanjur memuat
+// "@<nomor>" di teksnya, dan daftar orang yang di-tag ikut hilang.
+// Nomornya karena itu dicocokkan lewat nama yang tersimpan.
+//
+// Dijalankan sekali di latar saat aplikasi mulai. Baris yang namanya
+// belum dikenal sengaja dibiarkan: ia dicoba lagi pada start
+// berikutnya, jadi begitu nama orangnya tersimpan, tag-nya ikut rapi.
+func (b *Bridge) perbaikiSebutanLama() {
+	if b.store == nil {
+		return
+	}
+	// Baris dikumpulkan DULU: basis data hanya punya satu koneksi,
+	// jadi meng-update saat `rows` masih terbuka akan menggantung.
+	type baris struct {
+		chat, id, teks string
+	}
+	var daftar []baris
+	rows, err := b.store.db.Query(`
+		select chat_jid, id, coalesce(teks, '')
+		  from pesan
+		 where sebutan is null and teks like '%@%'`)
+	if err != nil {
+		return
+	}
+	for rows.Next() {
+		var r baris
+		if err := rows.Scan(&r.chat, &r.id, &r.teks); err != nil {
+			rows.Close()
+			return
+		}
+		daftar = append(daftar, r)
+	}
+	rows.Close()
+	for _, r := range daftar {
+		teks, sebutan := b.sebutanDariNomor(r.teks)
+		if teks == r.teks && len(sebutan) == 0 {
+			continue
+		}
+		_ = b.store.perbaruiSebutan(r.chat, r.id, teks, sebutan)
+	}
+}
+
+// sebutanDariNomor mengganti setiap "@<nomor/LID>" di teks dengan nama
+// yang tersimpan, sekaligus mengembalikan daftar orangnya.
+func (b *Bridge) sebutanDariNomor(teks string) (string, []Sebutan) {
+	if !strings.Contains(teks, "@") {
+		return teks, nil
+	}
+	var hasil []Sebutan
+	dipakai := map[string]bool{}
+	ganti := func(s string) string {
+		nomor := s[1:]
+		// Nomor bisa berupa nomor telepon atau LID; coba kedua
+		// bentuknya karena teks hanya menyimpan angka.
+		for _, server := range []string{types.DefaultUserServer, types.HiddenUserServer} {
+			jid := nomor + "@" + server
+			n := b.namaTerbaik(jid)
+			if n == "" && b.store != nil {
+				if c := b.store.namaChat(jid); c != "" && !namaTersamar(c) {
+					n = c
+				}
+			}
+			if n == "" || namaTersamar(n) {
+				continue
+			}
+			if !dipakai[jid] {
+				dipakai[jid] = true
+				hasil = append(hasil, Sebutan{JID: jid, Nama: n})
+			}
+			return "@" + n
+		}
+		return s
+	}
+	return polaSebutan.ReplaceAllStringFunc(teks, ganti), hasil
 }
 
 // konteks mengembalikan ContextInfo pesan: kutipan balasan, daftar
