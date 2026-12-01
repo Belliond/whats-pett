@@ -269,6 +269,10 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 	// terlihat setelah daftar pesan dimuat ulang.
 	go b.perbaikiSebutanLama()
 
+	// Status yang lewat 24 jam sudah tidak ditampilkan; berkas
+	// medianya ikut dibuang supaya penyimpanan tidak menumpuk.
+	go b.bersihkanStatusLama()
+
 	b.mulaiServerQR()
 	return b, nil
 }
@@ -1094,8 +1098,10 @@ func (b *Bridge) simpan(m *pesanMasuk) bool {
 	return ubah
 }
 
-// simpanStatus mencatat satu pembaruan status di tabel status.
-// Status sengaja tidak menyentuh tabel chat/pesan.
+// simpanStatus mencatat satu pembaruan status. Status menumpang
+// tabel `pesan` (chat_jid `status@broadcast`) supaya mesin media yang
+// sudah ada langsung bekerja, tetapi TIDAK membuat baris `chat`
+// sehingga tidak pernah muncul di daftar percakapan.
 func (b *Bridge) simpanStatus(v *events.Message) {
 	m := petakanPesan(v)
 	if m == nil {
@@ -1114,8 +1120,22 @@ func (b *Bridge) simpanStatus(v *events.Message) {
 	if p.Nama == "" {
 		p.Nama = v.Info.PushName
 	}
-	_ = b.store.simpanStatus(p)
-	b.emitUpdate("status@broadcast")
+	if _, err := b.store.simpanStatus(p); err != nil {
+		return
+	}
+	// Bahan unduhan WAJIB ikut disimpan, jalur yang sama dengan
+	// pesan biasa. Tanpa kunci ini media status tidak akan pernah
+	// bisa diunduh ulang kalau unduhan pertama gagal.
+	if m.kunci != nil && !m.kunci.kosong() {
+		_ = b.store.simpanMediaInfo(chatStatus, p.ID,
+			p.MediaMime, p.MediaNama, p.MediaUkuran, m.kunci)
+	}
+	if m.muat != nil {
+		// ponytail: status diunduh begitu masuk; kalau kuota jadi
+		// masalah, pindahkan ke "unduh saat tab Status dibuka".
+		go b.unduhDanSimpan(p, m.muat)
+	}
+	b.emitUpdate(chatStatus)
 }
 
 // perbaruiCuplikan menyegarkan cuplikan daftar chat setelah
@@ -1746,7 +1766,12 @@ func (b *Bridge) unduhDanSimpan(p Pesan, muat any) {
 	}
 
 	_ = b.store.setMedia(p.ChatJID, p.ID, p.MediaMime, nama, int64(len(data)), p.SekaliLihat)
-	b.perbaruiCuplikan(p.ChatJID)
+	// Status tidak punya baris chat: memperbarui cuplikan justru
+	// MEMBUAT baris `chat` untuk `status@broadcast`, lalu status
+	// muncul di daftar percakapan. Lewati.
+	if p.ChatJID != chatStatus {
+		b.perbaruiCuplikan(p.ChatJID)
+	}
 	b.emitUpdate(p.ChatJID)
 }
 
@@ -1932,11 +1957,13 @@ func (b *Bridge) selaraskanSekali() {
 	}()
 }
 
-// DaftarStatus mengembalikan pembaruan status (terbaru dulu).
-// Status disimpan terpisah dari chat, jadi tidak pernah muncul di
-// daftar percakapan.
+// DaftarStatus mengembalikan pembaruan status yang belum kedaluwarsa
+// (24 jam terakhir), urut lama->baru.
+//
+// Status disimpan di tabel `pesan` tetapi tanpa baris `chat`, jadi
+// tidak pernah muncul di daftar percakapan.
 func (b *Bridge) DaftarStatus() (string, error) {
-	ps, err := b.store.daftarStatus()
+	ps, err := b.store.daftarStatus(time.Now().Add(-umurStatus).UnixMilli())
 	if err != nil {
 		return "", err
 	}
@@ -1947,9 +1974,11 @@ func (b *Bridge) DaftarStatus() (string, error) {
 		if ps[i].Nama != "" {
 			continue
 		}
-		ps[i].Nama = b.store.namaKontak(ps[i].Pengirim)
-		if ps[i].Nama == "" {
+		if ps[i].Nama = b.store.namaKontak(ps[i].Pengirim); ps[i].Nama == "" {
 			ps[i].Nama = b.store.namaPesanUntuk(ps[i].Pengirim)
+		}
+		if ps[i].Nama == "" {
+			ps[i].Nama = b.namaLintasJID(ps[i].Pengirim)
 		}
 	}
 	return jadian(ps)

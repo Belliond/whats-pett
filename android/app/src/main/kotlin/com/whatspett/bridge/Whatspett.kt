@@ -96,6 +96,8 @@ data class Pesan(
     val pratinjau: Pratinjau? = null,
     /** Orang yang di-tag di teks ("@nama"); jid untuk membuka kontak. */
     val sebutan: List<Sebutan> = emptyList(),
+    /** Sudah ditonton (hanya bermakna untuk pembaruan status). */
+    val dibaca: Boolean = false,
 )
 
 @Serializable
@@ -1380,6 +1382,35 @@ object Whatspett : Listener {
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengubah status") }
             muatProfil()
         }
+    }
+
+    /** Kirim status teks. [warna] ARGB, [font] gaya WhatsApp. */
+    fun kirimStatusTeks(teks: String, warna: Long, font: Long) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.kirimStatusTeks(teks, warna, font) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengirim status") }
+            muatStatus()
+        }
+    }
+
+    /** Kirim status gambar/video dari berkas lokal. */
+    fun kirimStatusMedia(berkas: String, jenis: String, teks: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching {
+                // Pemilih galeri memberi `content://…`; Go hanya
+                // bisa membaca jalur biasa.
+                b.kirimStatusMedia(siapkanBerkas(berkas, jenis), jenis, teks)
+            }.onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengirim status") }
+            muatStatus()
+        }
+    }
+
+    /** Tandai satu pembaruan status sudah ditonton. */
+    fun tandaiStatusDibaca(pengirim: String, id: String) {
+        val b = jembatan ?: return
+        scope.launch { runCatching { b.tandaiStatusDibaca(pengirim, id) } }
     }
 
     /** Mengganti nama tampilan (push name) akun ini. */

@@ -108,7 +108,7 @@ func TestMigrasiSemuaKolomTambahan(t *testing.T) {
 	if _, err := st2.berbintang(10); err != nil {
 		t.Errorf("berbintang: %v", err)
 	}
-	if _, err := st2.daftarStatus(); err != nil {
+	if _, err := st2.daftarStatus(0); err != nil {
 		t.Errorf("daftarStatus: %v", err)
 	}
 }

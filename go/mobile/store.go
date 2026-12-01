@@ -105,6 +105,9 @@ type Pesan struct {
 	// disorot biru. Disimpan supaya sorotan tetap ada setelah
 	// aplikasi dibuka ulang.
 	Sebutan []Sebutan `json:"sebutan,omitempty"`
+	// Dibaca menandai pembaruan status yang sudah dilihat. Hanya
+	// bermakna untuk baris ber-chat_jid `status@broadcast`.
+	Dibaca bool `json:"dibaca,omitempty"`
 }
 
 // Sebutan adalah satu orang yang di-tag di dalam teks pesan.
@@ -315,21 +318,6 @@ var skema = []string{
 	`create index if not exists idx_poll_vote on poll_vote (chat_jid, pesan_id)`,
 	`create index if not exists idx_anggota on anggota_grup (chat_jid)`,
 
-	// Status (pembaruan) disimpan TERPISAH dari chat. Dulu status
-	// orang ditulis ke tabel `pesan` dengan chat_jid
-	// `status@broadcast`, sehingga ikut muncul di daftar chat.
-	`create table if not exists status (
-		pengirim   text not null,
-		id         text not null,
-		waktu      integer not null default 0,
-		jenis      text not null default 'teks',
-		teks       text,
-		media_mime text,
-		media_nama text,
-		dari_saya  integer not null default 0,
-		primary key (pengirim, id)
-	)`,
-
 	// pasangan_jid mencatat bahwa dua bentuk JID adalah ORANG YANG
 	// SAMA: nomor telepon (`6281@s.whatsapp.net`) dan LID
 	// (`1041@lid`).
@@ -368,13 +356,15 @@ var migrasi = []string{
 	`update pesan set jenis = 'teks'
 	  where jenis = 'lain' and coalesce(teks, '') <> ''`,
 
-	// Status lama sempat tersimpan sebagai percakapan
-	// `status@broadcast`. Pindahkan isinya ke tabel status, lalu
-	// buang percakapan semu itu supaya tidak lagi tampil di chat.
-	`insert or ignore into status (pengirim, id, waktu, jenis, teks, media_mime, media_nama, dari_saya)
-	   select pengirim, id, waktu, jenis, teks, media_mime, media_nama, dari_saya
-	     from pesan where chat_jid = 'status@broadcast'`,
-	`delete from pesan where chat_jid = 'status@broadcast'`,
+	// Status (pembaruan) kini disimpan di tabel `pesan` dengan
+	// chat_jid`status@broadcast`, tanpa baris `chat`. Dulu baris
+	// status dipindahkan ke tabel `status` dan DIHAPUS dari `pesan`
+	// pada setiap pembukaan basis data; akibatnya media status tidak
+	// pernah punya bahan unduhan dan status yang baru masuk ikut
+	// terhapus saat aplikasi dibuka ulang. Migrasi itu dihapus.
+	//
+	// Baris `chat` semu sisa versi lama tetap dibuang supaya tidak
+	// muncul di daftar percakapan.
 	`delete from chat where jid = 'status@broadcast'`,
 }
 
@@ -443,6 +433,10 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	// ini, "@nama" hanya bisa ditampilkan sebagai teks biasa —
 	// tidak bisa disorot biru atau dibuka kontaknya.
 	{"pesan", "sebutan", "text"},
+	// Sudah dilihat untuk baris status (`status@broadcast`). Cincin
+	// di tab Status memakai ini untuk membedakan pembaruan baru dan
+	// yang sudah ditonton.
+	{"pesan", "status_dibaca", "integer not null default 0"},
 }
 
 // adaKolom melaporkan apakah `tabel`.`kolom` sudah ada.
@@ -651,42 +645,80 @@ func (s *Store) daftarChat() ([]Chat, error) {
 	return gabungChat(out, s.petaPasangan()), nil
 }
 
-// simpanStatus mencatat satu pembaruan status. Status TIDAK
-// menyentuh tabel chat sama sekali.
-func (s *Store) simpanStatus(p Pesan) error {
-	_, err := s.db.Exec(`
-		insert into status (pengirim, id, waktu, jenis, teks, media_mime, media_nama, dari_saya)
-		values (?, ?, ?, ?, ?, ?, ?, ?)
-		on conflict(pengirim, id) do update set
-			waktu = excluded.waktu, jenis = excluded.jenis, teks = excluded.teks,
-			media_mime = excluded.media_mime, media_nama = excluded.media_nama`,
-		p.Pengirim, p.ID, p.Waktu, p.Jenis, p.Teks, p.MediaMime, p.MediaNama, b2i(p.DariSaya))
-	return err
+// simpanStatus mencatat satu pembaruan status di tabel `pesan`
+// dengan chat_jid `status@broadcast`.
+//
+// Status sengaja TIDAK membuat baris `chat`, jadi tidak pernah muncul
+// di daftar percakapan. Menumpang tabel `pesan` membuat semua mesin
+// media (kunci unduhan, berkas lokal, MIME) langsung bekerja untuk
+// status tanpa jalur kedua yang harus dijaga terpisah.
+func (s *Store) simpanStatus(p Pesan) (bool, error) {
+	p.ChatJID = chatStatus
+	return s.simpanPesan(p, p.Diteruskan)
 }
 
-// daftarStatus mengembalikan seluruh status, terbaru dulu.
-func (s *Store) daftarStatus() ([]Pesan, error) {
-	rows, err := s.db.Query(`
-		select pengirim, id, waktu, jenis, coalesce(teks, ''),
-		       coalesce(media_mime, ''), coalesce(media_nama, ''), dari_saya
-		  from status order by waktu desc`)
+// chatStatus adalah ID percakapan semu tempat WhatsApp mengirim
+// pembaruan status.
+const chatStatus = "status@broadcast"
+
+// daftarStatus mengembalikan status yang belum kedaluwarsa, urut
+// LAMA->BARU supaya pemutar menampilkan dari yang paling tua.
+func (s *Store) daftarStatus(sejak int64) ([]Pesan, error) {
+	rows, err := s.db.Query(`select `+kolomTampil+`
+		  from pesan p
+		 where p.chat_jid = ? and p.waktu >= ?
+		 order by p.waktu asc
+		 limit 1000`, chatStatus, sejak)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	out := make([]Pesan, 0, 16)
+	out := make([]Pesan, 0, 32)
 	for rows.Next() {
-		var p Pesan
-		var dariSaya int
-		if err := rows.Scan(&p.Pengirim, &p.ID, &p.Waktu, &p.Jenis,
-			&p.Teks, &p.MediaMime, &p.MediaNama, &dariSaya); err != nil {
+		p, err := bacaPesan(rows)
+		if err != nil {
 			return nil, err
 		}
-		p.DariSaya = dariSaya == 1
+		p.ChatJID = chatStatus
 		out = append(out, p)
 	}
 	return out, rows.Err()
+}
+
+// tandaiStatusDibaca menandai satu pembaruan sudah ditonton.
+func (s *Store) tandaiStatusDibaca(pengirim, id string) error {
+	_, err := s.db.Exec(`
+		update pesan set status_dibaca = 1
+		 where chat_jid = ? and id = ? and pengirim = ?`, chatStatus, id, pengirim)
+	return err
+}
+
+// hapusStatusKedaluwarsa membuang baris status yang lebih tua dari
+// batas, lalu mengembalikan nama berkas medianya supaya pemanggil
+// bisa ikut menghapusnya dari disk.
+func (s *Store) hapusStatusKedaluwarsa(sejak int64) ([]string, error) {
+	rows, err := s.db.Query(`
+		select coalesce(media_berkas, '')
+		  from pesan
+		 where chat_jid = ? and waktu < ?`, chatStatus, sejak)
+	if err != nil {
+		return nil, err
+	}
+	var berkas []string
+	for rows.Next() {
+		var b string
+		if err := rows.Scan(&b); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		if b != "" {
+			berkas = append(berkas, b)
+		}
+	}
+	rows.Close()
+	_, err = s.db.Exec(`delete from pesan where chat_jid = ? and waktu < ?`, chatStatus, sejak)
+	return berkas, err
 }
 
 // setSematan menyematkan percakapan di atas daftar chat.
@@ -1143,7 +1175,7 @@ const kolomTampil = `
 	coalesce(p.lintang, 0), coalesce(p.bujur, 0), coalesce(p.vcard, ''),
 	case when p.dihapus = 1 or p.sekali_lihat = 1 then null
 	     else p.pratinjau end,
-	p.sebutan`
+	p.sebutan, p.status_dibaca`
 
 func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var p Pesan
@@ -1156,6 +1188,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var vcard string
 	var pratinjau sql.NullString
 	var sebutan sql.NullString
+	var dibaca int
 
 	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
 		&p.Jenis, &p.Teks,
@@ -1163,7 +1196,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		&berkas, &mime, &nama, &ukuran,
 		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
 		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
-		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan)
+		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan, &dibaca)
 	if err != nil {
 		return p, err
 	}
@@ -1196,6 +1229,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	if sebutan.Valid && sebutan.String != "" {
 		_ = json.Unmarshal([]byte(sebutan.String), &p.Sebutan)
 	}
+	p.Dibaca = dibaca == 1
 	return p, nil
 }
 

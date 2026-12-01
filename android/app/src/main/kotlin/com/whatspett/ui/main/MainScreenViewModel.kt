@@ -180,6 +180,17 @@ class MainScreenViewModel : ViewModel() {
     fun muatBerbintang() = Whatspett.muatBerbintang()
     fun muatStatus() = Whatspett.muatStatus()
 
+    // ---------------- Status (pembaruan) ----------------
+
+    fun kirimStatusTeks(teks: String, warna: Long, font: Long) =
+        Whatspett.kirimStatusTeks(teks, warna, font)
+
+    fun kirimStatusMedia(berkas: String, jenis: String, teks: String) =
+        Whatspett.kirimStatusMedia(berkas, jenis, teks)
+
+    fun tandaiStatusDibaca(pengirim: String, id: String) =
+        Whatspett.tandaiStatusDibaca(pengirim, id)
+
     // ---------------- Info pesan ----------------
 
     fun muatInfoPesan(jid: String, id: String) = Whatspett.muatInfoPesan(jid, id)

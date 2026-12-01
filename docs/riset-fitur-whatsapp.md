@@ -412,6 +412,49 @@ Satuan uji: `TestSebutanLamaDiKutipanDiperbaiki`. Terverifikasi di
 perangkat: kutipan kini menampilkan "Merdi anak Syamsudin" dan
 "@Raja anak Subekti", bukan angka.
 
+### Batch 16 - Tab Status seperti WhatsApp
+
+Keluhannya: tab Status hanya berupa daftar datar tanpa cincin, tanpa
+penampil layar penuh, dan media status tidak pernah bisa diputar.
+
+Penyebab utamanya ada di penyimpanan. Status dulu ditulis ke tabel
+`status` tersendiri, lalu **dihapus** dari tabel `pesan` pada setiap
+pembukaan basis data. Akibatnya bahan unduhan (`media_kunci`,
+`direct_path`, `file_sha256`) hilang: status media tidak akan pernah
+bisa diunduh, sama seperti bug stiker dulu.
+
+Perbaikan:
+
+1. **Status menumpang tabel `pesan`** dengan `chat_jid =
+   'status@broadcast'`, tanpa membuat baris `chat`. Semua mesin media
+   yang sudah ada (kunci unduhan, berkas lokal, MIME) langsung bekerja,
+   sedangkan daftar percakapan tetap bersih karena `daftarChat` hanya
+   membaca tabel `chat`. Migrasi lama yang memindahkan lalu menghapus
+   baris status dibuang; sisanya hanya `delete from chat` untuk membuang
+   baris semu versi lama.
+2. **`status_dibaca`** ditambahkan ke `pesan` untuk membedakan pembaruan
+   baru dan yang sudah ditonton. Status yang lewat 24 jam disaring saat
+   dimuat dan disapu beserta berkas medianya saat aplikasi mulai.
+3. **Media status diunduh otomatis** lewat `unduhDanSimpan` yang sama
+   dengan pesan biasa, dan `perbaruiCuplikan` sengaja dilewati supaya
+   status tidak pernah membuat baris chat.
+4. **Pengirim**: `KirimStatusTeks`/`KirimStatusMedia` memakai
+   `SendMessage(ctx, types.StatusBroadcastJID, …)`. whatsmeow menghitung
+   daftar penerima sendiri, jadi tidak perlu `statusJidList` seperti di
+   Baileys.
+5. **Menonton**: `TandaiStatusDibaca` menulis tanda lokal lebih dulu
+   (cincin langsung berubah) lalu mengirim `MarkRead` ke
+   `status@broadcast` dengan pengirim sebagai argumen `sender`.
+6. **UI**: tab Status bergaya WhatsApp — kartu "Status saya", bagian
+   "Pembaruan terkini" (cincin gradasi) dan "Sudah dilihat" (cincin
+   kelabu), penampil layar penuh dengan bilah progres tersegmen, ketuk
+   kiri/kanan, tahan untuk jeda, geser bawah untuk menutup, serta dialog
+   "Buat status" dengan pilihan warna dan gaya huruf.
+
+Satuan uji: `TestStatusTersimpanTanpaBarisChat` mengunci tiga hal —
+status tersimpan di `pesan`, tidak muncul di `daftarChat`, dan tersaring
+setelah 24 jam.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug
@@ -423,8 +466,10 @@ diam-diam):
 - **Jembatan HTTP lokal** (`127.0.0.1:8770`) tanpa token. Hanya
   mendengarkan di loopback, tetapi aplikasi lain di perangkat yang sama
   bisa memanggilnya. Autentikasi token belum ada.
-- **Status/story**: hanya dibaca. Pencabutan (revoke) belum ditangani
-  dan media status tidak disimpan ke berkas.
+- **Status/story**: pencabutan (revoke) belum ditangani, dan status teks
+  yang diterima selalu digambar di atas gradasi bawaan — warna latar
+  pilihan pengirim tidak ikut tersimpan. Balasan status dan daftar
+  penonton juga belum ada.
 - **Tautan di gelembung belum bisa diketuk** (belum ada linkify).
 - **Kiriman teks bertautan** tidak menghasilkan kartu pratinjau tautan
   (thumbnail belum dibuat untuk tautan yang kita kirim).

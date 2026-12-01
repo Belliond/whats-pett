@@ -46,6 +46,10 @@ func (b *Bridge) daftarkanAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/grup-ubah", b.apiGrupUbah)
 	mux.HandleFunc("/api/blokir-ubah", b.apiBlokirUbah)
 	mux.HandleFunc("/api/status-saya", b.apiStatusSaya)
+	mux.HandleFunc("/api/status", b.apiStatus)
+	mux.HandleFunc("/api/kirim-status", b.apiKirimStatus)
+	mux.HandleFunc("/api/kirim-status-media", b.apiKirimStatusMedia)
+	mux.HandleFunc("/api/status-dibaca", b.apiStatusDibaca)
 	mux.HandleFunc("/api/cek-nomor", b.apiCekNomor)
 	mux.HandleFunc("/api/cari", b.apiCari)
 	mux.HandleFunc("/api/berbintang", b.apiBerbintang)
@@ -664,6 +668,66 @@ func (b *Bridge) apiStatusSaya(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := b.SetStatus(r.FormValue("teks")); err != nil {
+		jawabGalat(w, http.StatusBadRequest, err)
+		return
+	}
+	jawabOK(w, nil)
+}
+
+// apiStatus mengembalikan pembaruan status yang belum kedaluwarsa.
+func (b *Bridge) apiStatus(w http.ResponseWriter, _ *http.Request) {
+	s, err := b.DaftarStatus()
+	if err != nil {
+		jawabGalat(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(s))
+}
+
+// apiKirimStatus mengunggah status teks. `warna` boleh heksadesimal
+// ("#1FA15A" atau "0xFF1FA15A"); `font` angka gaya WhatsApp.
+func (b *Bridge) apiKirimStatus(w http.ResponseWriter, r *http.Request) {
+	if !butuhPost(w, r) {
+		return
+	}
+	warna := uint32(0xFF1FA15A)
+	if v := strings.TrimPrefix(r.FormValue("warna"), "#"); v != "" {
+		if n, err := strconv.ParseUint(strings.TrimPrefix(v, "0x"), 16, 64); err == nil {
+			warna = uint32(n)
+		}
+	}
+	id, err := b.KirimStatusTeks(r.FormValue("teks"), int64(warna), angka(r, "font", 0))
+	if err != nil {
+		jawabGalat(w, http.StatusBadRequest, err)
+		return
+	}
+	jawabOK(w, map[string]any{"id": id})
+}
+
+// apiKirimStatusMedia mengunggah status gambar/video dari berkas
+// lokal. Dipakai untuk pengujian; aplikasi memanggil jembatan
+// langsung.
+func (b *Bridge) apiKirimStatusMedia(w http.ResponseWriter, r *http.Request) {
+	if !butuhPost(w, r) {
+		return
+	}
+	id, err := b.KirimStatusMedia(
+		r.FormValue("berkas"), r.FormValue("jenis"), r.FormValue("teks"))
+	if err != nil {
+		jawabGalat(w, http.StatusBadRequest, err)
+		return
+	}
+	jawabOK(w, map[string]any{"id": id})
+}
+
+// apiStatusDibaca menandai satu pembaruan status sudah ditonton.
+func (b *Bridge) apiStatusDibaca(w http.ResponseWriter, r *http.Request) {
+	if !butuhPost(w, r) {
+		return
+	}
+	if err := b.TandaiStatusDibaca(
+		r.FormValue("pengirim"), r.FormValue("id")); err != nil {
 		jawabGalat(w, http.StatusBadRequest, err)
 		return
 	}
