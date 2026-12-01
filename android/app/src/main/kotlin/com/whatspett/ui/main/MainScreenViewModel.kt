@@ -108,6 +108,8 @@ class MainScreenViewModel : ViewModel() {
 
     fun muatInfoGrup(jid: String) = Whatspett.muatInfoGrup(jid)
 
+    fun muatTagGrup(jid: String) = Whatspett.muatTagGrup(jid)
+
     fun ubahGrup(jid: String, apa: String, nilai: String) = Whatspett.ubahGrup(jid, apa, nilai)
 
     fun ubahPesertaGrup(jid: String, aksi: String, peserta: List<String>) =

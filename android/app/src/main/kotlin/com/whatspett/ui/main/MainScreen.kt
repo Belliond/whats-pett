@@ -140,9 +140,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -291,6 +293,7 @@ fun MainScreen(
         onBersihkanGalat = viewModel::bersihkanGalat,
         onGalat = viewModel::tampilkanGalat,
         onMuatInfoGrup = viewModel::muatInfoGrup,
+        onMuatTagGrup = viewModel::muatTagGrup,
         onUbahGrup = viewModel::ubahGrup,
         onUbahPeserta = viewModel::ubahPesertaGrup,
         onBuatGrup = viewModel::buatGrup,
@@ -356,6 +359,7 @@ private fun Isi(
     onBersihkanGalat: () -> Unit,
     onGalat: (String) -> Unit,
     onMuatInfoGrup: (String) -> Unit,
+    onMuatTagGrup: (String) -> Unit,
     onUbahGrup: (String, String, String) -> Unit,
     onUbahPeserta: (String, String, List<String>) -> Unit,
     onBuatGrup: (String, List<String>) -> Unit,
@@ -494,6 +498,7 @@ private fun Isi(
                     onBisu = onBisu,
                     onBersihkanGalat = onBersihkanGalat,
                     onMuatInfoGrup = onMuatInfoGrup,
+                    onMuatTagGrup = onMuatTagGrup,
                     onUbahGrup = onUbahGrup,
                     onUbahPeserta = onUbahPeserta,
                     onKeluarGrup = onKeluarGrup,
@@ -2926,6 +2931,7 @@ private fun Percakapan(
     onBisu: (String, Boolean) -> Unit,
     onBersihkanGalat: () -> Unit,
     onMuatInfoGrup: (String) -> Unit,
+    onMuatTagGrup: (String) -> Unit,
     onUbahGrup: (String, String, String) -> Unit,
     onUbahPeserta: (String, String, List<String>) -> Unit,
     onKeluarGrup: (String) -> Unit,
@@ -3586,18 +3592,12 @@ private fun Percakapan(
         // perlu. ponytail: cukup ujung teks, tambah TextFieldValue kalau
         // pengguna mengeluh soal itu.
         val tokenTag = teks.takeLastWhile { !it.isWhitespace() }.takeIf { it.startsWith("@") }.orEmpty()
-        val anggotaTag = if (grup) {
-            k.infoGrup?.takeIf { it.jid == jid }?.anggota.orEmpty()
-        } else {
-            emptyList()
-        }
-        var tagDimuat by remember(jid) { mutableStateOf(false) }
+        val anggotaTag = if (grup) k.anggotaTag else emptyList()
         LaunchedEffect(jid, tokenTag) {
-            // Anggota grup dimuat sekali per chat, saat "@" pertama diketik.
-            if (tokenTag.isNotEmpty() && !tagDimuat && anggotaTag.isEmpty()) {
-                tagDimuat = true
-                onMuatInfoGrup(jid)
-            }
+            // Dibaca dari basis data; kalau kosong, Go menariknya sekali
+            // dari server. Hanya diminta selama daftarnya masih kosong,
+            // jadi tidak membanjiri setiap ketikan.
+            if (tokenTag.isNotEmpty() && anggotaTag.isEmpty()) onMuatTagGrup(jid)
         }
         val q = tokenTag.drop(1)
         val saranTag = if (tokenTag.isEmpty()) {
@@ -5814,6 +5814,14 @@ private fun Komposer(
     onSuara: () -> Unit,
     merekam: Boolean,
 ) {
+    // IME butuh TextFieldValue, bukan String: kalau teks diganti dari
+    // LUAR (sisip "@nama", emoji, isi saat menyunting), kursor harus
+    // ikut pindah ke ujung. Dengan String saja ketikan berikutnya
+    // terselip di posisi lama ("@petrus" + " tes" jadi "@pettesrus").
+    var isi by remember { mutableStateOf(TextFieldValue(nilai, TextRange(nilai.length))) }
+    LaunchedEffect(nilai) {
+        if (isi.text != nilai) isi = TextFieldValue(nilai, TextRange(nilai.length))
+    }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Bottom,
@@ -5840,7 +5848,7 @@ private fun Komposer(
                 }
                 Spacer(Modifier.width(2.dp))
                 Box(Modifier.weight(1f).padding(vertical = 13.dp)) {
-                    if (nilai.isEmpty()) {
+                    if (isi.text.isEmpty()) {
                         Text(
                             "Ketik pesan...",
                             style = MaterialTheme.typography.bodyMedium,
@@ -5848,8 +5856,11 @@ private fun Komposer(
                         )
                     }
                     BasicTextField(
-                        value = nilai,
-                        onValueChange = onUbah,
+                        value = isi,
+                        onValueChange = {
+                            isi = it
+                            onUbah(it.text)
+                        },
                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
                         cursorBrush = SolidColor(W_Langit),
                         maxLines = 5,

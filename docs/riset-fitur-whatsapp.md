@@ -240,11 +240,11 @@ Riset dulu, bukan menebak. Yang ditemukan dari proyek lain:
 
 Yang dipasang di WhatsPett:
 
-- **Saran tag saat mengetik** — di grup saja. Ketik `@` (atau `@bu`),
+- **Saran tag saat mengetik** - di grup saja. Ketik `@` (atau `@bu`),
   muncul sampai enam anggota yang cocok, admin ditandai; mengetik
-  langsung menyisipkan `@<nama> `. Nama diambil dari `daftarAnggota`
-  yang sama dengan layar info grup; dimuat sekali per chat saat `@`
-  pertama diketik (`MuatInfoGrup`).
+  langsung menyisipkan `@<nama> `. Daftar anggota dibaca dari basis data
+  (`DaftarTagGrup`, tanpa jaringan) supaya muncul seketika; kalau basis
+  data belum pernah terisi, ditarik sekali dari server lalu dibaca ulang.
 - **Pengiriman** — `KirimTeks` memetakan `@<nama>` → `@<bagian-JID>`
   dan mengisi `MentionedJID`. Nama terpanjang diproses lebih dulu supaya
   "@Budi Santoso" tidak terpotong "@Budi". Tag yang teksnya sudah
@@ -254,6 +254,13 @@ Yang dipasang di WhatsPett:
   masuk sudah lama mengganti `@<nomor>` jadi nama.
 - Uji: `TestSebutanKeluarNamaJadiNomor` (nama terpanjang, nomor sebagai
   nama, chat non-grup tidak berubah).
+- **Bug yang ketahuan saat uji di perangkat:** menyisipkan `@nama`
+  membuat ketikan berikutnya terselip di posisi lama ("@petrus" + "tes"
+  jadi "@pettesrus"). Penyebabnya `BasicTextField` berbasis `String`:
+  IME menyimpan posisi kursor lama. Kotak ketik sekarang memakai
+  `TextFieldValue` dengan kursor dipindah ke ujung setiap kali teks
+  diganti dari luar (sisip tag, emoji, atau saat menyunting pesan).
+  Jalan yang sama juga membetulkan kursor saat menyunting pesan lama.
 - Batas yang jujur: saran hanya untuk token `@...` di **ujung** teks
   (bukan kursor di tengah), dan `@sebutan` di gelembung belum
   disorot biru seperti WhatsApp.

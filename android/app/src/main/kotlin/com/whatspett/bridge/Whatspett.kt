@@ -302,6 +302,8 @@ data class Keadaan(
     /** Pembaruan status (tab Status), terbaru dulu. */
     val status: List<Pesan> = emptyList(),
     val infoGrup: InfoGrup? = null,
+    /** Anggota grup untuk saran "@sebutan" (basis data, tanpa jaringan). */
+    val anggotaTag: List<AnggotaGrup> = emptyList(),
     /** Permintaan bergabung ke grup yang sedang dibuka. */
     val mintaGabung: List<MintaGabung> = emptyList(),
     /** Pengaturan privasi akun. */
@@ -626,6 +628,7 @@ object Whatspett : Listener {
                 pesan = emptyList(),
                 memuatPesan = false,
                 infoGrup = null,
+                anggotaTag = emptyList(),
                 infoPesanId = "",
                 infoPesan = emptyList(),
                 semat = null,
@@ -1091,6 +1094,29 @@ object Whatspett : Listener {
         scope.launch {
             val hasil = runCatching { json.decodeFromString<InfoGrup>(b.infoGrupJSON(jid)) }.getOrNull()
             if (hasil != null) _keadaan.value = _keadaan.value.copy(infoGrup = hasil)
+        }
+    }
+
+    /** Satu permintaan daftar tag berjalan saja pada satu waktu. */
+    private var tagSedangDimuat = false
+
+    /**
+     * Anggota grup untuk saran "@sebutan". Dibaca dari basis data (tanpa
+     * jaringan), jadi aman dipanggil berkali-kali sambil mengetik.
+     */
+    fun muatTagGrup(jid: String) {
+        val b = jembatan ?: return
+        if (tagSedangDimuat) return
+        tagSedangDimuat = true
+        scope.launch {
+            try {
+                val hasil = runCatching {
+                    json.decodeFromString<List<AnggotaGrup>>(b.daftarTagGrup(jid))
+                }.getOrNull()
+                if (hasil != null) _keadaan.value = _keadaan.value.copy(anggotaTag = hasil)
+            } finally {
+                tagSedangDimuat = false
+            }
         }
     }
 

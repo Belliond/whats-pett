@@ -77,6 +77,36 @@ func (b *Bridge) simpanInfoGrup(info *types.GroupInfo) {
 	b.simpanAnggotaGrup(jid, info.Participants)
 }
 
+// DaftarTagGrup mengembalikan anggota grup untuk saran "@sebutan".
+//
+// Dibaca dari basis data saja supaya saran muncul seketika (tanpa
+// menunggu jaringan). Kalau basis data belum pernah terisi, daftar
+// ditarik sekali dari server lalu dibaca ulang.
+func (b *Bridge) DaftarTagGrup(chat string) (string, error) {
+	if b.store == nil {
+		return "[]", nil
+	}
+	anggota, err := b.store.daftarAnggota(chat)
+	if err != nil {
+		return "", err
+	}
+	if len(anggota) == 0 {
+		if c := b.klien(); c != nil && c.IsLoggedIn() {
+			if tujuan, err := types.ParseJID(chat); err == nil {
+				if info, err := c.GetGroupInfo(context.Background(), tujuan); err == nil {
+					b.simpanAnggotaGrup(chat, info.Participants)
+					anggota, _ = b.store.daftarAnggota(chat)
+				}
+			}
+		}
+	}
+	saya := b.MyJID()
+	for i := range anggota {
+		anggota[i].DariSaya = samaJID(anggota[i].JID, saya)
+	}
+	return jadian(anggota)
+}
+
 // InfoGrupJSON mengembalikan info grup dalam bentuk JSON untuk UI.
 func (b *Bridge) InfoGrupJSON(jid string) (string, error) {
 	c, tujuan, err := b.siapkanKirim(jid)
