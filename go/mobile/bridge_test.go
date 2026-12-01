@@ -501,3 +501,39 @@ func TestPetakanGif(t *testing.T) {
 		t.Fatalf("label gif: %q", labelJenis("gif"))
 	}
 }
+
+// Tag orang di grup: teks WhatsApp hanya memuat nomor/LID, sedangkan
+// namanya ada di contextInfo.mentionedJID. Tanpa penggantian, gelembung
+// menampilkan "@628123456789".
+func TestSebutanDigantiNama(t *testing.T) {
+	b := bridgeUji(t)
+	const pn = "6281000000001@s.whatsapp.net"
+	const lid = "100000000000001@lid"
+	if err := b.store.simpanKontak(Kontak{JID: pn, Nama: "Budi"}); err != nil {
+		t.Fatalf("simpanKontak: %v", err)
+	}
+	if err := b.store.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasangan: %v", err)
+	}
+
+	// Teks menulis NOMOR, daftar sebutan membawa LID (dan sebaliknya).
+	m := &pesanMasuk{
+		pesan:   Pesan{Teks: "@6281000000001 halo @100000000000001, cek @62810000000011"},
+		sebutan: []string{lid},
+	}
+	b.rapikanSebutan(m)
+	const harap = "@Budi halo @Budi, cek @62810000000011"
+	if m.pesan.Teks != harap {
+		t.Fatalf("teks sebutan = %q, harap %q", m.pesan.Teks, harap)
+	}
+
+	// Nama belum dikenal: nomornya dibiarkan, bukan diganti "+62...".
+	m2 := &pesanMasuk{
+		pesan:   Pesan{Teks: "hai @6289999999999"},
+		sebutan: []string{"6289999999999@s.whatsapp.net"},
+	}
+	b.rapikanSebutan(m2)
+	if m2.pesan.Teks != "hai @6289999999999" {
+		t.Fatalf("sebutan tak dikenal berubah: %q", m2.pesan.Teks)
+	}
+}

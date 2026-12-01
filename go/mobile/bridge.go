@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -166,6 +167,11 @@ type pesanMasuk struct {
 	// diunduh (jalur riwayat). Tanpa ini media dari riwayat tidak
 	// akan pernah bisa diunduh — lihat media_unduh.go.
 	kunci *mediaKunci
+	// sebutan adalah JID orang yang DI-TAG di teks pesan
+	// (`contextInfo.mentionedJID`). Teksnya sendiri hanya memuat
+	// nomor/LID, jadi daftar ini yang dipakai menggantinya dengan
+	// nama sebelum disimpan.
+	sebutan []string
 }
 
 // =========================================================
@@ -558,6 +564,7 @@ func (b *Bridge) serapRiwayat(
 				continue
 			}
 
+			b.rapikanSebutan(m)
 			ubah, err := b.store.simpanPesan(m.pesan, m.diteruskan)
 			if err != nil {
 				h.dilewati++
@@ -779,6 +786,7 @@ func (b *Bridge) handleMessage(v *events.Message) {
 			return
 		}
 		// Update baris yang sudah ada (disimpan oleh handleUndecryptable).
+		b.rapikanSebutan(m)
 		_, _ = b.store.simpanPesan(m.pesan, m.diteruskan)
 		if m.kunci != nil && !m.kunci.kosong() {
 			_ = b.store.simpanMediaInfo(m.pesan.ChatJID, m.pesan.ID,
@@ -1036,6 +1044,7 @@ func (b *Bridge) mintaUlangSekali(info types.MessageInfo) {
 }
 
 func (b *Bridge) simpan(m *pesanMasuk) {
+	b.rapikanSebutan(m)
 	p := m.pesan
 	_ = b.store.simpanChat(p.ChatJID, namaChatUntuk(p), cuplikan(p), p.Waktu)
 	_, _ = b.store.simpanPesan(p, m.diteruskan)
@@ -1142,6 +1151,7 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 		out.pesan.BalasPengirim = c.GetParticipant()
 		out.pesan.BalasTeks = teksDari(c.GetQuotedMessage())
 		out.diteruskan = c.GetForwardingScore() > 0
+		out.sebutan = c.GetMentionedJID()
 	}
 
 	switch {
@@ -1285,6 +1295,78 @@ func teksDari(m *waE2E.Message) string {
 		return dm.GetCaption()
 	}
 	return ""
+}
+
+// polaSebutan menangkap token tag di teks WhatsApp: "@" diikuti
+// nomor telepon atau angka LID. Nama yang sudah diganti ("@Budi")
+// tidak cocok, jadi penggantian berulang aman.
+var polaSebutan = regexp.MustCompile(`@(\d{6,})`)
+
+// rapikanSebutan mengganti "@<nomor>" di teks pesan dengan nama
+// orang yang disebut, SEBELUM barisnya disimpan.
+//
+// WhatsApp menaruh JID (nomor telepon atau LID) di dalam teks, dan
+// daftar orangnya di `contextInfo.mentionedJID`. Tanpa penggantian
+// ini gelembung grup menampilkan "@628123456789", padahal WhatsApp
+// menampilkan "@Budi".
+func (b *Bridge) rapikanSebutan(m *pesanMasuk) {
+	if len(m.sebutan) == 0 || m.pesan.Teks == "" || !strings.Contains(m.pesan.Teks, "@") {
+		return
+	}
+	nama := make(map[string]string, len(m.sebutan)*2)
+	for _, jid := range m.sebutan {
+		k := kunciKontak(jid)
+		// Teks sering memakai bentuk JID yang berbeda dari daftar
+		// sebutan: grup ber-LID menulis LID sementara namanya
+		// menempel di nomor telepon, atau sebaliknya. Semua bentuk
+		// orang yang sama didaftarkan ke nama yang sama.
+		bentuk := []string{k}
+		if b.store != nil {
+			if pn := b.store.pasanganPN(k); pn != "" {
+				bentuk = append(bentuk, kunciKontak(pn))
+			}
+			if lid := b.store.pasanganLID(k); lid != "" {
+				bentuk = append(bentuk, kunciKontak(lid))
+			}
+		}
+		n := ""
+		for _, x := range bentuk {
+			if n = b.namaTerbaik(x); n != "" {
+				break
+			}
+		}
+		if n == "" {
+			// Nama belum dikenal: biarkan nomornya tampil. Lebih
+			// jujur daripada diganti "+62..." atau "Seseorang".
+			continue
+		}
+		for _, x := range bentuk {
+			nama[penggunaJID(x)] = n
+		}
+	}
+	if len(nama) == 0 {
+		return
+	}
+	ganti := func(s string) string {
+		if n := nama[s[1:]]; n != "" {
+			return "@" + n
+		}
+		return s
+	}
+	m.pesan.Teks = polaSebutan.ReplaceAllStringFunc(m.pesan.Teks, ganti)
+	// Kutipan balasan ikut membawa token yang sama: pesan yang dikutip
+	// bisa saja men-tag orang yang sama.
+	if strings.Contains(m.pesan.BalasTeks, "@") {
+		m.pesan.BalasTeks = polaSebutan.ReplaceAllStringFunc(m.pesan.BalasTeks, ganti)
+	}
+}
+
+// penggunaJID mengembalikan bagian sebelum "@" sebuah JID.
+func penggunaJID(jid string) string {
+	if i := strings.IndexByte(jid, '@'); i >= 0 {
+		return jid[:i]
+	}
+	return jid
 }
 
 func konteks(m *waE2E.Message) *waE2E.ContextInfo {
