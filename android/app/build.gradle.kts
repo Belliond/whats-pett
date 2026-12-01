@@ -107,4 +107,11 @@ dependencies {
 
   // Baca JSON dari jembatan Go
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
+  // CameraX: kamera dalam aplikasi (foto + video + video bulat).
+  // Versi stabil terbaru per metadata Maven Google (1.7.0).
+  implementation("androidx.camera:camera-camera2:1.7.0")
+  implementation("androidx.camera:camera-lifecycle:1.7.0")
+  implementation("androidx.camera:camera-video:1.7.0")
+  implementation("androidx.camera:camera-view:1.7.0")
 }

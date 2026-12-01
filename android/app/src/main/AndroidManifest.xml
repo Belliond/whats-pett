@@ -16,6 +16,17 @@
         hanya memakai nama yang dikenal dari WhatsApp.
     -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!--
+        Kamera dalam aplikasi (KameraCepat / PerekamBulat) dan galeri
+        media terakhir di bawah tombol shutter. READ_MEDIA_* hanya ada
+        sejak Android 13; di bawahnya READ_EXTERNAL_STORAGE yang dipakai.
+    -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
