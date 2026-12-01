@@ -285,6 +285,13 @@ func (b *Bridge) TandaiStatusDibaca(pengirim, id string) error {
 	if c == nil || !c.IsLoggedIn() {
 		return nil
 	}
+	// Centang dibaca dimatikan: tandai sudah ditonton LOKAL saja
+	// (cincin berubah), jangan kirim MarkRead ke status@broadcast.
+	// Itu yang menahan nama muncul di daftar penonton status orang
+	// lain; WhatsApp mengikuti setelan centang dibaca yang sama.
+	if b.centangDibacaTersembunyi() {
+		return nil
+	}
 	pengirimJID, err := types.ParseJID(pengirim)
 	if err != nil {
 		return nil

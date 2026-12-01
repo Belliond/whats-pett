@@ -540,7 +540,13 @@ type SetelanPrivasi struct {
 
 // susunPrivasi menerjemahkan setelan whatsmeow menjadi daftar yang
 // bisa ditampilkan UI. Dipisah dari klien supaya bisa diuji.
-func susunPrivasi(s types.PrivacySettings) []SetelanPrivasi {
+//
+// `ketikan` datang dari penyimpanan lokal, bukan dari server: itu
+// satu-satunya baris yang tidak punya padanan di whatsmeow.
+func susunPrivasi(s types.PrivacySettings, ketikan string) []SetelanPrivasi {
+	if ketikan != "all" {
+		ketikan = "none"
+	}
 	return []SetelanPrivasi{
 		{"last", "Terakhir dilihat", string(s.LastSeen), []string{"all", "contacts", "contact_blacklist", "none"}},
 		{"profile", "Foto profil", string(s.Profile), []string{"all", "contacts", "contact_blacklist", "none"}},
@@ -551,8 +557,14 @@ func susunPrivasi(s types.PrivacySettings) []SetelanPrivasi {
 		{"messages", "Pesan", string(s.Messages), []string{"all", "contacts"}},
 		{"calladd", "Panggilan", string(s.CallAdd), []string{"all", "known"}},
 		{"stickers", "Stiker", string(s.Stickers), []string{"contacts", "contact_allowlist", "none"}},
+		{"ketikan", "Kirim indikator mengetik", ketikan, []string{"all", "none"}},
 	}
 }
+
+// kunciSetelanLokal adalah baris privasi yang hanya tersimpan di
+// perangkat dan tidak punya tipe whatsmeow. Daftar ini yang dipakai
+// test untuk membedakan baris server dari baris lokal.
+var kunciSetelanLokal = map[string]bool{"ketikan": true}
 
 // tipePrivasi memetakan kunci UI ke tipe whatsmeow.
 var tipePrivasi = map[string]types.PrivacySettingType{
@@ -573,11 +585,22 @@ func (b *Bridge) PrivasiJSON() (string, error) {
 	if c == nil || !c.IsLoggedIn() {
 		return "", errors.New("belum tertaut")
 	}
-	return jadian(susunPrivasi(c.GetPrivacySettings(context.Background())))
+	return jadian(susunPrivasi(c.GetPrivacySettings(context.Background()),
+		b.store.bacaSetelan("ketikan", "none")))
 }
 
 // SetPrivasi mengubah satu pengaturan privasi akun.
+//
+// `ketikan` khusus: ia hanya hidup di perangkat ini, jadi tidak
+// pernah dikirim ke WhatsApp dan tetap bisa diubah saat belum
+// tertaut.
 func (b *Bridge) SetPrivasi(kunci, nilai string) error {
+	if kunci == "ketikan" {
+		if nilai != "all" {
+			nilai = "none"
+		}
+		return b.store.tulisSetelan("ketikan", nilai)
+	}
 	c := b.klien()
 	if c == nil || !c.IsLoggedIn() {
 		return errors.New("belum tertaut")
@@ -1074,8 +1097,30 @@ func (b *Bridge) BerlanggananKehadiran(jid string) error {
 	return c.SubscribePresence(context.Background(), tujuan)
 }
 
+// centangDibacaTersembunyi melaporkan apakah pengguna memilih
+// "none" untuk centang dibaca.
+//
+// Dipakai bersama oleh TandaiDibaca dan TandaiStatusDibaca supaya
+// aturannya cuma ada di satu tempat. whatsmeow versi ini tidak
+// menyimpan PrivacySettings di c.Store, jadi GetPrivacySettings yang
+// dipakai; ia membaca cache di memori lebih dulu sehingga panggilan
+// ini tidak menambah permintaan jaringan di tiap pesan.
+func (b *Bridge) centangDibacaTersembunyi() bool {
+	c := b.klien()
+	if c == nil {
+		return false
+	}
+	return string(c.GetPrivacySettings(context.Background()).ReadReceipts) == "none"
+}
+
 // KirimKetik mengirim indikator "sedang mengetik".
 func (b *Bridge) KirimKetik(jid string, mengetik bool) error {
+	// Indikator mengetik dimatikan: jangan panggil server sama sekali.
+	// Tanpa ini lawan bicara tetap melihat "sedang mengetik" walau
+	// setelannya sudah "none".
+	if b.store.bacaSetelan("ketikan", "none") != "all" {
+		return nil
+	}
 	c, tujuan, err := b.siapkanKirim(jid)
 	if err != nil {
 		return err
@@ -1097,6 +1142,16 @@ func (b *Bridge) TandaiDibaca(chat string) error {
 	c, tujuan, err := b.siapkanKirim(chat)
 	if err != nil {
 		return err
+	}
+
+	// Centang dibaca dimatikan: jangan kirim MarkRead ke server,
+	// tetapi lencana belum-dibaca tetap dibersihkan secara lokal.
+	// Yang dilarang hanya memberi TAHU lawan bicara, bukan membaca
+	// pesannya di perangkat ini.
+	if b.centangDibacaTersembunyi() {
+		b.store.nolkanBelumDibacaGabungan(chat)
+		b.emitUpdate(chat)
+		return nil
 	}
 
 	ps, err := b.store.ambilPesanGabungan(chat, 50)

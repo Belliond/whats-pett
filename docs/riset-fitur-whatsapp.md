@@ -490,6 +490,46 @@ Perbaikan:
    tampil dengan warna pilihannya sendiri, bukan gradasi bawaan.
 8. **Durasi video** memakai `durasi` asli status, bukan 15 detik tetap.
 
+### Batch 18 - Privasi diam-diam, geser tab, kamera dalam aplikasi
+
+Keluhan batch ini semuanya soal "terasa bukan WhatsApp": nama kita ikut
+tercatat di penonton status orang lain, lawan bicara melihat
+"sedang mengetik...", centang biru terkirim begitu pesan dibaca, tab
+harus diketuk, menu tekan-lama berupa sembulan, warna menu beda dari
+tema, dan kamera masih aplikasi lain.
+
+1. **Indikator mengetik bisa dimatikan.** Setelan lokal baru `ketikan`
+   (`all`/`none`, bawaan `none`) disimpan di tabel kv `setelan`
+   (`store.go`). `KirimKetik` langsung berhenti sebelum menyentuh
+   klien. Barisnya muncul di dialog Privasi yang sudah ada, jadi tidak
+   perlu layar baru.
+2. **Centang biru tidak terkirim.** Saat setelan server
+   `readreceipts = none`, `TandaiDibaca` menandai terbaca **lokal**
+   saja lalu berhenti sebelum `MarkRead` — tanda biru tidak pernah
+   sampai ke lawan. Centang yang **masuk** tidak disentuh, jadi status
+   baca pesan kita tetap terlihat.
+3. **Nama tidak muncul di penonton status orang lain.** `TandaiStatusDibaca`
+   memakai aturan yang sama: cincin status berubah, tetapi `MarkRead`
+   ke `status@broadcast` tidak dikirim.
+4. **Geser untuk pindah tab.** Chat/Status/Panggilan dipindah ke dalam
+   satu `HorizontalPager`; `settledPage` dan `tab` saling menyetel, jadi
+   pil dan geseran selalu sinkron. Kontak & Saluran tetap di luar pager.
+5. **Tekan lama = bilah aksi di atas.** Mode pilih sekarang dibuka
+   langsung oleh tekan lama dan menampilkan bilah di atas daftar
+   (✕, "N dipilih", arsip, hapus, ⋮), bukan `DropdownMenu` yang menutupi
+   chat. Menu per-baris beserta dialog hapusnya dibuang.
+6. **Semua menu turun memakai tema.** `MenuTema` membungkus
+   `DropdownMenu` dengan latar `W_PadatNaik`, sudut 18dp, dan garis
+   `W_KacaTepi`. Tujuh menu di layar utama ikut pindah ke sana.
+7. **Kamera dalam aplikasi** (`ui/kamera/KameraCepat.kt`, CameraX 1.7.0):
+   pratinjau penuh, strip galeri horizontal (thumbnail MediaStore +
+   tombol buka galeri), pilihan Video/Foto/Catatan video, kilat, ganti
+   kamera, ketuk = foto, **tahan = rekam video**, lingkar progres +
+   timer. Pengganti jalur `ACTION_IMAGE_CAPTURE` yang lama.
+8. **Video bulat (PTV)** dimulai dengan **menekan lama** tombol kamera
+   di komposer; `PerekamBulat` langsung merekam kamera depan dalam
+   lingkaran, ketuk = stop + kirim, lalu dikirim sebagai `ptv`.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug

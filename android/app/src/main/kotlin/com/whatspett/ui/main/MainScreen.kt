@@ -68,6 +68,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -196,6 +198,8 @@ import com.whatspett.bridge.Pratinjau
 import com.whatspett.bridge.Saluran
 import com.whatspett.bridge.Sebutan
 import com.whatspett.bridge.SekaliTampil
+import com.whatspett.ui.kamera.KameraCepat
+import com.whatspett.ui.kamera.PerekamBulat
 import com.whatspett.bridge.SetelanPrivasi
 import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.theme.LocalGelembung
@@ -209,6 +213,7 @@ import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_LangitTua
 import com.whatspett.ui.theme.W_OnLine
 import com.whatspett.ui.theme.W_Padat
+import com.whatspett.ui.theme.W_PadatNaik
 import com.whatspett.ui.theme.W_Pil
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
@@ -813,6 +818,20 @@ private fun Beranda(
         }
     }
 
+    // Geser kiri/kanan memindah tab Chat -> Status -> Panggilan, jadi
+    // pil dan geseran memakai satu sumber kebenaran yang sama.
+    val pager = rememberPagerState(
+        initialPage = PilTampil.indexOfFirst { it.ordinal == tab }.coerceAtLeast(0),
+    ) { PilTampil.size }
+    LaunchedEffect(pager.settledPage) {
+        val tujuan = PilTampil[pager.settledPage].ordinal
+        if (tab != tujuan) tab = tujuan
+    }
+    LaunchedEffect(tab) {
+        val i = PilTampil.indexOfFirst { it.ordinal == tab }
+        if (i >= 0 && i != pager.currentPage) pager.animateScrollToPage(i)
+    }
+
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             KepalaBeranda(
@@ -873,22 +892,6 @@ private fun Beranda(
                     onSaring = { saringCari = it },
                 )
 
-                Tab.entries[tab] == Tab.CHAT -> DaftarChat(
-                    chats = k.chats,
-                    saring = saring,
-                    onSaring = { saring = it },
-                    ketik = k.ketik,
-                    foto = k.fotoOrang,
-                    onMuatFoto = onMuatFotoOrang,
-                    onBuka = onBuka,
-                    onArsip = onArsip,
-                    onBisu = onBisu,
-                    onHapusChat = onHapusChat,
-                    onHapusChatBanyak = onHapusChatBanyak,
-                    onSiarkan = onSiarkan,
-                    modifier = Modifier.weight(1f),
-                )
-
                 Tab.entries[tab] == Tab.KONTAK -> TabKontak(
                     k = k,
                     onSimpanKontak = onSimpanKontak,
@@ -907,18 +910,45 @@ private fun Beranda(
                     modifier = Modifier.weight(1f),
                 )
 
-                Tab.entries[tab] == Tab.STATUS -> TabStatus(
-                    k = k,
-                    onMuatStatus = onMuatStatus,
-                    onKirimStatusTeks = onKirimStatusTeks,
-                    onKirimStatusMedia = onKirimStatusMedia,
-                    onTandaiStatusDibaca = onTandaiStatusDibaca,
-                    onBalasStatus = onBalasStatus,
-                    onReaksiStatus = onReaksiStatus,
-                    onHapusStatus = onHapusStatus,
+                // Chat/Status/Panggilan digeser seperti WhatsApp: satu
+                // pager, jadi pil tab dan geseran selalu sinkron.
+                else -> HorizontalPager(
+                    state = pager,
                     modifier = Modifier.weight(1f),
-                )
-                else -> TabPanggilan(Modifier.weight(1f))
+                    userScrollEnabled = !modeCari && !modeBintang,
+                ) { hal ->
+                    when (PilTampil[hal]) {
+                        Tab.CHAT -> DaftarChat(
+                            chats = k.chats,
+                            saring = saring,
+                            onSaring = { saring = it },
+                            ketik = k.ketik,
+                            foto = k.fotoOrang,
+                            onMuatFoto = onMuatFotoOrang,
+                            onBuka = onBuka,
+                            onArsip = onArsip,
+                            onBisu = onBisu,
+                            onHapusChat = onHapusChat,
+                            onHapusChatBanyak = onHapusChatBanyak,
+                            onSiarkan = onSiarkan,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        Tab.STATUS -> TabStatus(
+                            k = k,
+                            onMuatStatus = onMuatStatus,
+                            onKirimStatusTeks = onKirimStatusTeks,
+                            onKirimStatusMedia = onKirimStatusMedia,
+                            onTandaiStatusDibaca = onTandaiStatusDibaca,
+                            onBalasStatus = onBalasStatus,
+                            onReaksiStatus = onReaksiStatus,
+                            onHapusStatus = onHapusStatus,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+
+                        else -> TabPanggilan(Modifier.fillMaxSize())
+                    }
+                }
             }
         }
 
@@ -946,7 +976,7 @@ private fun Beranda(
                             Icon(Icons.Filled.Edit, contentDescription = "Percakapan baru", tint = W_Teks, modifier = Modifier.size(22.dp))
                         }
                     }
-                    DropdownMenu(expanded = menuBuat, onDismissRequest = { menuBuat = false }) {
+                    MenuTema(expanded = menuBuat, onDismissRequest = { menuBuat = false }) {
                         DropdownMenuItem(
                             text = { Text("Chat baru") },
                             onClick = { menuBuat = false; dialogChatBaru = true },
@@ -1095,7 +1125,7 @@ private fun KepalaBeranda(
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = W_Teks)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("Pesan dibintangi") },
                         leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
@@ -1696,30 +1726,95 @@ private fun DaftarChat(
 
     Column(modifier) {
         if (modePilih) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Bilah aksi di ATAS, seperti WhatsApp: tekan lama langsung
+            // membuka pilihan, bukan menu sembulan yang menutupi chat.
+            var menuPilih by remember { mutableStateOf(false) }
+            val dipilih = tampil.filter { it.jid in terpilih }
+            val satu = dipilih.size == 1
+            Surface(
+                color = W_PadatNaik,
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.dp, W_KacaTepi),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
             ) {
-                TextButton(onClick = { modePilih = false; terpilih = emptySet() }) {
-                    Text("Batal")
-                }
-                Text(
-                    "${terpilih.size} dipilih",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = W_Teks,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    enabled = terpilih.isNotEmpty(),
-                    onClick = { dialogSiaran = true },
-                ) {
-                    Text("Siarkan", color = if (terpilih.isEmpty()) W_TeksRedup else W_Langit)
-                }
-                TextButton(
-                    enabled = terpilih.isNotEmpty(),
-                    onClick = { konfirmasiHapus = true },
-                ) {
-                    Text("Hapus", color = if (terpilih.isEmpty()) W_TeksRedup else W_Bahaya)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { modePilih = false; terpilih = emptySet() }) {
+                        Icon(Icons.Filled.Close, contentDescription = "Tutup pilihan", tint = W_Teks)
+                    }
+                    Text(
+                        "${terpilih.size} dipilih",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = W_Teks,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(
+                        enabled = terpilih.isNotEmpty(),
+                        onClick = {
+                            terpilih.forEach { j -> onArsip(j, !dipilih.firstOrNull { it.jid == j }!!.diarsip) }
+                            modePilih = false
+                            terpilih = emptySet()
+                        },
+                    ) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = "Arsipkan", tint = W_Langit)
+                    }
+                    IconButton(
+                        enabled = terpilih.isNotEmpty(),
+                        onClick = { konfirmasiHapus = true },
+                    ) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Hapus", tint = W_Bahaya)
+                    }
+                    Box {
+                        IconButton(onClick = { menuPilih = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = "Lainnya", tint = W_Teks)
+                        }
+                        MenuTema(expanded = menuPilih, onDismissRequest = { menuPilih = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Siarkan") },
+                                leadingIcon = { Icon(Icons.Filled.Send, contentDescription = null) },
+                                onClick = { menuPilih = false; dialogSiaran = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Tandai belum dibaca") },
+                                onClick = {
+                                    menuPilih = false
+                                    terpilih.forEach { j -> tandaiBelum(j, true) }
+                                    modePilih = false
+                                    terpilih = emptySet()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Bisukan") },
+                                onClick = {
+                                    menuPilih = false
+                                    terpilih.forEach { j ->
+                                        onBisu(j, !dipilih.firstOrNull { it.jid == j }!!.dibisukan)
+                                    }
+                                    modePilih = false
+                                    terpilih = emptySet()
+                                },
+                            )
+                            if (satu) {
+                                DropdownMenuItem(
+                                    text = { Text("Kunci chat") },
+                                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                                    onClick = {
+                                        menuPilih = false
+                                        terpilih.firstOrNull()?.let { ubahKunci(it) }
+                                        modePilih = false
+                                        terpilih = emptySet()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Beri label") },
+                                    leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                                    onClick = {
+                                        menuPilih = false
+                                        labelUntuk = terpilih.firstOrNull()
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         } else {
@@ -1783,9 +1878,6 @@ private fun DaftarChat(
                         mengetik = ketik[j],
                         foto = jalur,
                         onBuka = { a, b -> bukaChat(a, b) },
-                        onArsip = onArsip,
-                        onBisu = onBisu,
-                        onHapus = { onHapusChat(c.jid) },
                         pilihAktif = modePilih,
                         terpilih = j in terpilih,
                         onPilih = {
@@ -1793,11 +1885,8 @@ private fun DaftarChat(
                         },
                         onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
                         terkunci = j in terkunci,
-                        onKunci = { ubahKunci(j) },
                         belumLokal = j in belumLokal,
-                        onTandaiBelum = { tandaiBelum(j, j !in belumLokal) },
                         label = labels[j].orEmpty(),
-                        onLabel = { labelUntuk = j },
                     )
                 }
             }
@@ -1864,29 +1953,46 @@ private fun DaftarChat(
 private fun bacaLabel(pref: android.content.SharedPreferences): Map<String, String> =
     pref.all.entries.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
 
+/**
+ * Menu turun bertema aplikasi.
+ *
+ * `DropdownMenu` bawaan memakai `surfaceContainer` yang solid dan
+ * gelap, sehingga mencuat dari tema kaca. Bungkus ini menyamakan
+ * latar, sudut, dan garis tepinya dengan panel lain.
+ */
+@Composable
+private fun MenuTema(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    isi: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+        shape = RoundedCornerShape(18.dp),
+        containerColor = W_PadatNaik,
+        tonalElevation = 0.dp,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, W_KacaTepi),
+        content = isi,
+    )
+}
+
 @Composable
 private fun BarisChat(
     c: Chat,
     mengetik: String?,
     foto: String,
     onBuka: (String, String) -> Unit,
-    onArsip: (String, Boolean) -> Unit,
-    onBisu: (String, Boolean) -> Unit,
-    onHapus: () -> Unit = {},
     pilihAktif: Boolean = false,
     terpilih: Boolean = false,
     onPilih: () -> Unit = {},
     onMulaiPilih: () -> Unit = {},
     terkunci: Boolean = false,
-    onKunci: () -> Unit = {},
     belumLokal: Boolean = false,
-    onTandaiBelum: () -> Unit = {},
     label: String = "",
-    onLabel: () -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
-    var menu by remember { mutableStateOf(false) }
-    var konfirmasiHapus by remember { mutableStateOf(false) }
     val bentuk = RoundedCornerShape(20.dp)
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -1906,7 +2012,7 @@ private fun BarisChat(
                 .clip(bentuk)
                 .combinedClickable(
                     onClick = { if (pilihAktif) onPilih() else onBuka(c.jid, judul) },
-                    onLongClick = { if (pilihAktif) onPilih() else menu = true },
+                    onLongClick = { if (pilihAktif) onPilih() else onMulaiPilih() },
                 ),
         ) {
             Row(
@@ -2016,62 +2122,6 @@ private fun BarisChat(
                     }
                 }
             }
-        }
-
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text("Pilih") },
-                leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null) },
-                onClick = { menu = false; onMulaiPilih() },
-            )
-            DropdownMenuItem(
-                text = { Text(if (belumLokal) "Tandai sudah dibaca" else "Tandai belum dibaca") },
-                onClick = { menu = false; onTandaiBelum() },
-            )
-            DropdownMenuItem(
-                text = { Text(if (c.diarsip) "Keluarkan dari arsip" else "Arsipkan") },
-                onClick = { menu = false; onArsip(c.jid, !c.diarsip) },
-            )
-            DropdownMenuItem(
-                text = { Text(if (c.dibisukan) "Bunyikan" else "Bisukan") },
-                onClick = { menu = false; onBisu(c.jid, !c.dibisukan) },
-            )
-            DropdownMenuItem(
-                text = { Text(if (terkunci) "Buka kunci chat" else "Kunci chat") },
-                leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                onClick = { menu = false; onKunci() },
-            )
-            DropdownMenuItem(
-                text = { Text(if (label.isEmpty()) "Beri label" else "Ubah label") },
-                leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
-                onClick = { menu = false; onLabel() },
-            )
-            DropdownMenuItem(
-                text = { Text("Hapus chat", color = W_Bahaya) },
-                leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = W_Bahaya) },
-                onClick = { menu = false; konfirmasiHapus = true },
-            )
-        }
-
-        if (konfirmasiHapus) {
-            AlertDialog(
-                onDismissRequest = { konfirmasiHapus = false },
-                title = { Text("Hapus chat?") },
-                text = {
-                    Text(
-                        "$judul akan dihapus dari daftar chat perangkat ini, " +
-                            "termasuk pesan dan medianya. Percakapan di HP primer tidak terpengaruh.",
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { konfirmasiHapus = false; onHapus() }) {
-                        Text("Hapus", color = W_Bahaya)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { konfirmasiHapus = false }) { Text("Batal") }
-                },
-            )
         }
     }
 }
@@ -2269,7 +2319,7 @@ private fun TabKontak(
                                 if (c.diblokir) Penanda("blokir")
                             }
                         }
-                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(
                                 text = { Text("Ganti nama") },
                                 onClick = { menu = false; ubahNama = c },
@@ -3248,7 +3298,7 @@ private fun StatusPenuh(
                             IconButton(onClick = { menu = true }) {
                                 Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = Color.White)
                             }
-                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (p.mediaBerkas.isNotEmpty() &&
                                     (p.jenis == "gambar" || p.jenis == "video")
                                 ) {
@@ -3682,7 +3732,6 @@ private fun Percakapan(
     var merekam by remember { mutableStateOf(false) }
     var perekam by remember { mutableStateOf<MediaRecorder?>(null) }
     var berkasSuara by remember { mutableStateOf<File?>(null) }
-    var berkasKamera by remember { mutableStateOf<File?>(null) }
     var lanjutRekam by remember { mutableStateOf(false) }
     var dicobaFoto by remember { mutableStateOf(setOf<String>()) }
     var stikerTersimpan by remember { mutableStateOf(emptyList<File>()) }
@@ -3873,36 +3922,34 @@ private fun Percakapan(
         }
     }
 
-    val kamera = rememberLauncherForActivityResult(
-        ActivityResultContracts.TakePicture(),
-    ) { ok ->
-        val f = berkasKamera
-        if (ok && f != null && f.length() > 0) {
-            onKirimMedia(jid, "gambar", f.absolutePath, teks.trim(), balas)
-            teks = ""
-            simpanDraf("")
-            balas = null
-        } else {
-            f?.delete()
-        }
+    // Kamera dalam-aplikasi: ketuk ikon kamera (foto/video), tahan =
+    // rekam video bulat. Dulu yang terbuka adalah aplikasi kamera lain,
+    // sehingga strip galeri dan tahan-untuk-rekam tidak mungkin ada.
+    var kameraCepat by remember { mutableStateOf(false) }
+    var rekamBulat by remember { mutableStateOf(false) }
+
+    if (kameraCepat) {
+        KameraCepat(
+            onTutup = { kameraCepat = false },
+            onKirim = { jenis, berkas, _ ->
+                kameraCepat = false
+                onKirimMedia(jid, jenis, berkas, teks.trim(), balas)
+                teks = ""
+                simpanDraf("")
+                balas = null
+            },
+        )
     }
 
-    fun bukaKamera() {
-        val f = File(ctx.cacheDir, "kamera_${System.currentTimeMillis()}.jpg")
-        berkasKamera = f
-        val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".fileprovider", f)
-        // Kamera adalah aplikasi lain: ia hanya boleh menulis ke URI
-        // FileProvider kalau izinnya diberikan eksplisit.
-        val niat = android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
-        ctx.packageManager.queryIntentActivities(niat, 0).forEach {
-            ctx.grantUriPermission(
-                it.activityInfo.packageName,
-                uri,
-                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
-            )
-        }
-        runCatching { kamera.launch(uri) }.onFailure { f.delete() }
+    if (rekamBulat) {
+        PerekamBulat(
+            onTutup = { rekamBulat = false },
+            onKirim = { berkas, _ ->
+                rekamBulat = false
+                onKirimMedia(jid, "ptv", berkas, "", balas)
+                balas = null
+            },
+        )
     }
 
     fun simpanStiker(p: Pesan) {
@@ -4393,7 +4440,8 @@ private fun Percakapan(
                 }
             },
             onLampiran = { menuLampiran = true },
-            onKamera = { bukaKamera() },
+            onKamera = { kameraCepat = true },
+            onKameraBulat = { rekamBulat = true },
             onEmoji = { emojiTerbuka = true },
             onSuara = { if (merekam) hentikanRekam(true) else mulaiRekam() },
             merekam = merekam,
@@ -4784,7 +4832,7 @@ private fun KepalaPercakapan(
             IconButton(onClick = { menu = true }) {
                 Icon(Icons.Filled.MoreVert, contentDescription = "Opsi percakapan", tint = W_Teks)
             }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                 if (onUbahNama != null) {
                     DropdownMenuItem(
                         text = { Text("Ubah nama kontak") },
@@ -4883,7 +4931,7 @@ private fun BarisPilih(
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Filled.MoreVert, contentDescription = "Lainnya", tint = W_Teks)
                 }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                     if (bisaSalin) {
                         DropdownMenuItem(
                             text = { Text("Salin") },
@@ -6567,6 +6615,7 @@ private fun Komposer(
     onKirim: () -> Unit,
     onLampiran: () -> Unit,
     onKamera: () -> Unit,
+    onKameraBulat: () -> Unit,
     onEmoji: () -> Unit,
     onSuara: () -> Unit,
     merekam: Boolean,
@@ -6644,9 +6693,10 @@ private fun Komposer(
             }
         }
 
-        // Lampiran & kamera langsung.
+        // Lampiran & kamera langsung. Kamera: ketuk = foto/video,
+        // tahan = rekam video bulat (PTV) langsung.
         IkonBulat(IkonKlip, "Lampiran", onLampiran)
-        IkonBulat(IkonKamera, "Kamera", onKamera)
+        IkonBulat(IkonKamera, "Kamera (tahan: video bulat)", onKamera, onKameraBulat)
 
         // Tombol bulat: kirim kalau ada isi, mikrofon kalau kosong,
         // berhenti kalau sedang merekam.
@@ -6689,14 +6739,27 @@ private fun Komposer(
 
 /** Tombol ikon bulat untuk komposer dan serupanya. */
 @Composable
-private fun IkonBulat(ikon: ImageVector, label: String, onClick: () -> Unit) {
+private fun IkonBulat(
+    ikon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+) {
     Surface(
-        onClick = onClick,
         color = W_KacaNaik,
         contentColor = W_Teks,
         shape = CircleShape,
         border = BorderStroke(1.dp, W_KacaTepi),
-        modifier = Modifier.size(44.dp),
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .then(
+                if (onLongClick != null) {
+                    Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                } else {
+                    Modifier.clickable(onClick = onClick)
+                },
+            ),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(ikon, contentDescription = label, modifier = Modifier.size(21.dp))

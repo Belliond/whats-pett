@@ -14,7 +14,7 @@ func TestSusunPrivasi(t *testing.T) {
 		GroupAdd: "contacts", ReadReceipts: "all", Online: "match_last_seen",
 		Messages: "all", CallAdd: "known", Stickers: "contacts",
 	}
-	daftar := susunPrivasi(s)
+	daftar := susunPrivasi(s, "none")
 	if len(daftar) == 0 {
 		t.Fatal("daftar privasi kosong")
 	}
@@ -24,7 +24,7 @@ func TestSusunPrivasi(t *testing.T) {
 		"known": true, "on_standard": true, "off": true,
 	}
 	for _, d := range daftar {
-		if _, ok := tipePrivasi[d.Kunci]; !ok {
+		if _, ok := tipePrivasi[d.Kunci]; !ok && !kunciSetelanLokal[d.Kunci] {
 			t.Errorf("%s tidak punya tipe whatsmeow", d.Kunci)
 		}
 		if len(d.Pilihan) == 0 {
@@ -36,8 +36,9 @@ func TestSusunPrivasi(t *testing.T) {
 			}
 		}
 	}
-	if len(tipePrivasi) != len(daftar) {
-		t.Fatalf("peta tipe %d ≠ baris UI %d", len(tipePrivasi), len(daftar))
+	if len(tipePrivasi)+len(kunciSetelanLokal) != len(daftar) {
+		t.Fatalf("peta tipe %d + lokal %d ≠ baris UI %d",
+			len(tipePrivasi), len(kunciSetelanLokal), len(daftar))
 	}
 	if daftar[0].Kunci != "last" || daftar[0].Nilai != "contacts" {
 		t.Fatalf("baris pertama salah: %+v", daftar[0])

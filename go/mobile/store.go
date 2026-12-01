@@ -346,6 +346,15 @@ var skema = []string{
 		dibuat  integer not null default 0
 	)`,
 	`create index if not exists idx_pasangan_pn on pasangan_jid (pn)`,
+
+	// setelan menyimpan preferensi LOKAL yang tidak dikirim ke
+	// WhatsApp (mis. indikator mengetik). Tabel kecil kunci/nilai:
+	// tanpa ini, preferensi yang hanya berlaku di perangkat ini tidak
+	// punya tempat menetap dan hilang tiap aplikasi dibuka ulang.
+	`create table if not exists setelan (
+		kunci text primary key,
+		nilai text not null
+	)`,
 }
 
 // migrasi dijalankan SETELAH skema, setiap kali basis data dibuka.
@@ -762,6 +771,30 @@ func (s *Store) setArsip(jid string, on bool) error {
 
 func (s *Store) setBisu(jid string, on bool) error {
 	_, err := s.db.Exec(`update chat set dibisukan = ? where jid = ?`, b2i(on), jid)
+	return err
+}
+
+// ---------------------------------------------------------
+//  Setelan lokal
+// ---------------------------------------------------------
+
+// bacaSetelan mengembalikan nilai satu preferensi lokal, atau
+// `bawaan` kalau kuncinya belum pernah disimpan.
+func (s *Store) bacaSetelan(kunci, bawaan string) string {
+	var nilai string
+	if err := s.db.QueryRow(
+		`select nilai from setelan where kunci = ?`, kunci).Scan(&nilai); err != nil || nilai == "" {
+		return bawaan
+	}
+	return nilai
+}
+
+// tulisSetelan menyimpan satu preferensi lokal; kunci yang sama
+// ditimpa.
+func (s *Store) tulisSetelan(kunci, nilai string) error {
+	_, err := s.db.Exec(`
+		insert into setelan (kunci, nilai) values (?, ?)
+		on conflict(kunci) do update set nilai = excluded.nilai`, kunci, nilai)
 	return err
 }
 
