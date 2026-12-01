@@ -100,7 +100,9 @@ fun PanelEkspresi(
     var tab by remember { mutableStateOf(TabEkspresi.EMOJI) }
     var cari by remember { mutableStateOf("") }
     var cariBuka by remember { mutableStateOf(false) }
-    var kategori by remember { mutableIntStateOf(-1) } // -1 = riwayat terakhir dipakai
+    // Buka di kelompok pertama, bukan riwayat: riwayat kosong saat
+    // pemakaian pertama dan WhatsApp pun tidak membuka panel kosong.
+    var kategori by remember { mutableIntStateOf(0) }
     var terakhir by remember { mutableStateOf(bacaEmojiTerakhir(ctx)) }
     val fokus = remember { FocusRequester() }
     // Fokus otomatis supaya papan ketik langsung terbuka saat ikon cari diketuk.
