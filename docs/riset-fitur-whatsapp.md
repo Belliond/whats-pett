@@ -287,7 +287,12 @@ Yang dipasang:
   masih memuat `@<nomor>`. Saat mulai, latar (`perbaikiSebutanLama`)
   mencocokkan nomornya ke nama tersimpan (`kontak` -> nama pengirim ->
   baris `chat`) dan menulis ulang teksnya beserta `sebutan`. Baris yang
-  namanya belum dikenal dibiarkan dan dicoba lagi pada start berikutnya.
+  telanjur diganti nama oleh versi lama (teksnya sudah `@<nama>`, tanpa
+  nomor) dicocokkan namanya ke anggota grup, nama terpanjang lebih dulu
+  supaya "@Budi Santoso" tidak diklaim "@Budi". Baris yang namanya belum
+  dikenal dibiarkan dan dicoba lagi pada start berikutnya. Setelah
+  menambal, `OnUpdate` dipancarkan per chat supaya percakapan yang
+  sedang terbuka langsung memuat ulang barisnya.
 - **Sorot biru + ketuk** - `formatWhatsApp` menambahkan `LinkAnnotation`
   di atas `@<nama>`: warnanya beda untuk gelembung masuk (gelap) dan
   keluar (terang) supaya tetap kontras. Mengetuknya membuka lembar
@@ -295,8 +300,9 @@ Yang dipasang:
   pribadi.
 - **Suntingan** menyimpan ulang `sebutan`, jadi tag pada pesan yang
   disunting tetap tersorot.
-- Uji: `TestSebutanDigantiNama` (pasangan `{jid,nama}` tersimpan, dedup)
-  dan `TestSebutanLamaDiperbaiki` (nomor -> nama lewat baris `chat`).
+- Uji: `TestSebutanDigantiNama` (pasangan `{jid,nama}` tersimpan, dedup),
+  `TestSebutanLamaDiperbaiki` (nomor -> nama lewat baris `chat`), dan
+  `TestSebutanDariNama` (nama -> anggota grup, terpanjang menang).
 - Batas: sorotan hanya untuk `@<nama>` di teks utama dan keterangan
   media; tag di dalam kutipan belum disorot.
 

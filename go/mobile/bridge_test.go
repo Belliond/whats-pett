@@ -603,6 +603,25 @@ func TestSebutanLamaDiperbaiki(t *testing.T) {
 	}
 }
 
+// Baris lama yang teksnya sudah bernama ("@Budi") tidak punya nomor
+// untuk dicocokkan. Namanya dicocokkan ke anggota grup; nama terpanjang
+// menang supaya "@Budi Santoso" tidak diklaim "@Budi".
+func TestSebutanDariNama(t *testing.T) {
+	anggota := []AnggotaGrup{
+		{JID: "6281000000001@s.whatsapp.net", Nama: "Budi"},
+		{JID: "6281000000002@s.whatsapp.net", Nama: "Budi Santoso"},
+		{JID: "6281000000003@s.whatsapp.net", Nama: "Pindo anak bambang"},
+	}
+	sb := sebutanDariNama("paham ga mas @Pindo anak bambang dan @Budi Santoso", anggota)
+	if len(sb) != 2 || sb[0].Nama != "Pindo anak bambang" || sb[1].Nama != "Budi Santoso" {
+		t.Fatalf("sebutan = %+v", sb)
+	}
+	// Bukan tag: tidak ada yang cocok.
+	if sb := sebutanDariNama("mail a@b.com", anggota); len(sb) != 0 {
+		t.Fatalf("bukan tag jadi sebutan: %+v", sb)
+	}
+}
+
 // ---------------------------------------------------------
 //  Audit fitur: unduh, konteks, suntingan, lencana
 // ---------------------------------------------------------

@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -1484,13 +1485,89 @@ func (b *Bridge) perbaikiSebutanLama() {
 		daftar = append(daftar, r)
 	}
 	rows.Close()
+	// Daftar anggota satu grup dipakai berkali-kali; simpan per chat
+	// supaya tidak membaca ulang untuk setiap baris.
+	anggotaChat := map[string][]AnggotaGrup{}
+	diperbarui := map[string]bool{}
 	for _, r := range daftar {
 		teks, sebutan := b.sebutanDariNomor(r.teks)
+		if len(sebutan) == 0 {
+			// Sebagian baris sudah terlanjur diganti nama oleh versi
+			// lama: tidak ada nomor yang bisa dicocokkan, hanya
+			// "@<nama>". Namanya dicocokkan ke anggota grup.
+			a, ok := anggotaChat[r.chat]
+			if !ok {
+				a, _ = b.store.daftarAnggota(r.chat)
+				anggotaChat[r.chat] = a
+			}
+			sebutan = sebutanDariNama(r.teks, a)
+		}
 		if teks == r.teks && len(sebutan) == 0 {
 			continue
 		}
-		_ = b.store.perbaruiSebutan(r.chat, r.id, teks, sebutan)
+		if err := b.store.perbaruiSebutan(r.chat, r.id, teks, sebutan); err == nil {
+			diperbarui[r.chat] = true
+		}
 	}
+	// Layar yang sudah menampilkan percakapan ini memegang salinan
+	// baris lama; tanpa pemberitahuan, perbaikannya baru terlihat
+	// setelah percakapan dibuka ulang.
+	if b.list != nil {
+		for chat := range diperbarui {
+			b.list.OnUpdate(chat)
+		}
+	}
+}
+
+// sebutanDariNama mencocokkan "@<nama>" di teks ke daftar anggota grup.
+//
+// Dipakai hanya untuk menambal baris lama: teks seperti itu dihasilkan
+// oleh penggantian nomor menjadi nama versi sebelumnya, jadi setiap
+// "@<nama>" memang tag sungguhan. Nama terpanjang dicocokkan lebih dulu
+// supaya "@Budi Santoso" tidak diklaim "@Budi", dan rentang yang sudah
+// terpakai dilewati.
+func sebutanDariNama(teks string, anggota []AnggotaGrup) []Sebutan {
+	if teks == "" || len(anggota) == 0 {
+		return nil
+	}
+	urut := make([]AnggotaGrup, len(anggota))
+	copy(urut, anggota)
+	sort.SliceStable(urut, func(i, j int) bool { return len(urut[i].Nama) > len(urut[j].Nama) })
+
+	terpakai := make([]bool, len(teks))
+	var hasil []Sebutan
+	sudah := map[string]bool{}
+	for _, a := range urut {
+		if a.Nama == "" || len(a.Nama)+1 > len(teks) {
+			continue
+		}
+		token := "@" + a.Nama
+		for off := 0; ; {
+			i := strings.Index(teks[off:], token)
+			if i < 0 {
+				break
+			}
+			i += off
+			bentrok := false
+			for k := i; k < i+len(token) && k < len(terpakai); k++ {
+				if terpakai[k] {
+					bentrok = true
+					break
+				}
+			}
+			if !bentrok {
+				for k := i; k < i+len(token) && k < len(terpakai); k++ {
+					terpakai[k] = true
+				}
+				if !sudah[a.JID] {
+					sudah[a.JID] = true
+					hasil = append(hasil, Sebutan{JID: a.JID, Nama: a.Nama})
+				}
+			}
+			off = i + len(token)
+		}
+	}
+	return hasil
 }
 
 // sebutanDariNomor mengganti setiap "@<nomor/LID>" di teks dengan nama
