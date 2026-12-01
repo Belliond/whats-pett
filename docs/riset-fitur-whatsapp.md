@@ -40,7 +40,8 @@ arsip, bisu, hapus lokal, mode pilih, simpan stiker, centang berjenjang,
 mengetik, online, polling, pencarian, sematkan, belum dibaca, foto profil,
 grup (info/anggota/admin/pengaturan/keluar/gabung), profil, buku alamat, cek
 nomor, blokir, view-once permanen, tahan-tarik, format teks WhatsApp, salin
-pesan, tandai belum dibaca (lokal), simpan/bagikan media.
+pesan, tandai belum dibaca (lokal), simpan/bagikan media, sebutan/tag
+grup tampil sebagai nama (bukan nomor).
 
 ## Backlog (prioritas)
 

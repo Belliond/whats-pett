@@ -1310,7 +1310,7 @@ var polaSebutan = regexp.MustCompile(`@(\d{6,})`)
 // ini gelembung grup menampilkan "@628123456789", padahal WhatsApp
 // menampilkan "@Budi".
 func (b *Bridge) rapikanSebutan(m *pesanMasuk) {
-	if len(m.sebutan) == 0 || m.pesan.Teks == "" || !strings.Contains(m.pesan.Teks, "@") {
+	if len(m.sebutan) == 0 || !strings.Contains(m.pesan.Teks+m.pesan.BalasTeks, "@") {
 		return
 	}
 	nama := make(map[string]string, len(m.sebutan)*2)
