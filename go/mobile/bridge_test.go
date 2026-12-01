@@ -538,6 +538,42 @@ func TestSebutanDigantiNama(t *testing.T) {
 	}
 }
 
+// Tag KELUAR: kotak ketik memakai "@Nama" supaya enak dibaca, tetapi
+// WhatsApp hanya mengenali "@<nomor>" + contextInfo.mentionedJID. Nama
+// terpanjang harus diproses dulu, kalau tidak "@Budi Santoso" terpotong
+// jadi "@<nomor Budi> Santoso".
+func TestSebutanKeluarNamaJadiNomor(t *testing.T) {
+	b := bridgeUji(t)
+	const g = "120363000000000001@g.us"
+	const budi = "6281000000001@s.whatsapp.net"
+	const santoso = "6281000000002@s.whatsapp.net"
+	const tanpaNama = "6281000000003@s.whatsapp.net"
+	for _, k := range []Kontak{{JID: budi, Nama: "Budi"}, {JID: santoso, Nama: "Budi Santoso"}} {
+		if err := b.store.simpanKontak(k); err != nil {
+			t.Fatalf("simpanKontak: %v", err)
+		}
+	}
+	if err := b.store.simpanAnggota(g, []AnggotaGrup{
+		{JID: budi}, {JID: santoso}, {JID: tanpaNama},
+	}); err != nil {
+		t.Fatalf("simpanAnggota: %v", err)
+	}
+
+	teks, jids := b.sebutanDalamText(g, "@Budi Santoso halo @Budi dan @6281000000003")
+	const harap = "@6281000000002 halo @6281000000001 dan @6281000000003"
+	if teks != harap {
+		t.Fatalf("teks tag = %q, harap %q", teks, harap)
+	}
+	if len(jids) != 3 || jids[0] != santoso || jids[1] != budi || jids[2] != tanpaNama {
+		t.Fatalf("jids = %v", jids)
+	}
+
+	// Bukan grup: tidak ada anggota, teks harus utuh.
+	if teks2, jids2 := b.sebutanDalamText("6281@s.whatsapp.net", "hai @Budi"); teks2 != "hai @Budi" || len(jids2) != 0 {
+		t.Fatalf("tag di luar grup berubah: %q %v", teks2, jids2)
+	}
+}
+
 // ---------------------------------------------------------
 //  Audit fitur: unduh, konteks, suntingan, lencana
 // ---------------------------------------------------------

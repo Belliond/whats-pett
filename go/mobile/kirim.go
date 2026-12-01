@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -97,6 +98,45 @@ func (b *Bridge) siapkanKirim(chat string) (*whatsmeow.Client, types.JID, error)
 	return c, tujuan, nil
 }
 
+// sebutanDalamText menyiapkan tag grup untuk dikirim.
+//
+// WhatsApp mengenali tag dari teks "@<nomor/LID>" DITAMBAH daftar JID di
+// contextInfo.mentionedJID; nama tampilan tidak dikenali. Kotak ketik
+// kita menyisipkan "@<nama>" supaya enak dibaca, jadi di sini nama itu
+// dipetakan ke bentuk nomor dan JID-nya dikumpulkan.
+//
+// Nama dicocokkan dengan daftar anggota grup tersimpan (sumber yang sama
+// dengan saran tag di layar). Anggota tanpa nama dicocokkan lewat
+// nomornya. Kalau dua anggota bernama sama, yang pertama dipakai
+// (admin lebih dulu — lihat daftarAnggota).
+func (b *Bridge) sebutanDalamText(chat, teks string) (string, []string) {
+	if b.store == nil || !strings.Contains(teks, "@") {
+		return teks, nil
+	}
+	anggota, err := b.store.daftarAnggota(chat)
+	if err != nil || len(anggota) == 0 {
+		return teks, nil
+	}
+	// Nama terpanjang dulu: "@Budi Santoso" jangan dipotong "@Budi".
+	sort.SliceStable(anggota, func(i, j int) bool {
+		return len(anggota[i].Nama) > len(anggota[j].Nama)
+	})
+	var jids []string
+	for _, a := range anggota {
+		user, _, _ := strings.Cut(a.JID, "@")
+		token := a.Nama
+		if token == "" {
+			token = user
+		}
+		if token == "" || !strings.Contains(teks, "@"+token) {
+			continue
+		}
+		teks = strings.ReplaceAll(teks, "@"+token, "@"+user)
+		jids = append(jids, a.JID)
+	}
+	return teks, jids
+}
+
 // konteksPesan merangkai ContextInfo untuk balasan/teruskan.
 func konteksPesan(chat string, k KirimKonteks, sender types.JID) *waE2E.ContextInfo {
 	if k.BalasID == "" && !k.Teruskan {
@@ -157,9 +197,16 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 
 	// EDIT: bukan pesan baru, tapi ProtocolMessage berisi isi baru.
 	if k.EditID != "" {
-		msg := c.BuildEdit(tujuan, types.MessageID(k.EditID), &waE2E.Message{
-			Conversation: proto.String(teks),
-		})
+		teksKirim, jids := b.sebutanDalamText(chat, teks)
+		isi := &waE2E.Message{Conversation: proto.String(teksKirim)}
+		if len(jids) > 0 {
+			isi.Conversation = nil
+			isi.ExtendedTextMessage = &waE2E.ExtendedTextMessage{
+				Text:        proto.String(teksKirim),
+				ContextInfo: &waE2E.ContextInfo{MentionedJID: jids},
+			}
+		}
+		msg := c.BuildEdit(tujuan, types.MessageID(k.EditID), isi)
 		ctx, batal := konteksKirim()
 		defer batal()
 		if _, err := c.SendMessage(ctx, tujuan, msg); err != nil {
@@ -185,15 +232,24 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 		return k.EditID, nil
 	}
 
+	// Teks yang DIKIRIM berbeda dari yang disimpan bila ada @sebutan:
+	// WhatsApp menuntut "@<nomor>" di teks, kotak ketik memakai nama.
+	teksKirim, jids := b.sebutanDalamText(chat, teks)
 	msg := &waE2E.Message{}
 	ci := konteksPesan(chat, k, tujuan)
+	if len(jids) > 0 {
+		if ci == nil {
+			ci = &waE2E.ContextInfo{}
+		}
+		ci.MentionedJID = jids
+	}
 	if ci != nil {
 		msg.ExtendedTextMessage = &waE2E.ExtendedTextMessage{
-			Text:        proto.String(teks),
+			Text:        proto.String(teksKirim),
 			ContextInfo: ci,
 		}
 	} else {
-		msg.Conversation = proto.String(teks)
+		msg.Conversation = proto.String(teksKirim)
 	}
 
 	resp, err := kirimDenganBatas(c, tujuan, msg)

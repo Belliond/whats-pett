@@ -223,6 +223,41 @@ grup tampil sebagai nama (bukan nomor).
   Semua benar-benar selesai; tidak ada yang ditunda kecuali fitur yang
   memang mustahil di whatsmeow (panggilan, 2FA, status/story).
 
+## Batch 11 - tag grup keluar (@sebutan)
+
+Riset dulu, bukan menebak. Yang ditemukan dari proyek lain:
+
+- `whatsmeow-node` (dokumentasi "Mentioning users"): tag dikirim sebagai
+  `extendedTextMessage` dengan `contextInfo.mentionedJID` **dan** teks
+  yang memuat `@<bagian-JID>`; nama tampilan tidak dikenali WhatsApp.
+- `WhatsApp-MCP`: sama — "include `@number` in the message text for each
+  mentioned user", ditambah `contextInfo.mentionedJid`.
+- `GOWA` (go-whatsapp-web-multidevice): API-nya menerima `@nomor` di
+  teks, lalu mengisi `ExtendedTextMessage.ContextInfo.MentionedJID`.
+  Bukti bahwa bentuk nomor telepon diterima server, termasuk grup LID.
+- `wptui`: tidak punya pemilih tag; jadi tidak ada contoh UI untuk
+  ditiru (dan tidak perlu ditiru).
+
+Yang dipasang di WhatsPett:
+
+- **Saran tag saat mengetik** — di grup saja. Ketik `@` (atau `@bu`),
+  muncul sampai enam anggota yang cocok, admin ditandai; mengetik
+  langsung menyisipkan `@<nama> `. Nama diambil dari `daftarAnggota`
+  yang sama dengan layar info grup; dimuat sekali per chat saat `@`
+  pertama diketik (`MuatInfoGrup`).
+- **Pengiriman** — `KirimTeks` memetakan `@<nama>` → `@<bagian-JID>`
+  dan mengisi `MentionedJID`. Nama terpanjang diproses lebih dulu supaya
+  "@Budi Santoso" tidak terpotong "@Budi". Tag yang teksnya sudah
+  dihapus pengguna tidak ikut dikirim; anggota tanpa nama dicocokkan
+  lewat nomornya. Suntingan pesan juga membawa `mentionedJID`.
+- **Tampilan** — teks tersimpan tetap `@<nama>` (enak dibaca); jalur
+  masuk sudah lama mengganti `@<nomor>` jadi nama.
+- Uji: `TestSebutanKeluarNamaJadiNomor` (nama terpanjang, nomor sebagai
+  nama, chat non-grup tidak berubah).
+- Batas yang jujur: saran hanya untuk token `@...` di **ujung** teks
+  (bukan kursor di tengah), dan `@sebutan` di gelembung belum
+  disorot biru seperti WhatsApp.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug
@@ -239,5 +274,3 @@ diam-diam):
 - **Tautan di gelembung belum bisa diketuk** (belum ada linkify).
 - **Kiriman teks bertautan** tidak menghasilkan kartu pratinjau tautan
   (thumbnail belum dibuat untuk tautan yang kita kirim).
-- **@sebutan pada kiriman**: nama sudah tampil benar, tetapi pengguna
-  belum bisa mengetik `@` untuk memilih peserta saat mengirim.

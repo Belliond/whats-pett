@@ -3580,6 +3580,73 @@ private fun Percakapan(
             }
         }
 
+        // ---- Saran @sebutan (tag grup) ----
+        // Hanya token di UJUNG teks yang disarankan: itulah yang sedang
+        // diketik. Kursor di tengah teks menuntut TextFieldValue; belum
+        // perlu. ponytail: cukup ujung teks, tambah TextFieldValue kalau
+        // pengguna mengeluh soal itu.
+        val tokenTag = teks.takeLastWhile { !it.isWhitespace() }.takeIf { it.startsWith("@") }.orEmpty()
+        val anggotaTag = if (grup) {
+            k.infoGrup?.takeIf { it.jid == jid }?.anggota.orEmpty()
+        } else {
+            emptyList()
+        }
+        var tagDimuat by remember(jid) { mutableStateOf(false) }
+        LaunchedEffect(jid, tokenTag) {
+            // Anggota grup dimuat sekali per chat, saat "@" pertama diketik.
+            if (tokenTag.isNotEmpty() && !tagDimuat && anggotaTag.isEmpty()) {
+                tagDimuat = true
+                onMuatInfoGrup(jid)
+            }
+        }
+        val q = tokenTag.drop(1)
+        val saranTag = if (tokenTag.isEmpty()) {
+            emptyList()
+        } else {
+            anggotaTag.filter {
+                it.nama.contains(q, true) || it.jid.substringBefore("@").contains(q)
+            }.take(6)
+        }
+        if (saranTag.isNotEmpty()) {
+            Surface(
+                color = W_KacaNaik,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, W_KacaTepi),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            ) {
+                Column {
+                    saranTag.forEach { a ->
+                        val label = a.nama.ifEmpty { a.jid.substringBefore("@") }
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable {
+                                    // Ganti token "@..." yang sedang diketik
+                                    // dengan nama lengkapnya; Go yang mengubahnya
+                                    // jadi nomor + mentionedJID saat dikirim.
+                                    teks = teks.dropLast(tokenTag.length) + "@" + label + " "
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = W_Teks,
+                            )
+                            if (a.admin) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    "admin",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = W_TeksRedup,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Komposer(
             nilai = teks,
             onUbah = {
