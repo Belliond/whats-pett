@@ -338,6 +338,48 @@ Yang dipasang:
   lewat menu ⋮ -> Saluran), dan pesan kanal lama yang belum pernah
   tersimpan tidak diunduh otomatis saat dibuka.
 
+### Batch 14 - Gulir percakapan tersendat
+
+Keluhannya: saat riwayat digeser ke atas percakapan terasa
+"macet-macet". Diukur dengan `dumpsys gfxinfo` setelah 12 kali geser
+di grup HMNM: **median 24-25 ms** per frame (≈40 fps), persentil ke-99
+**48-65 ms**, dan penanda "issue draw commands slow" hampir sama
+banyak dengan frame tersendat — jadi bebannya di menggambar, bukan di
+komposisi.
+
+Empat penyebab yang terbukti, berikut perbaikannya:
+
+1. **Latar digambar dua lintasan penuh layar tiap frame.** Foto lanskap
+   (`latar.png`) diskala `Crop` lalu ditimpa gradasi gelap penuh layar:
+   dua kali 1080x2400 piksel per frame. Kini keduanya dirangkai
+   **sekali** jadi satu bitmap seukuran layar lalu tinggal di-blit 1:1.
+   Ini pemotong terbesar: GPU 11 ms -> 7 ms.
+2. **Tiap gelembung punya lapisan bayangan** (`shadowElevation = 1.dp`)
+   di atas bentuk gelembung kustom. WhatsApp menggambar gelembung rata.
+   Bayangan dibuang.
+3. **Latar pita selebar layar selalu digambar** untuk setiap gelembung,
+   walau alfanya 0. Sekarang hanya digambar saat terpilih atau baru
+   disorot.
+4. **Pencarian foto pengirim linier atas SELURUH kontak** untuk setiap
+   gelembung, tiap kali digambar. Diganti peta nama -> berkas yang
+   disusun sekali (O(1) per gelembung). Penanda "slow UI thread" turun
+   dari 4-7 menjadi 1 per pengukuran.
+
+Tambahan kecil: `contentType` pada daftar (pemisah hari vs gelembung)
+supaya Compose tidak mencoba memakai ulang slot yang isinya beda, dan
+`derivedStateOf` untuk tombol "gulir ke bawah".
+
+Hasil ukur (12 geser, pengukuran berulang):
+
+| Metrik | Sebelum | Sesudah |
+| --- | --- | --- |
+| Median | 24-25 ms | **17 ms** |
+| Persentil 90 | 34-38 ms | 23-24 ms |
+| Persentil 99 | 48-65 ms | 27-28 ms |
+| GPU median | 11 ms | 7 ms |
+
+Daftar chat (Beranda) juga ikut lancar: median 14 ms, persentil 99 18 ms.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug

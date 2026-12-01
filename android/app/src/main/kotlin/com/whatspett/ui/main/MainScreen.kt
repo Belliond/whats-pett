@@ -5,7 +5,11 @@ package com.whatspett.ui.main
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.LinearGradient
 import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
@@ -33,6 +37,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -108,6 +113,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -527,24 +533,58 @@ private fun Isi(
 /** Lanskap Fuji + selubung gelap tipis supaya teks tetap terbaca. */
 @Composable
 private fun Latar() {
-    Image(
-        painter = painterResource(R.drawable.latar),
-        contentDescription = null,
-        modifier = Modifier.fillMaxSize(),
-        contentScale = ContentScale.Crop,
+    val ctx = LocalContext.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val w = constraints.maxWidth
+        val h = constraints.maxHeight
+        // Lanskap + selubung gelap digambar SEKALI ke satu bitmap,
+        // lalu tiap frame tinggal satu blit 1:1. Sebelumnya tiap frame
+        // menggambar foto penuh (diskala Crop) PLUS gradasi penuh layar:
+        // dua lintasan 1080x2400 per frame — terukur ~5 ms GPU dan
+        // ~7 ms CPU di perangkat kelas bawah, biang tersendat saat
+        // menggulir percakapan.
+        val bmp = remember(w, h) { gambarLatar(ctx, w, h) }
+        if (bmp != null) {
+            Image(
+                bitmap = bmp,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.FillBounds,
+            )
+        }
+    }
+}
+
+/** Gabungkan [R.drawable.latar] (crop-fill) + selubung gelap jadi satu bitmap. */
+private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int): ImageBitmap? {
+    if (w <= 0 || h <= 0) return null
+    val bmp = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull()
+        ?: return null
+    val c = Canvas(bmp)
+    val foto = ctx.getDrawable(R.drawable.latar)
+    if (foto != null && foto.intrinsicWidth > 0 && foto.intrinsicHeight > 0) {
+        val iw = foto.intrinsicWidth
+        val ih = foto.intrinsicHeight
+        val skala = maxOf(w.toFloat() / iw, h.toFloat() / ih)
+        val dw = (iw * skala).toInt()
+        val dh = (ih * skala).toInt()
+        foto.setBounds((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2)
+        foto.draw(c)
+    } else {
+        c.drawColor(0xFF0A101C.toInt())
+    }
+    c.drawRect(
+        0f, 0f, w.toFloat(), h.toFloat(),
+        Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, 0f, h.toFloat(),
+                intArrayOf(0xA60A101C.toInt(), 0x7A0A101C, 0x730A101C, 0x990A101C.toInt()),
+                floatArrayOf(0f, 0.32f, 0.70f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        },
     )
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    0.00f to Color(0xA60A101C),
-                    0.32f to Color(0x7A0A101C),
-                    0.70f to Color(0x730A101C),
-                    1.00f to Color(0x990A101C),
-                )
-            ),
-    )
+    return bmp.asImageBitmap()
 }
 
 // ---------------- Kepala ----------------
@@ -2987,6 +3027,13 @@ private fun Percakapan(
         ctx.getSharedPreferences("draf_pesan", android.content.Context.MODE_PRIVATE)
     }
     val listState = rememberLazyListState()
+    // Tombol "ke bawah" hanya bergantung pada satu boolean. Membaca
+    // `listState.canScrollForward` langsung di komposisi membuat
+    // SELURUH percakapan ikut digambar ulang tiap frame gulir
+    // (posisi daftar berubah tiap saat) — itu yang membuat gulir
+    // tersendat. derivedStateOf memisahkannya: pembacaan berubah
+    // hanya ketika nilainya benar-benar berubah.
+    val bisaKeBawah by remember(listState) { derivedStateOf { listState.canScrollForward } }
     var teks by remember(jid) { mutableStateOf(draf.getString(jid, "") ?: "") }
     var balas by remember(jid) { mutableStateOf<Pesan?>(null) }
     var edit by remember(jid) { mutableStateOf<Pesan?>(null) }
@@ -3059,10 +3106,20 @@ private fun Percakapan(
             k.fotoOrang.forEach { (j, f) -> if (f.isNotEmpty()) put(j, f) }
         }
     }
+    // Cadangan: cari foto lewat NAMA, karena JID pengirim lama bisa
+    // tidak ada di peta. Dulu ini `firstOrNull` linier atas SELURUH
+    // kontak untuk SETIAP gelembung, tiap kali digambar — di grup
+    // besar itu ribuan perbandingan teks per frame gulir. Sekali
+    // disusun jadi peta, pencariannya O(1).
+    val fotoNama = remember(k.kontak) {
+        buildMap {
+            k.kontak.forEach {
+                if (it.fotoBerkas.isNotEmpty() && it.nama.isNotBlank()) put(it.nama, it.fotoBerkas)
+            }
+        }
+    }
     fun fotoUntuk(p: Pesan): String =
-        fotoOrang[p.pengirim]
-            ?: k.kontak.firstOrNull { it.fotoBerkas.isNotEmpty() && it.nama == p.nama }?.fotoBerkas
-            ?: ""
+        fotoOrang[p.pengirim] ?: fotoNama[p.nama].orEmpty()
 
     LaunchedEffect(grup, k.pesan) {
         if (!grup) return@LaunchedEffect
@@ -3467,6 +3524,10 @@ private fun Percakapan(
                     itemsIndexed(
                         items = baris,
                         key = { _, b -> when (b) { is Baris.Hari -> "h:${b.label}"; is Baris.Isi -> "${b.p.chatJid}|${b.p.id}" } },
+                        // Pemisah hari dan gelembung isinya beda jauh.
+                        // Tanpa ini Compose mencoba memakai ulang slot
+                        // yang sama untuk keduanya saat menggulir.
+                        contentType = { _, b -> if (b is Baris.Hari) "hari" else "isi" },
                     ) { i, b ->
                         when (b) {
                             is Baris.Hari -> PemisahHari(b.label)
@@ -3539,7 +3600,7 @@ private fun Percakapan(
                     }
                 }
                 // Tombol gulir ke bawah muncul saat riwayat digeser ke atas.
-                if (listState.canScrollForward) {
+                if (bisaKeBawah) {
                     Surface(
                         color = W_KacaNaik,
                         shape = CircleShape,
@@ -4525,10 +4586,14 @@ private fun Gelembung(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(
+            // Latar pita hanya digambar saat memang perlu (terpilih
+            // atau baru disorot). Dulu selalu ada, walau alfa 0: satu
+            // persegi selebar layar untuk SETIAP gelembung, tiap frame.
+            .then(
                 when {
-                    terpilih -> W_Langit.copy(alpha = 0.14f)
-                    else -> W_Langit.copy(alpha = alfaSorot)
+                    terpilih -> Modifier.background(W_Langit.copy(alpha = 0.14f))
+                    alfaSorot > 0f -> Modifier.background(W_Langit.copy(alpha = alfaSorot))
+                    else -> Modifier
                 }
             )
             .padding(horizontal = 10.dp, vertical = 2.dp)
@@ -4574,7 +4639,11 @@ private fun Gelembung(
                     if (terpilih) 2.dp else 1.dp,
                     if (terpilih) W_Langit else if (sendiri) Color(0x33FFFFFF) else Color(0x1FFFFFFF),
                 ),
-                shadowElevation = if (tanpaGelembung) 0.dp else 1.dp,
+                // Bayangan dibuang: WhatsApp menggambar gelembung rata
+                // (hanya warna + tepi), dan lapisan bayangan per gelembung
+                // adalah beban tersendiri saat menggulir di perangkat
+                // kelas bawah.
+                shadowElevation = 0.dp,
                 modifier = Modifier
                     .widthIn(max = 300.dp)
                     .combinedClickable(
