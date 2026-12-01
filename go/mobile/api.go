@@ -28,6 +28,7 @@ func (b *Bridge) daftarkanAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/pesan", b.apiPesan)
 	mux.HandleFunc("/api/kontak", b.apiKontak)
 	mux.HandleFunc("/api/nama-kontak", b.apiNamaKontak)
+	mux.HandleFunc("/api/semat-kontak", b.apiSematKontak)
 	mux.HandleFunc("/api/profil", b.apiProfil)
 	mux.HandleFunc("/api/grup", b.apiGrup)
 	mux.HandleFunc("/api/saluran", b.apiSaluran)
@@ -392,6 +393,18 @@ func (b *Bridge) apiNamaKontak(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := b.UbahNamaKontak(r.FormValue("jid"), r.FormValue("nama")); err != nil {
+		jawabGalat(w, http.StatusBadRequest, err)
+		return
+	}
+	jawabOK(w, nil)
+}
+
+// apiSematKontak menyematkan kontak di puncak buku alamat.
+func (b *Bridge) apiSematKontak(w http.ResponseWriter, r *http.Request) {
+	if !butuhPost(w, r) {
+		return
+	}
+	if err := b.SematkanKontak(r.FormValue("jid"), r.FormValue("semat") != "0"); err != nil {
 		jawabGalat(w, http.StatusBadRequest, err)
 		return
 	}

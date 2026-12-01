@@ -34,6 +34,8 @@ type Kontak struct {
 	FotoBerkas string `json:"fotoBerkas,omitempty"`
 	Diblokir   bool   `json:"diblokir"`
 	DariSaya   bool   `json:"dariSaya,omitempty"`
+	// Disematkan menaruh kontak di puncak daftar buku alamat.
+	Disematkan bool `json:"disematkan"`
 }
 
 // simpanKontak menyimpan/memperbarui satu kontak. Nama kustom
@@ -129,6 +131,16 @@ func (s *Store) setBlokirKontak(jid string, blokir bool) error {
 		on conflict(jid) do update set
 			diblokir = excluded.diblokir, diperbarui = excluded.diperbarui`,
 		jid, b2i(blokir), sekar())
+	return err
+}
+
+// setSematkanKontak menaruh kontak di puncak daftar buku alamat.
+func (s *Store) setSematkanKontak(jid string, semat bool) error {
+	_, err := s.db.Exec(`
+		insert into kontak (jid, nama, disematkan, diperbarui) values (?, '', ?, ?)
+		on conflict(jid) do update set
+			disematkan = excluded.disematkan, diperbarui = excluded.diperbarui`,
+		jid, b2i(semat), sekar())
 	return err
 }
 
@@ -347,7 +359,7 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 		select jid,
 		       coalesce(nullif(nama, ''), coalesce(nama_whatsapp, ''), ''),
 		       coalesce(tentang, ''), coalesce(foto_berkas, ''), diblokir, kustom,
-		       coalesce(nama_hp, '')
+		       coalesce(nama_hp, ''), coalesce(disematkan, 0)
 		  from kontak`)
 	if err != nil {
 		return nil, err
@@ -430,6 +442,7 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 		// Blokir berlaku untuk orangnya, bukan untuk salah satu
 		// bentuk JID-nya.
 		lama.k.Diblokir = lama.k.Diblokir || k.Diblokir
+		lama.k.Disematkan = lama.k.Disematkan || k.Disematkan
 		if bentukLebihBaik(lama.k.JID, k.JID) {
 			lama.k.JID = k.JID
 		}
@@ -437,12 +450,13 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 
 	for rows.Next() {
 		var k Kontak
-		var blokir, kustom int
+		var blokir, kustom, semat int
 		var namaHP string
-		if err := rows.Scan(&k.JID, &k.Nama, &k.Tentang, &k.FotoBerkas, &blokir, &kustom, &namaHP); err != nil {
+		if err := rows.Scan(&k.JID, &k.Nama, &k.Tentang, &k.FotoBerkas, &blokir, &kustom, &namaHP, &semat); err != nil {
 			return nil, err
 		}
 		k.Diblokir = blokir == 1
+		k.Disematkan = semat == 1
 		tambah(k, kustom == 1, namaHP)
 	}
 	if err := rows.Err(); err != nil {
@@ -473,6 +487,10 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 	}
 
 	sort.SliceStable(out, func(i, j int) bool {
+		// Kontak yang disematkan di puncak daftar, apa pun namanya.
+		if out[i].Disematkan != out[j].Disematkan {
+			return out[i].Disematkan
+		}
 		// Baris tanpa nama ditaruh paling bawah: deretan angka
 		// tidak berguna sebagai pembuka buku alamat.
 		kosongI := strings.TrimSpace(out[i].Nama) == ""
@@ -491,12 +509,34 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 
 // namaKontak mengembalikan nama tampilan satu JID, atau "" kalau
 // belum dikenal.
+//
+// Sumber nama sama dengan daftar kontak: nama kustom (diketik
+// pengguna) > `nama_hp` (buku telepon HP) > nama WhatsApp. Tanpa
+// urutan itu, push name WhatsApp menimpa nama buku telepon dan nama
+// di sini berbeda dari WhatsApp asli.
+//
+// JID dinormalkan dulu (`kunciKontak`) supaya bentuk berperangkat
+// (`1041:63@lid`) memakai baris orangnya, bukan baris sendiri.
 func (s *Store) namaKontak(jid string) string {
-	var nama sql.NullString
+	k := kunciKontak(jid)
+	if n := s.namaKontakSatu(k); n != "" || k == jid {
+		return n
+	}
+	// Baris lama bisa tersimpan dengan akhiran perangkat apa adanya.
+	return s.namaKontakSatu(jid)
+}
+
+// namaKontakSatu membaca satu baris `kontak` dan memilih nama
+// terkuatnya.
+func (s *Store) namaKontakSatu(jid string) string {
+	var nama, namaWA, namaHP sql.NullString
+	var kustom int
 	_ = s.db.QueryRow(`
-		select coalesce(nullif(nama, ''), coalesce(nama_whatsapp, ''))
-		  from kontak where jid = ?`, jid).Scan(&nama)
-	return nama.String
+		select coalesce(nama, ''), coalesce(nama_whatsapp, ''),
+		       coalesce(nama_hp, ''), coalesce(kustom, 0)
+		  from kontak where jid = ?`, jid).Scan(&nama, &namaWA, &namaHP, &kustom)
+	hasil, _ := namaTerkuat(nama.String, namaWA.String, namaHP.String, kustom == 1)
+	return hasil
 }
 
 // namaChat mengembalikan nama percakapan yang sudah tersimpan untuk

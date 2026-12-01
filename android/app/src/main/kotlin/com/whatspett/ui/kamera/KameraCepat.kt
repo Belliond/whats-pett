@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
@@ -106,7 +107,14 @@ import kotlin.coroutines.resumeWithException
 @Composable
 fun KameraCepat(
     onTutup: () -> Unit,
-    onKirim: (jenis: String, berkas: String, durasi: Int) -> Unit,
+    onKirim: (
+        jenis: String,
+        berkas: String,
+        durasi: Int,
+        keterangan: String,
+        hd: Boolean,
+        sekaliLihat: Boolean,
+    ) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -122,13 +130,56 @@ fun KameraCepat(
     // Mode diangkat ke atas supaya pilihan "Catatan video" tidak kembali
     // ke "Foto" setelah layar bulat ditutup.
     val mode = remember { mutableStateOf("foto") }
+    // Media yang sedang dipratinjau/diedit. Selama terisi, subtree kamera
+    // dilepas supaya bitmap editor tidak berebut memori dengan PreviewView.
+    val ubah = remember { mutableStateOf<MediaGaleri?>(null) }
+    // Grid pilih-banyak.
+    val pilihBanyak = remember { mutableStateOf(false) }
+    // Daftar galeri diangkat ke sini supaya grid & strip memakai data
+    // yang sama dan tidak memuat ulang saat layar berganti.
+    val galeri = remember { mutableStateOf<List<MediaGaleri>>(emptyList()) }
+
     if (bulat.value) {
         PerekamBulat(
             onTutup = { bulat.value = false },
             onKirim = { berkas, durasi ->
                 bulat.value = false
-                kirim.value("video", berkas, durasi)
+                kirim.value("video", berkas, durasi, "", false, false)
+                // WhatsApp menutup kamera setelah terkirim, bukan
+                // mengembalikan pengguna ke pratinjau.
+                tutup.value()
             },
+        )
+        return
+    }
+
+    ubah.value?.let { m ->
+        LayarPratinjau(
+            media = m,
+            onBatal = {
+                // Jepretan kamera masih berkas cache milik layar ini:
+                // batal = buang, jangan tinggalkan sampah.
+                if (m.uri == null) runCatching { m.jalur?.let { File(it).delete() } }
+                ubah.value = null
+            },
+            onKirim = { berkas, keterangan, hd, sekali ->
+                kirim.value(m.jenis, berkas, m.durasi, keterangan, hd, sekali)
+                ubah.value = null
+                // Sama seperti video bulat: kirim = kembali ke chat.
+                tutup.value()
+            },
+        )
+        return
+    }
+
+    if (pilihBanyak.value) {
+        LayarPilihMedia(
+            media = galeri.value,
+            onBatal = { pilihBanyak.value = false },
+            onKirim = { jenis, berkas, durasi, keterangan, hd, sekali ->
+                kirim.value(jenis, berkas, durasi, keterangan, hd, sekali)
+            },
+            onSelesai = { tutup.value() },
         )
         return
     }
@@ -156,7 +207,6 @@ fun KameraCepat(
     }
     var izinMedia by remember { mutableStateOf(punyaIzinMedia(context)) }
     var sudahMinta by remember { mutableStateOf(false) }
-    val galeri = remember { mutableStateOf<List<MediaGaleri>>(emptyList()) }
 
     val rekaman = remember { mutableStateOf<Recording?>(null) }
     val dibatalkan = remember { mutableStateOf(false) }
@@ -173,9 +223,16 @@ fun KameraCepat(
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    // Layar bisa sudah ditutup saat berkas selesai ditulis.
+                    // Hasil jepretan tidak langsung dikirim: masuk layar
+                    // pratinjau dulu (keterangan, crop, HD, sekali lihat).
                     if (!dibatalkan.value && f.length() > 0) {
-                        kirim.value("gambar", f.absolutePath, 0)
+                        ubah.value = MediaGaleri(
+                            uri = null,
+                            jalur = f.absolutePath,
+                            jenis = "gambar",
+                            durasi = 0,
+                            thumb = null,
+                        )
                     } else {
                         f.delete()
                     }
@@ -201,9 +258,21 @@ fun KameraCepat(
             rekaman.value = tunggu.start(ContextCompat.getMainExecutor(context)) { kejadian ->
                 if (kejadian is VideoRecordEvent.Finalize) {
                     rekaman.value = null
-                    val detik = (kejadian.recordingStats.recordedDurationNanos / 1_000_000_000L).toInt()
-                    val jadi = !dibatalkan.value && !kejadian.hasError() && detik >= 1 && f.length() > 0
-                    if (jadi) kirim.value("video", f.absolutePath, detik) else f.delete()
+                    val nano = kejadian.recordingStats.recordedDurationNanos
+                    val detik = ((nano + 500_000_000L) / 1_000_000_000L).toInt()
+                    val jadi = !dibatalkan.value && !kejadian.hasError() &&
+                        nano >= 1_000_000_000L && f.length() > 0
+                    if (jadi) {
+                        ubah.value = MediaGaleri(
+                            uri = null,
+                            jalur = f.absolutePath,
+                            jenis = "video",
+                            durasi = detik,
+                            thumb = null,
+                        )
+                    } else {
+                        f.delete()
+                    }
                 }
             }
         }.onFailure { f.delete() }
@@ -211,13 +280,6 @@ fun KameraCepat(
 
     fun hentikanRekam() {
         runCatching { rekaman.value?.stop() }
-    }
-
-    fun kirimUri(uri: Uri, jenis: String, detik: Int) {
-        skop.launch {
-            val f = salinKeCache(context, uri, jenis) ?: return@launch
-            kirim.value(jenis, f.absolutePath, detik)
-        }
     }
 
     val mintaIzin = rememberLauncherForActivityResult(
@@ -248,6 +310,10 @@ fun KameraCepat(
 
     LaunchedEffect(lensDepan, izinKamera) {
         if (!izinKamera) return@LaunchedEffect
+        // Kembali dari layar pratinjau: subtree kamera dibuang lalu dipasang
+        // lagi, jadi tanda "dibatalkan" dari onDispose harus direset dulu —
+        // kalau tidak, jepretan berikutnya ikut terhapus.
+        dibatalkan.value = false
         val penyedia = ambilProvider(context)
         try {
             val pratinjau = Preview.Builder().build().also {
@@ -310,7 +376,18 @@ fun KameraCepat(
         if (uri != null) {
             val jenis =
                 if (context.contentResolver.getType(uri)?.startsWith("video") == true) "video" else "gambar"
-            kirimUri(uri, jenis, 0)
+            // Media dari pemilih sistem juga masuk pratinjau, bukan langsung
+            // kirim; berkas aslinya baru disalin ke cache oleh editor.
+            skop.launch {
+                val detik = if (jenis == "video") durasiVideo(context, uri) else 0
+                ubah.value = MediaGaleri(
+                    uri = uri,
+                    jalur = null,
+                    jenis = jenis,
+                    durasi = detik,
+                    thumb = null,
+                )
+            }
         }
     }
 
@@ -378,7 +455,8 @@ fun KameraCepat(
         ) {
             StripGaleri(
                 media = galeri.value,
-                onPilih = { m -> kirimUri(m.uri, m.jenis, m.durasi) },
+                onPilih = { m -> ubah.value = m },
+                onPilihBanyak = { if (galeri.value.isNotEmpty()) pilihBanyak.value = true },
                 onBukaGaleri = {
                     pilihMedia.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo),
@@ -458,268 +536,107 @@ fun KameraCepat(
     }
 }
 
-/** Perékam video bulat (PTV): mulai merekam otomatis, ketuk untuk stop+kirim. */
-@Composable
-fun PerekamBulat(
-    onTutup: () -> Unit,
-    onKirim: (berkas: String, durasi: Int) -> Unit,
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val kirim = rememberUpdatedState(onKirim)
-    val tutup = rememberUpdatedState(onTutup)
-
-    val previewView = remember {
-        PreviewView(context).apply {
-            scaleType = PreviewView.ScaleType.FILL_CENTER
-            // COMPATIBLE (TextureView): klip lingkaran Compose tidak bisa
-            // memotong SurfaceView yang digambar di lapisan terpisah.
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-        }
-    }
-    val recorder = remember {
-        Recorder.Builder()
-            .setQualitySelector(
-                QualitySelector.from(
-                    Quality.HD,
-                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
-                ),
-            )
-            .build()
-    }
-    val videoCapture = remember { VideoCapture.withOutput(recorder) }
-    val penyedia = remember { mutableStateOf<ProcessCameraProvider?>(null) }
-
-    val rekaman = remember { mutableStateOf<Recording?>(null) }
-    val niatKirim = remember { mutableStateOf(true) }
-    val siap = remember { mutableStateOf(false) }
-    val durasi = remember { mutableIntStateOf(0) }
-    var izin by remember { mutableStateOf(punyaIzin(context, Manifest.permission.CAMERA)) }
-    var izinAudio by remember { mutableStateOf(punyaIzin(context, Manifest.permission.RECORD_AUDIO)) }
-    var sudahMinta by remember { mutableStateOf(false) }
-
-    val minta = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { hasil ->
-        sudahMinta = true
-        izin = hasil[Manifest.permission.CAMERA] == true
-        izinAudio = hasil[Manifest.permission.RECORD_AUDIO] == true
-    }
-
-    LaunchedEffect(Unit) {
-        if (!izin || !izinAudio) {
-            minta.launch(
-                arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
-            )
-        }
-    }
-
-    fun mulai() {
-        if (rekaman.value != null || !siap.value) return
-        val f = File(context.cacheDir, "bulat_${System.currentTimeMillis()}.mp4")
-        runCatching {
-            var tunggu = recorder.prepareRecording(context, FileOutputOptions.Builder(f).build())
-            if (izinAudio) tunggu = tunggu.withAudioEnabled()
-            niatKirim.value = true
-            rekaman.value = tunggu.start(ContextCompat.getMainExecutor(context)) { kejadian ->
-                if (kejadian is VideoRecordEvent.Finalize) {
-                    rekaman.value = null
-                    val detik = (kejadian.recordingStats.recordedDurationNanos / 1_000_000_000L).toInt()
-                    val jadi = niatKirim.value && !kejadian.hasError() && detik >= 1 && f.length() > 0
-                    if (jadi) {
-                        kirim.value(f.absolutePath, detik)
-                    } else {
-                        f.delete()
-                        tutup.value()
-                    }
-                }
-            }
-        }.onFailure {
-            f.delete()
-            tutup.value()
-        }
-    }
-
-    fun hentikan(kirimIni: Boolean) {
-        niatKirim.value = kirimIni
-        if (rekaman.value == null) tutup.value() else runCatching { rekaman.value?.stop() }
-    }
-
-    if (!izin && sudahMinta) {
-        LayarIzin(
-            pesan = "Izin kamera diperlukan untuk merekam catatan video.",
-            onCobaLagi = {
-                minta.launch(
-                    arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO),
-                )
-            },
-            onTutup = { tutup.value() },
-        )
-        return
-    }
-
-    LaunchedEffect(izin) {
-        if (!izin) return@LaunchedEffect
-        val p = ambilProvider(context)
-        penyedia.value = p
-        val pratinjau = Preview.Builder().build().also {
-            it.surfaceProvider = previewView.surfaceProvider
-        }
-        p.unbindAll()
-        runCatching {
-            p.bindToLifecycle(
-                lifecycleOwner, CameraSelector.DEFAULT_FRONT_CAMERA, pratinjau, videoCapture,
-            )
-            siap.value = true
-        }
-    }
-
-    // Sesi siap = langsung merekam; pengguna tidak perlu menekan apa pun.
-    LaunchedEffect(siap.value) { if (siap.value) mulai() }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            niatKirim.value = false
-            runCatching { rekaman.value?.close() }
-            rekaman.value = null
-            runCatching { penyedia.value?.unbindAll() }
-        }
-    }
-
-    LaunchedEffect(rekaman.value) {
-        if (rekaman.value == null) return@LaunchedEffect
-        durasi.value = 0
-        while (true) {
-            delay(1000)
-            durasi.value += 1
-            if (durasi.value >= 60) {
-                hentikan(true)
-                break
-            }
-        }
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            // Ketuk di mana saja = stop + kirim. Tombol X di bawah
-            // mengonsumsi ketukannya sendiri, jadi tidak ikut terkirim.
-            .pointerInput(Unit) { detectTapGestures { hentikan(true) } },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(280.dp)
-                .clip(CircleShape)
-                .background(Color(0xFF141414)),
-        ) {
-            AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-        }
-
-        Column(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Color.Black.copy(alpha = 0.5f))
-                    .padding(horizontal = 12.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(9.dp).clip(CircleShape).background(Color(0xFFFF3B30)))
-                Spacer(Modifier.size(6.dp))
-                Text("${mmss(durasi.value)} / 1:00", color = Color.White, fontSize = 13.sp)
-            }
-        }
-
-        IconButton(
-            onClick = { hentikan(false) },
-            modifier = Modifier.align(Alignment.TopStart),
-        ) {
-            Icon(Icons.Filled.Close, "Batal", tint = Color.White)
-        }
-
-        Text(
-            text = "Ketuk untuk mengirim",
-            color = Color.White.copy(alpha = 0.75f),
-            fontSize = 13.sp,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp),
-        )
-    }
-}
-
 // ---------------------------------------------------------------- bagian
 
-/** Media terakhir dari galeri untuk strip di atas shutter. */
-private data class MediaGaleri(
-    val uri: Uri,
+/**
+ * Media yang bisa dipratinjau/dikirim.
+ *
+ * `uri` = asal MediaStore/pemilih sistem (belum tentu bisa dibaca langsung
+ * setelah layar ditutup), `jalur` = berkas cache/jepretan yang sudah ada
+ * di disk. Salah satu boleh null, tetapi tidak keduanya.
+ */
+internal data class MediaGaleri(
+    val uri: Uri?,
+    val jalur: String?,
     val jenis: String,
     val durasi: Int,
     val thumb: Bitmap?,
-)
+) {
+    val kunci: String get() = uri?.toString() ?: jalur ?: jenis
+}
 
 @Composable
 private fun StripGaleri(
     media: List<MediaGaleri>,
     onPilih: (MediaGaleri) -> Unit,
+    onPilihBanyak: () -> Unit,
     onBukaGaleri: () -> Unit,
 ) {
-    LazyRow(
-        modifier = Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        items(media, key = { it.uri.toString() }) { m ->
-            Box(
+    Column(Modifier.fillMaxWidth()) {
+        if (media.isNotEmpty()) {
+            Text(
+                text = "Pilih",
+                color = Color.White,
+                fontSize = 12.sp,
                 modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .clickable { onPilih(m) },
-                contentAlignment = Alignment.Center,
-            ) {
-                m.thumb?.let {
-                    Image(
-                        bitmap = it.asImageBitmap(),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-                if (m.jenis == "video") {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    if (m.durasi > 0) {
-                        Text(
-                            mmss(m.durasi),
-                            color = Color.White,
-                            fontSize = 10.sp,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(3.dp),
+                    .align(Alignment.End)
+                    .padding(end = 14.dp, bottom = 4.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(Color.White.copy(alpha = 0.18f))
+                    .clickable(onClick = onPilihBanyak)
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+            )
+        }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(media, key = { it.kunci }) { m ->
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        // Tekan-lama = pilih banyak, seperti galeri WhatsApp.
+                        .pointerInput(m.kunci) {
+                            detectTapGestures(
+                                onTap = { onPilih(m) },
+                                onLongPress = { onPilihBanyak() },
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    m.thumb?.let {
+                        Image(
+                            bitmap = it.asImageBitmap(),
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
                         )
+                    }
+                    if (m.jenis == "video") {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        if (m.durasi > 0) {
+                            Text(
+                                mmss(m.durasi),
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(3.dp),
+                            )
+                        }
                     }
                 }
             }
-        }
-        item {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color.White.copy(alpha = 0.12f))
-                    .clickable(onClick = onBukaGaleri),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(IkonGaleri, "Buka galeri", tint = Color.White)
+            item {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color.White.copy(alpha = 0.12f))
+                        .clickable(onClick = onBukaGaleri),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(IkonGaleri, "Buka galeri", tint = Color.White)
+                }
             }
         }
     }
@@ -741,7 +658,7 @@ private fun PilMode(label: String, aktif: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LayarIzin(pesan: String, onCobaLagi: () -> Unit, onTutup: () -> Unit) {
+internal fun LayarIzin(pesan: String, onCobaLagi: () -> Unit, onTutup: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -762,7 +679,7 @@ private fun LayarIzin(pesan: String, onCobaLagi: () -> Unit, onTutup: () -> Unit
 }
 
 @Composable
-private fun TombolKecil(teks: String, onClick: () -> Unit) {
+internal fun TombolKecil(teks: String, onClick: () -> Unit) {
     Text(
         text = teks,
         color = Color.White,
@@ -786,7 +703,7 @@ private const val KOLOM_DURASI = "duration"
  * pola yang sama dengan Ikon.kt, supaya tidak perlu ikut
  * material-icons-extended yang berat.
  */
-private fun ikon(d: String): ImageVector = ImageVector.Builder(
+internal fun ikon(d: String): ImageVector = ImageVector.Builder(
     defaultWidth = 24.dp,
     defaultHeight = 24.dp,
     viewportWidth = 24f,
@@ -805,7 +722,7 @@ private val IkonKilatMati: ImageVector by lazy {
     )
 }
 
-private val IkonGantiKamera: ImageVector by lazy {
+internal val IkonGantiKamera: ImageVector by lazy {
     ikon(
         "M20 4h-3.17L15 2H9L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16" +
             "c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm-8 13c-2.76 0-5-2.24-5-5H5" +
@@ -823,12 +740,12 @@ private val IkonGaleri: ImageVector by lazy {
     )
 }
 
-private fun mmss(detik: Int): String = "%d:%02d".format(detik / 60, detik % 60)
+internal fun mmss(detik: Int): String = "%d:%02d".format(detik / 60, detik % 60)
 
-private fun punyaIzin(ctx: Context, izin: String): Boolean =
+internal fun punyaIzin(ctx: Context, izin: String): Boolean =
     ContextCompat.checkSelfPermission(ctx, izin) == PackageManager.PERMISSION_GRANTED
 
-private fun izinBacaMedia(): Array<String> =
+internal fun izinBacaMedia(): Array<String> =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -838,7 +755,7 @@ private fun izinBacaMedia(): Array<String> =
         arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-private fun punyaIzinMedia(ctx: Context): Boolean =
+internal fun punyaIzinMedia(ctx: Context): Boolean =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         punyaIzin(ctx, Manifest.permission.READ_MEDIA_IMAGES) ||
             punyaIzin(ctx, Manifest.permission.READ_MEDIA_VIDEO)
@@ -851,7 +768,7 @@ private fun punyaIzinMedia(ctx: Context): Boolean =
  * Membungkusnya di coroutine lebih rapi daripada callback bertingkat,
  * dan tetap jalan tanpa `concurrent-futures-ktx`.
  */
-private suspend fun ambilProvider(context: Context): ProcessCameraProvider =
+internal suspend fun ambilProvider(context: Context): ProcessCameraProvider =
     suspendCancellableCoroutine { lanjut ->
         val masaDepan = ProcessCameraProvider.getInstance(context)
         masaDepan.addListener(
@@ -867,7 +784,7 @@ private suspend fun ambilProvider(context: Context): ProcessCameraProvider =
     }
 
 /** Salin media galeri ke cacheDir: pemanggil butuh path absolut, bukan URI. */
-private suspend fun salinKeCache(ctx: Context, uri: Uri, jenis: String): File? =
+internal suspend fun salinKeCache(ctx: Context, uri: Uri, jenis: String): File? =
     withContext(Dispatchers.IO) {
         val ext = if (jenis == "video") "mp4" else "jpg"
         val f = File(ctx.cacheDir, "galeri_${System.currentTimeMillis()}.$ext")
@@ -884,6 +801,20 @@ private suspend fun salinKeCache(ctx: Context, uri: Uri, jenis: String): File? =
         }
     }
 
+/** Panjang video (detik) dari URI pemilih sistem; 0 kalau tak terbaca. */
+private suspend fun durasiVideo(ctx: Context, uri: Uri): Int = withContext(Dispatchers.IO) {
+    val r = MediaMetadataRetriever()
+    try {
+        val ms = runCatching {
+            r.setDataSource(ctx, uri)
+            r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLong()
+        }.getOrNull()
+        ((ms ?: 0L) / 1000L).toInt()
+    } finally {
+        runCatching { r.release() }
+    }
+}
+
 private suspend fun muatGaleri(ctx: Context): List<MediaGaleri> = withContext(Dispatchers.IO) {
     val kumpulan = MediaStore.Files.getContentUri("external")
     val kolom = arrayOf(
@@ -897,7 +828,7 @@ private suspend fun muatGaleri(ctx: Context): List<MediaGaleri> = withContext(Di
         MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(),
         MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO.toString(),
     )
-    val hasil = ArrayList<MediaGaleri>(20)
+    val hasil = ArrayList<MediaGaleri>(60)
     runCatching {
         ctx.contentResolver.query(
             kumpulan,
@@ -909,11 +840,14 @@ private suspend fun muatGaleri(ctx: Context): List<MediaGaleri> = withContext(Di
             val iId = kursor.getColumnIndex(MediaStore.Video.Media._ID)
             val iJenis = kursor.getColumnIndex(MediaStore.Files.FileColumns.MEDIA_TYPE)
             val iDurasi = kursor.getColumnIndex(KOLOM_DURASI)
-            while (hasil.size < 20 && kursor.moveToNext()) {
+            // 60 item: cukup untuk grid 3 kolom tanpa memuat seluruh galeri
+            // ke memori sekaligus.
+            while (hasil.size < 60 && kursor.moveToNext()) {
                 val uri = ContentUris.withAppendedId(kumpulan, kursor.getLong(iId))
                 val video = kursor.getInt(iJenis) == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
                 hasil += MediaGaleri(
                     uri = uri,
+                    jalur = null,
                     jenis = if (video) "video" else "gambar",
                     durasi = if (video && iDurasi >= 0) {
                         (kursor.getLong(iDurasi) / 1000L).toInt()

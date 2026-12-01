@@ -530,6 +530,74 @@ tema, dan kamera masih aplikasi lain.
    di komposer; `PerekamBulat` langsung merekam kamera depan dalam
    lingkaran, ketuk = stop + kirim, lalu dikirim sebagai `ptv`.
 
+### Batch 19 - Pesan instan, PTV ala WA, editor media, panel ekspresi
+
+Sepuluh keluhan sekaligus, dengan tiga yang paling terasa: pesan baru
+muncul setelah jaringan selesai, mengetuk thumbnail kamera langsung
+mengirim (tanpa kesempatan memberi keterangan), dan nama di tab Status
+memakai nama WhatsApp orang, bukan nama yang sudah kita simpan di kontak.
+
+1. **Kirim instan (optimistic send)** di `kirim.go`. Dulu
+   `KirimTeks`/`KirimMedia` menunggu `SendMessage` selesai baru
+   menyimpan baris, jadi ada jeda kosong sebelum pesan tampil. Sekarang
+   baris lokal disimpan lebih dulu dengan ID sementara dan `status = 0`
+   (sedang dikirim), `emitUpdate` langsung dipanggil, lalu setelah
+   jaringan selesai `gantiIDPesan` memindahkan baris (beserta reaksi dan
+   media) ke ID asli dengan `status = 1`. Gagal kirim = `status = -1`
+   (`tandaiGagalKirim`). Kalau ID asli ternyata sudah ada, baris lokal
+   dibuang supaya tidak dobel.
+2. **Nama status dari kontak.** `DaftarStatus` dulu hanya mencari nama
+   bila `Nama` kosong, padahal `Nama` selalu terisi `PushName`. Sekarang
+   status memakai `segarkanNamaPengirim` — peta nama yang sama dengan
+   daftar chat (prioritas nama kustom > `nama_hp` > nama WhatsApp, cocok
+   lewat `kunciKontak`). `namaKontak` juga ikut membaca `nama_hp`.
+3. **Jeda status: lepas = lanjut, bukan keluar.** `detectTapGestures`
+   dengan `onTap` tetap memicu navigasi setelah jari ditahan lalu
+   dilepas. Navigasi (kiri/kanan/tutup) sekarang dipindah ke dalam
+   `onPress` dan hanya jalan bila tahanan < 250 ms.
+4. **Tab Pembaruan** (`ui/status/Pembaruan.kt`): judul "Pembaruan", baris
+   kartu status mendatar (kartu "Tambah status" paling kiri, kartu orang
+   dengan gambar status penuh + avatar bercincin + nama di bawah), lalu
+   daftar Saluran dengan lencana hijau. Komponen daftar lama
+   (`JudulBagian`, `CincinStatus`, `KartuStatusSaya`, `BarisStatus`)
+   dibuang.
+5. **Perekam bulat** (`ui/kamera/PerekamBulat.kt`) ditulis ulang:
+   pratinjau lingkaran ±78% lebar layar, busur progres hijau 4dp, pil
+   timer merah, bar bawah tong sampah / stop (kotak merah) / kirim
+   (lingkaran hijau), tombol ganti kamera, 60 detik auto-stop, rekaman
+   < 1 detik dibuang.
+6. **Kamera tidak lagi mengirim langsung** (`ui/kamera/EditorMedia.kt`).
+   Jepretan maupun thumbnail galeri membuka layar pratinjau penuh:
+   ✕, simpan, HD, crop/rotate, stiker, teks (Aa), coret-coret, kunci
+   sekali-lihat, kolom "Tambah keterangan", dan tombol kirim hijau.
+   HD nonaktif = JPEG 1600px/80, aktif = resolusi penuh/95, ditulis ke
+   `cacheDir` (berkas asli tidak ditimpa). Multi-pilih lewat grid 3
+   kolom dengan centang bernomor dan "Kirim (N)".
+7. **Panel ekspresi** (`ui/chat/PanelEkspresi.kt`): kolom cari yang
+   meluas, pil Emoji/GIF/Stiker/+, grid emoji 8 kolom (~412 emoji, 7
+   kelompok) dengan bilah kategori + jam (riwayat di
+   `SharedPreferences("emoji_terakhir")`) + backspace, grid stiker 4
+   kolom dengan kotak putus-putus "Buat stiker", grid GIF 3 kolom dari
+   `filesDir/gif`. `LembarEmoji` lama dibuang.
+8. **Sematkan kontak.** Kolom `kontak.disematkan` (migrasi ALTER TABLE
+   aman), `SematkanKontak` + `POST /api/semat-kontak`, dan di UI kontak
+   yang disemat tampil paling atas dengan ikon bintang; menu barisnya
+   berubah jadi "Batalkan sematkan".
+9. **Label tidak bisa dihapus.** `DialogTeks` kini punya aksi opsional
+   `onHapus` (tombol merah di samping "Batal"), dan menu pilih memuat
+   "Hapus label" yang langsung membersihkan label tanpa membuka dialog.
+   Sebelumnya label hanya bisa dibersihkan dengan mengosongkan kolom,
+   tetapi tombol Simpan mati saat kolom kosong — jadi label permanen.
+10. **HD & sekali lihat** mengalir lewat `konteksJSON` (`hd`,
+    `sekaliLihat`), jadi tanda tangan publik `KirimMedia` tidak berubah.
+    `ViewOnce: true` dipasang pada `ImageMessage`/`VideoMessage`.
+
+Satuan uji: `go/mobile/kirim_lokal_test.go` (9 uji murni, tanpa jaringan)
+mengunci baris lokal tersimpan sebelum jaringan, pemindahan ID + media,
+gagal = `-1`, bentrok ID tidak menggandakan baris, nama kontak menang
+atas PushName, `nama_hp` terbaca lewat `kunciKontak`, dan semat di
+puncak daftar.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug
@@ -547,3 +615,12 @@ diam-diam):
 - **Tautan di gelembung belum bisa diketuk** (belum ada linkify).
 - **Kiriman teks bertautan** tidak menghasilkan kartu pratinjau tautan
   (thumbnail belum dibuat untuk tautan yang kita kirim).
+- **HD untuk video** hanya berupa penanda: `hd` diteruskan ke Go dan
+  tidak ada transkode ulang. Gambar benar-benar dikompres ulang
+  (1600px/80 vs resolusi penuh/95). Transkode video di perangkat
+  menuntut `MediaCodec` + muxer manual, jadi ditunda.
+- **GIF tidak dibundel.** Panel GIF membaca `filesDir/gif` yang awalnya
+  kosong; berkas .gif/.mp4 masuk ke sana dari "Pilih dari galeri".
+- **Baris Saluran** belum punya stempel waktu karena JSON `Saluran`
+  belum membawa kolom waktu; sisi kanan baris kosong sampai lencana
+  belum-dibaca diisi dari daftar chat.

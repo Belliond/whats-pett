@@ -1973,17 +1973,19 @@ func (b *Bridge) DaftarStatus() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Nama pengirim sering menempel di buku alamat atau di pesan
-	// lamanya, bukan di baris status. Isi yang kosong saja; jangan
-	// menimpa nama yang sudah ada.
+	// Nama pengirim diambil dari KONTAK — prioritas nama kustom >
+	// `nama_hp` (buku telepon) > nama WhatsApp — BUKAN dari PushName
+	// yang tersimpan di baris status. PushName adalah username
+	// pilihan pemilik akun ("budi_keren"); kalau dipakai, nama
+	// kontak yang sudah dinamai pengguna ("Budi") terabaikan.
+	ps = b.store.segarkanNamaPengirim(ps)
+	// Sisanya yang masih kosong dicoba dari riwayat pesan dan peta
+	// lintas JID.
 	for i := range ps {
 		if ps[i].Nama != "" {
 			continue
 		}
-		if ps[i].Nama = b.store.namaKontak(ps[i].Pengirim); ps[i].Nama == "" {
-			ps[i].Nama = b.store.namaPesanUntuk(ps[i].Pengirim)
-		}
-		if ps[i].Nama == "" {
+		if ps[i].Nama = b.store.namaPesanUntuk(ps[i].Pengirim); ps[i].Nama == "" {
 			ps[i].Nama = b.namaLintasJID(ps[i].Pengirim)
 		}
 	}
@@ -2231,6 +2233,17 @@ func (b *Bridge) PesanTersemat(chat string) (string, error) {
 		return jadian(p)
 	}
 	return "null", nil
+}
+
+// SematkanKontak menaruh kontak di puncak daftar buku alamat, atau
+// melepasnya. Tidak ada yang dikirim ke WhatsApp: ini preferensi
+// tampilan lokal, sama seperti semat percakapan.
+func (b *Bridge) SematkanKontak(jid string, semat bool) error {
+	jid = strings.TrimSpace(jid)
+	if jid == "" {
+		return errors.New("jid kosong")
+	}
+	return b.store.setSematkanKontak(jid, semat)
 }
 
 // MediaPath mengubah nama berkas di database menjadi jalur

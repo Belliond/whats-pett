@@ -198,8 +198,10 @@ import com.whatspett.bridge.Pratinjau
 import com.whatspett.bridge.Saluran
 import com.whatspett.bridge.Sebutan
 import com.whatspett.bridge.SekaliTampil
+import com.whatspett.ui.chat.PanelEkspresi
 import com.whatspett.ui.kamera.KameraCepat
 import com.whatspett.ui.kamera.PerekamBulat
+import com.whatspett.ui.status.Pembaruan
 import com.whatspett.bridge.SetelanPrivasi
 import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.theme.LocalGelembung
@@ -333,6 +335,7 @@ fun MainScreen(
         onUnduhMedia = viewModel::unduhMedia,
         onSimpanKontak = viewModel::simpanKontak,
         onBlokir = viewModel::blokirKontak,
+        onSematkanKontak = viewModel::sematkanKontak,
         onSetStatus = viewModel::setStatusSaya,
         onMuatSaluran = viewModel::muatSaluran,
         onIkutiSaluran = viewModel::ikutiSaluran,
@@ -368,7 +371,7 @@ private fun Isi(
     onBuka: (String, String) -> Unit,
     onTutup: () -> Unit,
     onKirim: (String, String, Pesan?, Pesan?) -> Unit,
-    onKirimMedia: (String, String, String, String, Pesan?) -> Unit,
+    onKirimMedia: (String, String, String, String, Pesan?, Boolean, Boolean) -> Unit,
     onKirimLokasi: (String, Double, Double, String) -> Unit,
     onKirimKontak: (String, String, String) -> Unit,
     onTeruskan: (Pesan, String) -> Unit,
@@ -404,6 +407,7 @@ private fun Isi(
     onMuatFotoOrang: (String) -> Unit,
     onSimpanKontak: (String, String) -> Unit,
     onBlokir: (String, Boolean) -> Unit,
+    onSematkanKontak: (String, Boolean) -> Unit,
     onSetStatus: (String) -> Unit,
     onMuatSaluran: () -> Unit,
     onIkutiSaluran: (String) -> Unit,
@@ -494,6 +498,7 @@ private fun Isi(
                     onMuatProfil = onMuatProfil,
                     onSimpanKontak = onSimpanKontak,
                     onBlokir = onBlokir,
+                    onSematkanKontak = onSematkanKontak,
                     onSetStatus = onSetStatus,
                     onMuatSaluran = onMuatSaluran,
                     onIkutiSaluran = onIkutiSaluran,
@@ -763,6 +768,7 @@ private fun Beranda(
     onMuatProfil: () -> Unit,
     onSimpanKontak: (String, String) -> Unit,
     onBlokir: (String, Boolean) -> Unit,
+    onSematkanKontak: (String, Boolean) -> Unit,
     onSetStatus: (String) -> Unit,
     onMuatSaluran: () -> Unit,
     onIkutiSaluran: (String) -> Unit,
@@ -896,6 +902,7 @@ private fun Beranda(
                     k = k,
                     onSimpanKontak = onSimpanKontak,
                     onBlokir = onBlokir,
+                    onSematkanKontak = onSematkanKontak,
                     onSetStatus = onSetStatus,
                     onUbahNama = onUbahNamaKontak,
                     onSetNamaSaya = onSetNamaSaya,
@@ -943,6 +950,8 @@ private fun Beranda(
                             onBalasStatus = onBalasStatus,
                             onReaksiStatus = onReaksiStatus,
                             onHapusStatus = onHapusStatus,
+                            onMuatSaluran = onMuatSaluran,
+                            onIkutiSaluran = onIkutiSaluran,
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -1812,6 +1821,24 @@ private fun DaftarChat(
                                         labelUntuk = terpilih.firstOrNull()
                                     },
                                 )
+                                // Hapus label langsung dari menu, tanpa
+                                // harus membuka dialog lalu mengosongkan
+                                // kolomnya.
+                                val jSatu = terpilih.firstOrNull()
+                                if (jSatu != null && !labels[jSatu].isNullOrBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Hapus label", color = W_Bahaya) },
+                                        leadingIcon = {
+                                            Icon(Icons.Filled.Delete, contentDescription = null, tint = W_Bahaya)
+                                        },
+                                        onClick = {
+                                            menuPilih = false
+                                            simpanLabel(jSatu, "")
+                                            modePilih = false
+                                            terpilih = emptySet()
+                                        },
+                                    )
+                                }
                             }
                         }
                     }
@@ -1941,10 +1968,16 @@ private fun DaftarChat(
     labelUntuk?.let { j ->
         DialogTeks(
             judul = "Label chat",
-            label = "Kosongkan untuk menghapus label",
+            label = "Nama label",
             awal = labels[j].orEmpty(),
             onTutup = { labelUntuk = null },
             onSimpan = { labelUntuk = null; simpanLabel(j, it) },
+            // Dulu label hanya bisa dihapus dengan mengosongkan kolom,
+            // dan tombol Simpan mati saat kolom kosong — jadi label
+            // yang sudah dipasang tidak bisa dibuang.
+            onHapus = if (labels[j].isNullOrBlank()) null else {
+                { labelUntuk = null; simpanLabel(j, "") }
+            },
         )
     }
 }
@@ -2180,6 +2213,7 @@ private fun TabKontak(
     k: Keadaan,
     onSimpanKontak: (String, String) -> Unit,
     onBlokir: (String, Boolean) -> Unit,
+    onSematkanKontak: (String, Boolean) -> Unit,
     onSetStatus: (String) -> Unit,
     onUbahNama: (String, String) -> Unit,
     onSetNamaSaya: (String) -> Unit,
@@ -2191,10 +2225,13 @@ private fun TabKontak(
     var cari by remember { mutableStateOf("") }
     var ubahNama by remember { mutableStateOf<Kontak?>(null) }
 
-    val tampil = k.kontak.filter {
-        val q = cari.trim()
-        q.isEmpty() || it.nama.contains(q, ignoreCase = true) || nomorRapi(it.jid).contains(q)
-    }
+    val tampil = k.kontak
+        .filter {
+            val q = cari.trim()
+            q.isEmpty() || it.nama.contains(q, ignoreCase = true) || nomorRapi(it.jid).contains(q)
+        }
+        // Yang disematkan selalu di atas; urutan lain tidak berubah.
+        .sortedByDescending { if (it.disematkan) 1 else 0 }
 
     Column(modifier.fillMaxSize()) {
         // Kartu profil sendiri.
@@ -2301,13 +2338,24 @@ private fun TabKontak(
                                 )
                                 Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(
-                                        judulChat(c.jid, c.nama),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = W_Teks,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (c.disematkan) {
+                                            Icon(
+                                                Icons.Filled.Star,
+                                                contentDescription = "Disematkan",
+                                                tint = W_Langit,
+                                                modifier = Modifier.size(13.dp),
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                        }
+                                        Text(
+                                            judulChat(c.jid, c.nama),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = W_Teks,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                     Text(
                                         c.tentang.ifEmpty { nomorRapi(c.jid) },
                                         style = MaterialTheme.typography.bodySmall,
@@ -2320,6 +2368,11 @@ private fun TabKontak(
                             }
                         }
                         MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(if (c.disematkan) "Batalkan sematkan" else "Sematkan kontak") },
+                                leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
+                                onClick = { menu = false; onSematkanKontak(c.jid, !c.disematkan) },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Ganti nama") },
                                 onClick = { menu = false; ubahNama = c },
@@ -2506,6 +2559,7 @@ private fun DialogTeks(
     awal: String,
     onTutup: () -> Unit,
     onSimpan: (String) -> Unit,
+    onHapus: (() -> Unit)? = null,
 ) {
     var nilai by remember { mutableStateOf(awal) }
     AlertDialog(
@@ -2535,7 +2589,16 @@ private fun DialogTeks(
         confirmButton = {
             TextButton(onClick = { if (nilai.isNotBlank()) onSimpan(nilai.trim()) }) { Text("Simpan") }
         },
-        dismissButton = { TextButton(onClick = onTutup) { Text("Batal") } },
+        dismissButton = {
+            Row {
+                // Baris ini yang dipakai dialog label: tanpa tombol
+                // Hapus, label yang sudah dipasang tak bisa dibuang.
+                if (onHapus != null) {
+                    TextButton(onClick = onHapus) { Text("Hapus", color = W_Bahaya) }
+                }
+                TextButton(onClick = onTutup) { Text("Batal") }
+            }
+        },
     )
 }
 
@@ -2929,6 +2992,8 @@ private fun TabStatus(
     onBalasStatus: (String, String, String) -> Unit,
     onReaksiStatus: (String, String, String) -> Unit,
     onHapusStatus: (String) -> Unit,
+    onMuatSaluran: () -> Unit,
+    onIkutiSaluran: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onMuatStatus() }
@@ -2951,54 +3016,38 @@ private fun TabStatus(
             }
     }
     val saya = remember(grup) { grup.filter { g -> g.daftar.any { it.dariSaya } } }
-    val orang = remember(grup) { grup.filter { g -> g.daftar.none { it.dariSaya } } }
-    val terkini = remember(orang) { orang.filter { it.adaBaru }.sortedByDescending { it.terakhir.waktu } }
-    val dilihat = remember(orang) { orang.filter { !it.adaBaru }.sortedByDescending { it.terakhir.waktu } }
 
     var buka by remember { mutableStateOf<GrupStatus?>(null) }
     var mulai by remember { mutableIntStateOf(0) }
     var buat by remember { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize()) {
-        KartuStatusSaya(
-            profil = k.profil,
-            saya = k.saya,
-            jumlah = saya.sumOf { it.daftar.size },
-            onClick = {
-                val s = saya.firstOrNull()
-                if (s == null) buat = true else { mulai = 0; buka = s }
-            },
-            onTambah = { buat = true },
-        )
-
-        if (terkini.isEmpty() && dilihat.isEmpty()) {
-            KosongKaca(
-                judul = "Belum ada pembaruan",
-                isi = "Status orang lain muncul di sini dan tidak pernah masuk ke daftar chat.",
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 92.dp),
-            ) {
-                if (terkini.isNotEmpty()) {
-                    item(key = "judul-terkini") { JudulBagian("Pembaruan terkini") }
-                    items(terkini, key = { it.jid }) { g ->
-                        BarisStatus(g) {
-                            mulai = g.daftar.indexOfFirst { !it.dibaca }.coerceAtLeast(0)
-                            buka = g
-                        }
-                    }
-                }
-                if (dilihat.isNotEmpty()) {
-                    item(key = "judul-dilihat") { JudulBagian("Sudah dilihat") }
-                    items(dilihat, key = { it.jid }) { g ->
-                        BarisStatus(g) { mulai = 0; buka = g }
-                    }
-                }
-            }
-        }
-    }
+    // Tampilan "Pembaruan": kartu status mendatar + daftar saluran,
+    // seperti WhatsApp. Dialog buat-status dan pemutar status tetap
+    // dipegang layar ini supaya state-nya tidak ikut hilang.
+    Pembaruan(
+        status = k.status,
+        saluran = k.saluran,
+        galatSaluran = k.galatSaluran,
+        namaSaya = k.profil?.nama?.ifEmpty { "Saya" } ?: "Saya",
+        fotoSaya = k.profil?.fotoBerkas ?: "",
+        onBuatStatus = {
+            val s = saya.firstOrNull()
+            if (s == null) buat = true else { mulai = 0; buka = s }
+        },
+        onBukaStatus = { daftar, i ->
+            val p = daftar.getOrNull(i) ?: daftar.firstOrNull()
+            val jid = p?.pengirim?.ifBlank { p.chatJid }
+            val g = jid?.let { j -> grup.firstOrNull { it.jid == j } }
+            if (g != null) { mulai = i; buka = g }
+        },
+        onIkutiSaluran = onIkutiSaluran,
+        onSegarkanSaluran = onMuatSaluran,
+        belumDibacaSaluran = remember(k.chats) {
+            k.chats.filter { it.jid.endsWith("@newsletter") }
+                .associate { it.jid to it.belumDibaca }
+        },
+        modifier = modifier.fillMaxSize(),
+    )
 
     if (buat) {
         DialogBuatStatus(
@@ -3032,123 +3081,6 @@ private class GrupStatus(
     val terakhir: Pesan get() = daftar.last()
 }
 
-@Composable
-private fun JudulBagian(teks: String) {
-    Text(
-        teks,
-        style = MaterialTheme.typography.labelMedium,
-        color = W_TeksRedup,
-        modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 4.dp),
-    )
-}
-
-/** Cincin avatar: berwarna bila ada pembaruan baru, kelabu bila sudah. */
-@Composable
-private fun CincinStatus(baru: Boolean, ukuran: Dp, isi: @Composable () -> Unit) {
-    val kuas = if (baru) {
-        Brush.linearGradient(listOf(W_OnLine, W_Langit))
-    } else {
-        Brush.linearGradient(listOf(W_TeksRedup, W_TeksRedup))
-    }
-    Box(
-        Modifier.size(ukuran).clip(CircleShape).background(kuas).padding(3.dp),
-        contentAlignment = Alignment.Center,
-    ) { isi() }
-}
-
-@Composable
-private fun KartuStatusSaya(
-    profil: com.whatspett.bridge.Profil?,
-    saya: String,
-    jumlah: Int,
-    onClick: () -> Unit,
-    onTambah: () -> Unit,
-) {
-    Surface(
-        color = W_Kaca,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, W_KacaTepi),
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Row(
-            Modifier.clickable(onClick = onClick).padding(11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box {
-                CincinStatus(baru = false, ukuran = 56.dp) {
-                    Avatar(
-                        nama = profil?.nama.orEmpty().ifEmpty { "Saya" },
-                        jid = saya,
-                        ukuran = 48.dp,
-                        foto = profil?.fotoBerkas.orEmpty(),
-                    )
-                }
-                if (jumlah == 0) {
-                    Box(
-                        Modifier.align(Alignment.BottomEnd).size(20.dp)
-                            .clip(CircleShape).background(W_Langit)
-                            .border(2.dp, W_Padat, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = null, tint = W_LangitTua, modifier = Modifier.size(13.dp))
-                    }
-                }
-            }
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text("Status saya", style = MaterialTheme.typography.titleMedium, color = W_Teks)
-                Text(
-                    if (jumlah == 0) "Ketuk untuk menambahkan pembaruan status"
-                    else "Ketuk untuk melihat · $jumlah pembaruan",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksKedua,
-                )
-            }
-            IconButton(onClick = onTambah) {
-                Icon(Icons.Filled.Add, contentDescription = "Buat status", tint = W_Langit)
-            }
-        }
-    }
-}
-
-@Composable
-private fun BarisStatus(g: GrupStatus, onKlik: () -> Unit) {
-    val t = g.terakhir
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onKlik)
-            .padding(horizontal = 16.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        CincinStatus(baru = g.adaBaru, ukuran = 56.dp) {
-            Avatar(nama = g.nama, jid = g.jid, ukuran = 48.dp)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                g.nama,
-                style = MaterialTheme.typography.titleSmall,
-                color = W_Teks,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                if (t.jenis == "teks" || t.jenis == "sistem") t.teks.take(48) else labelJenis(t.jenis),
-                style = MaterialTheme.typography.bodySmall,
-                color = W_TeksKedua,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(waktuRapi(t.waktu), style = MaterialTheme.typography.labelSmall, color = W_TeksRedup)
-            if (g.daftar.size > 1) {
-                Spacer(Modifier.height(4.dp))
-                Lencana(g.daftar.size)
-            }
-        }
-    }
-}
 
 /**
  * Pemutar status layar penuh (jendela dialog sendiri, jadi menutupi
@@ -3219,18 +3151,24 @@ private fun StatusPenuh(
                 Box(
                     Modifier.fillMaxWidth().weight(1f)
                         .pointerInput(orang, idx) {
+                            // Navigasi HANYA untuk ketukan singkat. Dulu
+                            // onTap tetap terpicu setelah jari ditahan
+                            // lalu dilepas, jadi melepas jeda langsung
+                            // melompat ke status berikutnya (atau keluar
+                            // bila ini yang terakhir).
                             detectTapGestures(
-                                onPress = {
+                                onPress = { pos ->
+                                    val mulai = android.os.SystemClock.elapsedRealtime()
                                     jeda = true
                                     tryAwaitRelease()
                                     jeda = false
-                                },
-                                onTap = { off ->
-                                    when {
-                                        off.x < size.width * 0.35f ->
-                                            if (idx > 0) idx-- else onTutup()
-                                        idx < orang.daftar.lastIndex -> idx++
-                                        else -> onTutup()
+                                    if (android.os.SystemClock.elapsedRealtime() - mulai < 250) {
+                                        when {
+                                            pos.x < size.width * 0.35f ->
+                                                if (idx > 0) idx-- else onTutup()
+                                            idx < orang.daftar.lastIndex -> idx++
+                                            else -> onTutup()
+                                        }
                                     }
                                 },
                             )
@@ -3656,7 +3594,7 @@ private fun Percakapan(
     onTutup: () -> Unit,
     onBuka: (String, String) -> Unit,
     onKirim: (String, String, Pesan?, Pesan?) -> Unit,
-    onKirimMedia: (String, String, String, String, Pesan?) -> Unit,
+    onKirimMedia: (String, String, String, String, Pesan?, Boolean, Boolean) -> Unit,
     onKirimLokasi: (String, Double, Double, String) -> Unit,
     onKirimKontak: (String, String, String) -> Unit,
     onTeruskan: (Pesan, String) -> Unit,
@@ -3891,7 +3829,7 @@ private fun Percakapan(
         val jadi = runCatching { r?.stop() }.isSuccess
         runCatching { r?.release() }
         if (kirim && jadi && f != null && f.length() > 0) {
-            onKirimMedia(jid, "suara", f.absolutePath, "", balas)
+            onKirimMedia(jid, "suara", f.absolutePath, "", balas, false, false)
             balas = null
             // Berkas sengaja TIDAK dihapus di sini: pengiriman jalan
             // di korutin lain dan masih perlu membacanya. Cache
@@ -3931,11 +3869,14 @@ private fun Percakapan(
     if (kameraCepat) {
         KameraCepat(
             onTutup = { kameraCepat = false },
-            onKirim = { jenis, berkas, _ ->
-                kameraCepat = false
-                onKirimMedia(jid, jenis, berkas, teks.trim(), balas)
-                teks = ""
-                simpanDraf("")
+            // Bisa dipanggil beberapa kali saat mengirim banyak gambar;
+            // layar ditutup lewat onTutup, bukan di sini.
+            onKirim = { jenis, berkas, _durasi, keterangan, hd, sekaliLihat ->
+                onKirimMedia(jid, jenis, berkas, keterangan, balas, hd, sekaliLihat)
+                if (keterangan.isNotEmpty()) {
+                    teks = ""
+                    simpanDraf("")
+                }
                 balas = null
             },
         )
@@ -3946,7 +3887,7 @@ private fun Percakapan(
             onTutup = { rekamBulat = false },
             onKirim = { berkas, _ ->
                 rekamBulat = false
-                onKirimMedia(jid, "ptv", berkas, "", balas)
+                onKirimMedia(jid, "ptv", berkas, "", balas, false, false)
                 balas = null
             },
         )
@@ -4011,7 +3952,7 @@ private fun Percakapan(
     val pemilihBerkas = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
-        if (uri != null) onKirimMedia(jid, jenisMedia, uri.toString(), teks.trim(), balas)
+        if (uri != null) onKirimMedia(jid, jenisMedia, uri.toString(), teks.trim(), balas, false, false)
         teks = ""
         simpanDraf("")
         balas = null
@@ -4454,7 +4395,7 @@ private fun Percakapan(
             stiker = stikerTersimpan,
             onPilihStiker = { f ->
                 menuLampiran = false
-                onKirimMedia(jid, "stiker", f.absolutePath, "", null)
+                onKirimMedia(jid, "stiker", f.absolutePath, "", null, false, false)
             },
             onImporStiker = {
                 menuLampiran = false
@@ -4681,18 +4622,43 @@ private fun Percakapan(
     penuh?.let { p -> MediaPenuh(p) { penuh = null } }
 
     if (emojiTerbuka) {
-        LembarEmoji(
-            stiker = stikerTersimpan,
-            onPilihStiker = { f ->
-                emojiTerbuka = false
-                onKirimMedia(jid, "stiker", f.absolutePath, "", null)
-            },
-            onTutup = { emojiTerbuka = false },
-            onPilih = { e ->
-                teks += e
-                onKetik(jid, true)
-            },
-        )
+        // Panel ekspresi ala WhatsApp: cari, pil Emoji/GIF/Stiker,
+        // grid, dan bilah kategori di bawah.
+        ModalBottomSheet(
+            onDismissRequest = { emojiTerbuka = false },
+            sheetState = rememberModalBottomSheetState(),
+            containerColor = W_Padat,
+        ) {
+            PanelEkspresi(
+                stiker = stikerTersimpan,
+                onPilihStiker = { f ->
+                    emojiTerbuka = false
+                    onKirimMedia(jid, "stiker", f.absolutePath, "", null, false, false)
+                },
+                onImporStiker = {
+                    emojiTerbuka = false
+                    pemilihWastickers.launch("*/*")
+                },
+                onBuatStiker = {
+                    emojiTerbuka = false
+                    pemilihBuatStiker.launch("image/*")
+                },
+                onEmoji = { e ->
+                    teks += e
+                    onKetik(jid, true)
+                },
+                onGif = { jalur ->
+                    emojiTerbuka = false
+                    onKirimMedia(jid, "gif", jalur, "", null, false, false)
+                },
+                onHapus = { teks = teks.dropLast(1) },
+                onPilihGif = {
+                    emojiTerbuka = false
+                    jenisMedia = "gif"
+                    pemilihBerkas.launch("video/*")
+                },
+            )
+        }
     }
 
     if (teruskanBanyak) {
@@ -6824,99 +6790,6 @@ private fun StikerKecil(f: File, onClick: () -> Unit) {
         modifier = Modifier.padding(3.dp).size(52.dp),
     ) {
         bmp?.let { Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
-    }
-}
-
-private val EmojiUmum = listOf(
-    "😀", "😃", "😄", "?", "😆", "😅", "😂", "🤣", "😊", "😇",
-    "🙂", "🙃", "😉", "😌", "?", "🥰", "😘", "😗", "😙", "😚",
-    "😋", "😛", "?", "😜", "🤪", "🤨", "?", "🤓", "😎", "🥳",
-    "?", "😒", "😞", "😔", "😟", "😕", "?", "😣", "😖", "😫",
-    "😩", "🥺", "😢", "😭", "😤", "😠", "😡", "🤬", "🤯", "😳",
-    "🥵", "🥶", "😱", "😨", "😰", "😥", "😓", "🤗", "🤔", "🤭",
-    "🤫", "🤥", "😶", "?", "😑", "😬", "🙄", "😯", "😦", "😧",
-    "😮", "😲", "🥱", "😴", "🤤", "😪", "😵", "?", "🥴", "🤢",
-    "?", "👎", "👌", "✌?", "🤞", "🤟", "🤘", "🤙", "👈", "👉",
-    "👆", "👇", "??", "✋", "🤚", "??", "🖖", "👋", "?", "?",
-    "??", "🧡", "💛", "💚", "💙", "💜", "🖤", "?", "💔", "??",
-    "💕", "💞", "💓", "💗", "💖", "💘", "?", "🔥", "✨", "🎉",
-)
-
-/** Pemilih emoji + stiker tersimpan. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LembarEmoji(
-    stiker: List<File> = emptyList(),
-    onPilihStiker: (File) -> Unit = {},
-    onTutup: () -> Unit,
-    onPilih: (String) -> Unit,
-) {
-    val lembar = rememberModalBottomSheetState()
-    var tab by remember { mutableIntStateOf(0) }
-    ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            listOf("Emoji", "Stiker").forEachIndexed { i, label ->
-                Surface(
-                    onClick = { tab = i },
-                    shape = CircleShape,
-                    color = if (tab == i) W_KacaNaik else Color.Transparent,
-                    contentColor = if (tab == i) W_Teks else W_TeksRedup,
-                    border = BorderStroke(1.dp, if (tab == i) W_Langit.copy(alpha = 0.45f) else W_KacaTepi),
-                ) {
-                    Text(
-                        label,
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        if (tab == 0) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(8),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                gridItems(EmojiUmum) { e ->
-                    Surface(
-                        onClick = { onPilih(e) },
-                        color = Color.Transparent,
-                        modifier = Modifier.padding(3.dp).size(40.dp),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(e, fontSize = 22.sp)
-                        }
-                    }
-                }
-            }
-        } else if (stiker.isEmpty()) {
-            Box(
-                Modifier.fillMaxWidth().height(120.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "Belum ada stiker tersimpan.\nKetuk sekali stiker yang diterima lalu pilih \"Simpan stiker\".",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksKedua,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp),
-                )
-            }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(5),
-                modifier = Modifier.fillMaxWidth().heightIn(max = 300.dp)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                gridItems(stiker, key = { it.absolutePath }) { f ->
-                    StikerKecil(f) { onPilihStiker(f) }
-                }
-            }
-        }
     }
 }
 

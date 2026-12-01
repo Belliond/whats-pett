@@ -425,6 +425,11 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	// WhatsApp asli.
 	{"kontak", "nama_hp", "text"},
 
+	// Kontak disematkan di atas daftar buku alamat. Sama seperti
+	// `chat.disematkan`, tetapi berlaku per baris `kontak`: tanpa
+	// kolom ini pilihan pengguna hilang tiap aplikasi dibuka ulang.
+	{"kontak", "disematkan", "integer not null default 0"},
+
 	// Bahan mentah untuk MENGUNDUH media yang belum tersimpan.
 	//
 	// Riwayat sengaja tidak mengunduh media (satu potongan bisa
@@ -857,6 +862,66 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// gantiIDPesan memindahkan satu baris pesan dari ID sementara ke ID
+// asli dari server (pola optimistic send). Baris media ikut
+// berpindah karena masih baris yang sama.
+//
+// Kalau ID asli SUDAH ada (mis. gema pesan kita sendiri datang lebih
+// dulu), baris sementara dibuang: dua baris untuk satu pesan tampil
+// sebagai dua gelembung kembar.
+func (s *Store) gantiIDPesan(chat, dari, ke string) error {
+	if dari == "" || ke == "" || dari == ke {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var ada int
+	if err := tx.QueryRow(
+		`select count(1) from pesan where chat_jid = ? and id = ?`, chat, ke,
+	).Scan(&ada); err != nil {
+		return err
+	}
+	if ada > 0 {
+		_, err = tx.Exec(`
+			delete from pesan where chat_jid = ? and id = ?`, chat, dari)
+		if err == nil {
+			// Baris yang tersisa tetap harus berstatus terkirim.
+			_, err = tx.Exec(`
+				update pesan set status = max(status, 1)
+				 where chat_jid = ? and id = ?`, chat, ke)
+		}
+	} else {
+		_, err = tx.Exec(`
+			update pesan set id = ?, status = max(status, 1)
+			 where chat_jid = ? and id = ?`, ke, chat, dari)
+	}
+	if err != nil {
+		return err
+	}
+	// Reaksi menempel pada ID pesan: tanpa ikut dipindah, reaksi yang
+	// sempat masuk ke baris sementara jadi yatim.
+	if _, err := tx.Exec(
+		`update reaksi set pesan_id = ? where chat_jid = ? and pesan_id = ?`,
+		ke, chat, dari); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// tandaiGagalKirim menandai baris sementara yang tidak jadi terkirim
+// sebagai GAGAL (status -1). Hanya baris berstatus 0 yang disentuh
+// supaya centang yang sudah naik tidak mundur.
+func (s *Store) tandaiGagalKirim(chat, id string) error {
+	_, err := s.db.Exec(`
+		update pesan set status = -1
+		 where chat_jid = ? and id = ? and status = 0`, chat, id)
+	return err
 }
 
 // perbaruiSebutan menulis ulang teks pesan lama beserta daftar

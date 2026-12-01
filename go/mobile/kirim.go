@@ -3,13 +3,17 @@
 //
 //  Semua fungsi di sini mengikuti pola yang sama:
 //
-//    1. bangun pesan waE2E;
-//    2. kirim lewat whatsmeow;
-//    3. simpan salinannya sendiri ke basis data.
+//    1. simpan baris sementara (status 0 = sedang dikirim) lalu
+//       beri tahu UI LANGSUNG — gelembung muncul seketika;
+//    2. bangun pesan waE2E dan kirim lewat whatsmeow;
+//    3. ganti ID sementara dengan ID asli dari server (atau tandai
+//       gagal kalau pengiriman tidak jadi).
 //
-//  Langkah 3 perlu karena whatsmeow TIDAK memantulkan pesan yang
-//  kita kirim sebagai kejadian. Tanpa itu gelembungnya tidak muncul
-//  sampai aplikasi dibuka ulang.
+//  Langkah 1+3 perlu karena whatsmeow TIDAK memantulkan pesan yang
+//  kita kirim sebagai kejadian. Tanpa salinan lokal gelembungnya
+//  tidak muncul sampai aplikasi dibuka ulang; tanpa langkah 1 yang
+//  mendahului jaringan, pengguna melihat jeda kosong setelah menekan
+//  kirim.
 //
 //  Catatan penting soal media: berkas diunggah ke server WhatsApp
 //  lebih dulu (Upload), lalu hasilnya dirangkai jadi pesan
@@ -56,6 +60,13 @@ type KirimKonteks struct {
 	Durasi int64 `json:"durasi,omitempty"`
 	// Teruskan: tandai pesan sebagai diteruskan.
 	Teruskan bool `json:"teruskan,omitempty"`
+	// HD: kirim gambar/video pada resolusi penuh. Go TIDAK
+	// mengecilkan atau mengompres berkas media di jalur kirim —
+	// berkas dikirim apa adanya — jadi flag ini hanya mengunci niat
+	// itu: jangan tambahkan pengecilan untuk jalur biasa.
+	HD bool `json:"hd,omitempty"`
+	// SekaliLihat: penerima hanya bisa membuka media satu kali.
+	SekaliLihat bool `json:"sekaliLihat,omitempty"`
 }
 
 // batasUkuranMedia adalah batas aman unggahan WhatsApp.
@@ -176,6 +187,13 @@ func konteksPesan(chat string, k KirimKonteks, sender types.JID) *waE2E.ContextI
 
 // simpanKiriman menyimpan salinan pesan yang baru kita kirim.
 func (b *Bridge) simpanKiriman(chat, id string, p Pesan, k KirimKonteks) {
+	b.simpanKirimanStatus(chat, id, p, k, 1) // 1 = terkirim
+}
+
+// simpanKirimanStatus menyimpan salinan pesan kita dengan status
+// tertentu. Status 0 dipakai baris sementara (optimistic send) yang
+// belum tentu sampai ke server.
+func (b *Bridge) simpanKirimanStatus(chat, id string, p Pesan, k KirimKonteks, status int) {
 	p.ChatJID = chat
 	p.ID = id
 	p.DariSaya = true
@@ -184,7 +202,7 @@ func (b *Bridge) simpanKiriman(chat, id string, p Pesan, k KirimKonteks) {
 		p.Waktu = time.Now().UnixMilli()
 	}
 	p.Diteruskan = k.Teruskan
-	p.Status = 1 // terkirim
+	p.Status = status
 	if k.BalasID != "" {
 		p.BalasID = k.BalasID
 		p.BalasPengirim = k.BalasPengirim
@@ -195,6 +213,36 @@ func (b *Bridge) simpanKiriman(chat, id string, p Pesan, k KirimKonteks) {
 	// field Pesan. Tanpa ini, hasil teruskan tersimpan sebagai
 	// pesan biasa dan penanda "Diteruskan" tidak pernah muncul.
 	b.simpan(&pesanMasuk{pesan: p, diteruskan: k.Teruskan})
+}
+
+// simpanKirimanLokal menyimpan baris pesan berstatus "sedang
+// dikirim" dan mengembalikan ID sementaranya.
+//
+// Dipisah dari pengiriman jaringan supaya gelembung pesan bisa
+// muncul lebih dulu; pemanggil wajib menutupnya dengan
+// selesaikanKiriman (sukses) atau gagalkanKiriman (gagal).
+func (b *Bridge) simpanKirimanLokal(chat string, p Pesan, k KirimKonteks) string {
+	id := "lokal:" + string(whatsmeow.GenerateMessageID())
+	b.simpanKirimanStatus(chat, id, p, k, 0)
+	return id
+}
+
+// selesaikanKiriman memindahkan baris sementara ke ID asli dari
+// server lalu menyegarkan tampilan.
+func (b *Bridge) selesaikanKiriman(chat, lokal string, asli types.MessageID) {
+	if err := b.store.gantiIDPesan(chat, lokal, string(asli)); err != nil {
+		// Pesannya SUDAH sampai ke server; menampilkan galat di sini
+		// membuat pengguna mengirim ulang. Cukup dicatat.
+		b.catatGalat("id pesan lokal gagal dipindah: " + err.Error())
+	}
+	b.emitUpdate(chat)
+}
+
+// gagalkanKiriman menandai baris sementara sebagai gagal kirim
+// (status -1) supaya pengguna tahu pesannya tidak berangkat.
+func (b *Bridge) gagalkanKiriman(chat, lokal string) {
+	_ = b.store.tandaiGagalKirim(chat, lokal)
+	b.emitUpdate(chat)
 }
 
 // KirimTeks mengirim teks, dengan dukungan balasan dan edit.
@@ -270,17 +318,23 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 		msg.Conversation = proto.String(teksKirim)
 	}
 
-	resp, err := kirimDenganBatas(c, tujuan, msg)
-	if err != nil {
-		return "", err
-	}
-	b.simpanKiriman(chat, string(resp.ID), Pesan{
+	// Baris lokal disimpan SEBELUM jaringan: gelembung pesan langsung
+	// tampil (status 0 = sedang dikirim). Dulu baris baru ditulis
+	// setelah SendMessage selesai, jadi pengguna melihat jeda kosong
+	// setelah menekan kirim.
+	lokal := b.simpanKirimanLokal(chat, Pesan{
 		Jenis:   "teks",
 		Teks:    teks,
 		Sebutan: sebutan,
-		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
 	}, k)
 	b.emitUpdate(chat)
+
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		b.gagalkanKiriman(chat, lokal)
+		return "", err
+	}
+	b.selesaikanKiriman(chat, lokal, resp.ID)
 	return string(resp.ID), nil
 }
 
@@ -322,6 +376,12 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 	nama := filepath.Base(berkas)
 	mime := mimeDari(jenis, nama)
 
+	// HD: Go TIDAK mengecilkan gambar/video di jalur kirim — berkas
+	// dikirim apa adanya, jadi versi resolusi penuh otomatis yang
+	// terpakai. Pengecilan hanya ada di sisi Kotlin (siapkanBerkas,
+	// untuk stiker). Kalau kelak ditambah pengoptimalan di sini,
+	// lewati saat k.HD bernilai true.
+
 	// Pesan suara (PTT) WAJIB Opus di dalam OGG — klien WhatsApp
 	// tidak bisa memutar PTT dengan kodek lain. Kalau perekam di
 	// perangkat tidak punya Opus dan jatuh ke m4a, kirim sebagai
@@ -349,11 +409,39 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 		appInfo = whatsmeow.MediaImage
 	}
 
+	// "suara" hanya nama samaran saat mengirim; pesan yang tersimpan
+	// dan yang diterima kembali sebagai audio memakai jenis "audio",
+	// supaya gelembungnya dikenali UI. PTT tetap jadi penandanya.
+	if jenis == "suara" {
+		jenis = "audio"
+	}
+
+	// Optimistic send: baris + berkas lokal disimpan SEBELUM unggah
+	// supaya gambar/video langsung tampil dari perangkat, tidak
+	// menunggu jaringan selesai.
+	lokal := b.simpanKirimanLokal(chat, Pesan{
+		Jenis:       jenis,
+		PTT:         ptt,
+		Teks:        teks,
+		MediaMime:   mim,
+		MediaNama:   nama,
+		MediaUkuran: int64(len(data)),
+		Durasi:      k.Durasi,
+		SekaliLihat: k.SekaliLihat,
+	}, k)
+	namaLokal := amanNama(lokal) + "." + ekstensi(mim, jenis)
+	berkasLokal := b.tulisMediaLokal(namaLokal, data)
+	if berkasLokal != "" {
+		_ = b.store.setMedia(chat, lokal, mim, berkasLokal, int64(len(data)), k.SekaliLihat)
+	}
+	b.emitUpdate(chat)
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
 	up, err := c.Upload(ctx, data, appInfo)
 	if err != nil {
+		b.gagalkanKiriman(chat, lokal)
 		return "", fmt.Errorf("gagal mengunggah: %w", err)
 	}
 
@@ -371,7 +459,9 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			FileLength:    proto.Uint64(up.FileLength),
 			Mimetype:      proto.String(mime),
 			Caption:       optStr(teks),
-			ContextInfo:   ci,
+			// Sekali lihat: penerima hanya bisa membuka sekali.
+			ViewOnce:    optBool(k.SekaliLihat),
+			ContextInfo: ci,
 		}}
 	case "video":
 		msg = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{
@@ -383,6 +473,7 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			FileLength:    proto.Uint64(up.FileLength),
 			Mimetype:      proto.String(mime),
 			Caption:       optStr(teks),
+			ViewOnce:      optBool(k.SekaliLihat),
 			// Durasi WAJIB ikut. Tanpa ini penerima melihat 0:00
 			// dan tidak bisa menggeser posisi putar, sedangkan
 			// salinan lokal kita menampilkan durasi yang benar —
@@ -464,48 +555,33 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 
 	resp, err := c.SendMessage(ctx, tujuan, msg)
 	if err != nil {
+		b.gagalkanKiriman(chat, lokal)
 		return "", err
 	}
 
-	// Simpan dulu baris pesannya, baru tempelkan berkasnya. Kalau
-	// urutannya dibalik, `setMedia` tidak menemukan baris tujuan
-	// dan gelembung media akan tampil kosong.
-	//
-	// MIME yang dipakai `mim` (hasil mimeSuara), bukan `mime` dasar:
-	// untuk pesan suara keduanya bisa berbeda, dan menyimpan MIME
-	// yang salah membuat ekstensi berkas lokal tidak cocok dengan
-	// isinya.
-	simpanNama := amanNama(string(resp.ID)) + "." + ekstensi(mim, jenis)
+	// Berkas lokal diganti nama mengikuti ID asli, supaya cocok
+	// dengan baris pesan yang sekarang memakai ID itu. Rename bisa
+	// gagal (di Windows tujuan yang sudah ada menolak ditimpa), jadi
+	// ada jalan cadangan menulis ulang.
 	dir := filepath.Join(b.dataDir, "media")
-	berkasLokal := ""
-	if err := os.MkdirAll(dir, 0o700); err == nil {
-		if err := os.WriteFile(filepath.Join(dir, simpanNama), data, 0o600); err == nil {
-			berkasLokal = simpanNama
+	namaAsli := amanNama(string(resp.ID)) + "." + ekstensi(mim, jenis)
+	if berkasLokal != "" && namaLokal != namaAsli {
+		if err := os.Rename(filepath.Join(dir, namaLokal), filepath.Join(dir, namaAsli)); err != nil {
+			namaAsli = b.tulisMediaLokal(namaAsli, data)
 		}
 	}
 
-	// "suara" hanya nama samaran saat mengirim; pesan yang tersimpan
-	// dan yang diterima kembali sebagai audio memakai jenis "audio",
-	// supaya gelembungnya dikenali UI. PTT tetap jadi penandanya.
-	if jenis == "suara" {
-		jenis = "audio"
+	// Pindahkan ID dulu, baru tempelkan berkasnya: `setMedia` bekerja
+	// pada baris yang sudah ada, dan UI baru disegarkan setelah
+	// keduanya beres supaya gelembung tidak sempat tampil kosong.
+	if err := b.store.gantiIDPesan(chat, lokal, string(resp.ID)); err != nil {
+		b.catatGalat("id pesan media gagal dipindah: " + err.Error())
 	}
-	p := Pesan{
-		Jenis:       jenis,
-		PTT:         ptt,
-		Teks:        teks,
-		MediaMime:   mim,
-		MediaNama:   nama,
-		MediaUkuran: int64(len(data)),
-		Durasi:      k.Durasi,
-		BalasID:     k.BalasID, BalasPengirim: k.BalasPengirim,
-	}
-	b.simpanKiriman(chat, string(resp.ID), p, k)
-	if berkasLokal != "" {
+	if namaAsli != "" {
 		// `mim` (bukan `mime`): pesan suara memakai MIME turunan
 		// "audio/ogg; codecs=opus", dan kolom media_mime harus
 		// cocok dengan isi berkas yang benar-benar dikirim.
-		_ = b.store.setMedia(chat, string(resp.ID), mim, berkasLokal, int64(len(data)), false)
+		_ = b.store.setMedia(chat, string(resp.ID), mim, namaAsli, int64(len(data)), k.SekaliLihat)
 	}
 	b.emitUpdate(chat)
 	return string(resp.ID), nil
@@ -528,19 +604,20 @@ func (b *Bridge) KirimLokasi(chat string, lintang float64, bujur float64, teks s
 		Name:             optStr(teks),
 		ContextInfo:      konteksPesan(chat, k, tujuan),
 	}}
-	resp, err := kirimDenganBatas(c, tujuan, msg)
-	if err != nil {
-		return "", err
-	}
-
-	b.simpanKiriman(chat, string(resp.ID), Pesan{
+	lokal := b.simpanKirimanLokal(chat, Pesan{
 		Jenis:   "lokasi",
 		Lintang: lintang,
 		Bujur:   bujur,
 		Teks:    teks,
-		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
 	}, k)
 	b.emitUpdate(chat)
+
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		b.gagalkanKiriman(chat, lokal)
+		return "", err
+	}
+	b.selesaikanKiriman(chat, lokal, resp.ID)
 	return string(resp.ID), nil
 }
 
@@ -572,18 +649,19 @@ func (b *Bridge) KirimKontak(chat string, nama string, nomor string, konteksJSON
 		Vcard:       proto.String(vcard),
 		ContextInfo: konteksPesan(chat, k, tujuan),
 	}}
-	resp, err := kirimDenganBatas(c, tujuan, msg)
-	if err != nil {
-		return "", err
-	}
-
-	b.simpanKiriman(chat, string(resp.ID), Pesan{
-		Jenis:   "kontak",
-		Teks:    nama,
-		VCard:   vcard,
-		BalasID: k.BalasID, BalasPengirim: k.BalasPengirim,
+	lokal := b.simpanKirimanLokal(chat, Pesan{
+		Jenis: "kontak",
+		Teks:  nama,
+		VCard: vcard,
 	}, k)
 	b.emitUpdate(chat)
+
+	resp, err := kirimDenganBatas(c, tujuan, msg)
+	if err != nil {
+		b.gagalkanKiriman(chat, lokal)
+		return "", err
+	}
+	b.selesaikanKiriman(chat, lokal, resp.ID)
 	return string(resp.ID), nil
 }
 
@@ -729,8 +807,8 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 				URL: proto.String(up.URL), DirectPath: proto.String(up.DirectPath),
 				MediaKey: up.MediaKey, FileEncSHA256: up.FileEncSHA256,
 				FileSHA256: up.FileSHA256, FileLength: proto.Uint64(up.FileLength),
-				Mimetype: proto.String(asal.MediaMime),
-				Seconds:  proto.Uint32(uint32(asal.Durasi)),
+				Mimetype:    proto.String(asal.MediaMime),
+				Seconds:     proto.Uint32(uint32(asal.Durasi)),
 				ContextInfo: ci,
 			}}
 		case "audio":
@@ -831,6 +909,22 @@ func (b *Bridge) HapusUntukSemua(chat string, id string) error {
 	b.perbaruiCuplikan(chat)
 	b.emitUpdate(chat)
 	return nil
+}
+
+// tulisMediaLokal menyalin berkas kiriman ke folder media aplikasi
+// dan mengembalikan nama berkasnya ("" kalau gagal).
+//
+// Dipakai pola optimistic send: berkas disimpan lebih dulu dengan
+// nama ID sementara supaya gelembung media langsung punya isi.
+func (b *Bridge) tulisMediaLokal(nama string, data []byte) string {
+	dir := filepath.Join(b.dataDir, "media")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return ""
+	}
+	if err := os.WriteFile(filepath.Join(dir, nama), data, 0o600); err != nil {
+		return ""
+	}
+	return nama
 }
 
 // uraiKonteks membaca JSON konteks kirim. String kosong berarti
@@ -960,4 +1054,12 @@ func optStr(s string) *string {
 		return nil
 	}
 	return proto.String(s)
+}
+
+// optBool mengembalikan pointer bool, atau nil kalau false.
+func optBool(b bool) *bool {
+	if !b {
+		return nil
+	}
+	return proto.Bool(true)
 }

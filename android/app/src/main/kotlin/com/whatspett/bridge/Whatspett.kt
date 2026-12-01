@@ -137,6 +137,7 @@ data class Kontak(
     val fotoBerkas: String = "",
     val diblokir: Boolean = false,
     val dariSaya: Boolean = false,
+    val disematkan: Boolean = false,
 )
 
 @Serializable
@@ -695,7 +696,15 @@ object Whatspett : Listener {
      *
      * `jenis`: gambar | video | audio | dokumen | stiker
      */
-    fun kirimMedia(jid: String, jenis: String, berkas: String, teks: String, balas: Pesan? = null) {
+    fun kirimMedia(
+        jid: String,
+        jenis: String,
+        berkas: String,
+        teks: String,
+        balas: Pesan? = null,
+        hd: Boolean = false,
+        sekaliLihat: Boolean = false,
+    ) {
         val b = jembatan ?: return
         scope.launch {
             runCatching {
@@ -713,7 +722,7 @@ object Whatspett : Listener {
                 val durasi = if (jenis == "suara" || jenis == "audio" ||
                     jenis == "video" || jenis == "ptv" || jenis == "gif"
                 ) durasiDetik(jalur) else 0L
-                val konteks = "{$balasJson\"durasi\":$durasi}"
+                val konteks = "{$balasJson\"durasi\":$durasi,\"hd\":$hd,\"sekaliLihat\":$sekaliLihat}"
                 b.kirimMedia(jid, jenis, jalur, teks, konteks)
             }.onFailure {
                 _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengirim media")
@@ -1374,6 +1383,16 @@ object Whatspett : Listener {
         scope.launch {
             runCatching { b.blokirKontak(jid, blokir) }
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengubah blokir") }
+            muatKontak()
+        }
+    }
+
+    /** Sematkan kontak supaya selalu di atas daftar kontak. */
+    fun sematkanKontak(jid: String, semat: Boolean) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.sematkanKontak(jid, semat) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyematkan kontak") }
             muatKontak()
         }
     }

@@ -60,8 +60,16 @@ class MainScreenViewModel : ViewModel() {
     fun kirim(jid: String, teks: String, balas: Pesan? = null, edit: Pesan? = null) =
         Whatspett.kirim(jid, teks, balas, edit)
 
-    fun kirimMedia(jid: String, jenis: String, berkas: String, teks: String, balas: Pesan? = null) =
-        Whatspett.kirimMedia(jid, jenis, berkas, teks, balas)
+    fun kirimMedia(
+        jid: String,
+        jenis: String,
+        berkas: String,
+        teks: String,
+        balas: Pesan? = null,
+        hd: Boolean = false,
+        sekaliLihat: Boolean = false,
+    ) =
+        Whatspett.kirimMedia(jid, jenis, berkas, teks, balas, hd, sekaliLihat)
 
     fun kirimLokasi(jid: String, lintang: Double, bujur: Double, teks: String) =
         Whatspett.kirimLokasi(jid, lintang, bujur, teks)
@@ -161,6 +169,8 @@ class MainScreenViewModel : ViewModel() {
     fun ubahNamaKontak(jid: String, nama: String) = Whatspett.ubahNamaKontak(jid, nama)
 
     fun blokirKontak(jid: String, blokir: Boolean) = Whatspett.blokirKontak(jid, blokir)
+
+    fun sematkanKontak(jid: String, semat: Boolean) = Whatspett.sematkanKontak(jid, semat)
 
     fun setStatusSaya(teks: String) = Whatspett.setStatusSaya(teks)
 
