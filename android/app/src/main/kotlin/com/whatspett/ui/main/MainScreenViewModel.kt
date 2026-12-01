@@ -191,6 +191,14 @@ class MainScreenViewModel : ViewModel() {
     fun tandaiStatusDibaca(pengirim: String, id: String) =
         Whatspett.tandaiStatusDibaca(pengirim, id)
 
+    fun balasStatus(pengirim: String, id: String, teks: String) =
+        Whatspett.balasStatus(pengirim, id, teks)
+
+    fun reaksiStatus(pengirim: String, id: String, emoji: String) =
+        Whatspett.reaksiStatus(pengirim, id, emoji)
+
+    fun hapusStatus(id: String) = Whatspett.hapusStatus(id)
+
     // ---------------- Info pesan ----------------
 
     fun muatInfoPesan(jid: String, id: String) = Whatspett.muatInfoPesan(jid, id)

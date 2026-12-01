@@ -98,6 +98,9 @@ data class Pesan(
     val sebutan: List<Sebutan> = emptyList(),
     /** Sudah ditonton (hanya bermakna untuk pembaruan status). */
     val dibaca: Boolean = false,
+    /** Warna latar & gaya huruf status teks (ARGB / FontType). */
+    val warna: Long = 0,
+    val font: Long = 0,
 )
 
 @Serializable
@@ -1411,6 +1414,34 @@ object Whatspett : Listener {
     fun tandaiStatusDibaca(pengirim: String, id: String) {
         val b = jembatan ?: return
         scope.launch { runCatching { b.tandaiStatusDibaca(pengirim, id) } }
+    }
+
+    /** Balas satu status; balasan masuk ke percakapan pengirimnya. */
+    fun balasStatus(pengirim: String, id: String, teks: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.balasStatus(pengirim, id, teks) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal membalas status") }
+        }
+    }
+
+    /** Kirim reaksi cepat ke satu status. */
+    fun reaksiStatus(pengirim: String, id: String, emoji: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.reaksiStatus(pengirim, id, emoji) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memberi reaksi") }
+        }
+    }
+
+    /** Tarik kembali status milik sendiri. */
+    fun hapusStatus(id: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.hapusStatus(id) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menghapus status") }
+            muatStatus()
+        }
     }
 
     /** Mengganti nama tampilan (push name) akun ini. */

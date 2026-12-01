@@ -2,7 +2,9 @@
 
 package com.whatspett.ui.main
 
+import android.content.ContentValues
 import android.content.Context
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -14,9 +16,13 @@ import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.LruCache
 import android.view.Surface
 import android.view.TextureView
+import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -145,8 +151,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -333,6 +342,9 @@ fun MainScreen(
         onKirimStatusTeks = viewModel::kirimStatusTeks,
         onKirimStatusMedia = viewModel::kirimStatusMedia,
         onTandaiStatusDibaca = viewModel::tandaiStatusDibaca,
+        onBalasStatus = viewModel::balasStatus,
+        onReaksiStatus = viewModel::reaksiStatus,
+        onHapusStatus = viewModel::hapusStatus,
         onMuatInfoPesan = viewModel::muatInfoPesan,
         onTutupInfoPesan = viewModel::tutupInfoPesan,
         onSematkan = viewModel::sematkanPesan,
@@ -401,6 +413,9 @@ private fun Isi(
     onKirimStatusTeks: (String, Long, Long) -> Unit,
     onKirimStatusMedia: (String, String, String) -> Unit,
     onTandaiStatusDibaca: (String, String) -> Unit,
+    onBalasStatus: (String, String, String) -> Unit,
+    onReaksiStatus: (String, String, String) -> Unit,
+    onHapusStatus: (String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
     onMuatInfoPesan: (String, String) -> Unit,
     onTutupInfoPesan: () -> Unit,
@@ -492,6 +507,9 @@ private fun Isi(
                     onKirimStatusTeks = onKirimStatusTeks,
                     onKirimStatusMedia = onKirimStatusMedia,
                     onTandaiStatusDibaca = onTandaiStatusDibaca,
+                    onBalasStatus = onBalasStatus,
+                    onReaksiStatus = onReaksiStatus,
+                    onHapusStatus = onHapusStatus,
                     onMuatFotoOrang = onMuatFotoOrang,
                     onUnduhMedia = onUnduhMedia,
                 )
@@ -758,6 +776,9 @@ private fun Beranda(
     onKirimStatusTeks: (String, Long, Long) -> Unit,
     onKirimStatusMedia: (String, String, String) -> Unit,
     onTandaiStatusDibaca: (String, String) -> Unit,
+    onBalasStatus: (String, String, String) -> Unit,
+    onReaksiStatus: (String, String, String) -> Unit,
+    onHapusStatus: (String) -> Unit,
     onMuatFotoOrang: (String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
 ) {
@@ -892,6 +913,9 @@ private fun Beranda(
                     onKirimStatusTeks = onKirimStatusTeks,
                     onKirimStatusMedia = onKirimStatusMedia,
                     onTandaiStatusDibaca = onTandaiStatusDibaca,
+                    onBalasStatus = onBalasStatus,
+                    onReaksiStatus = onReaksiStatus,
+                    onHapusStatus = onHapusStatus,
                     modifier = Modifier.weight(1f),
                 )
                 else -> TabPanggilan(Modifier.weight(1f))
@@ -2852,6 +2876,9 @@ private fun TabStatus(
     onKirimStatusTeks: (String, Long, Long) -> Unit,
     onKirimStatusMedia: (String, String, String) -> Unit,
     onTandaiStatusDibaca: (String, String) -> Unit,
+    onBalasStatus: (String, String, String) -> Unit,
+    onReaksiStatus: (String, String, String) -> Unit,
+    onHapusStatus: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     LaunchedEffect(Unit) { onMuatStatus() }
@@ -2938,6 +2965,9 @@ private fun TabStatus(
             mulai = mulai,
             onTutup = { buka = null },
             onDilihat = { p -> if (!p.dibaca) onTandaiStatusDibaca(p.pengirim, p.id) },
+            onBalas = onBalasStatus,
+            onReaksi = onReaksiStatus,
+            onHapus = onHapusStatus,
         )
     }
 }
@@ -3071,11 +3101,12 @@ private fun BarisStatus(g: GrupStatus, onKlik: () -> Unit) {
 }
 
 /**
- * Pemutar status layar penuh.
+ * Pemutar status layar penuh (jendela dialog sendiri, jadi menutupi
+ * seluruh aplikasi termasuk bilah tab).
  *
  * Ketuk kanan/kiri untuk pindah, tahan untuk menjeda, geser ke bawah
- * untuk menutup. Setiap pembaruan yang tampil langsung ditandai
- * sudah dilihat lewat [onDilihat].
+ * untuk menutup. Tersedia balas teks, reaksi cepat, simpan media,
+ * salin teks, dan hapus untuk status sendiri.
  */
 @Composable
 private fun StatusPenuh(
@@ -3083,6 +3114,9 @@ private fun StatusPenuh(
     mulai: Int,
     onTutup: () -> Unit,
     onDilihat: (Pesan) -> Unit,
+    onBalas: (String, String, String) -> Unit,
+    onReaksi: (String, String, String) -> Unit,
+    onHapus: (String) -> Unit,
 ) {
     if (orang.daftar.isEmpty()) {
         onTutup()
@@ -3092,11 +3126,22 @@ private fun StatusPenuh(
     var jeda by remember { mutableStateOf(false) }
     var geserY by remember { mutableStateOf(0f) }
     var maju by remember(idx) { mutableStateOf(0f) }
+    var menu by remember { mutableStateOf(false) }
+    var balas by remember { mutableStateOf("") }
 
+    val ctx = LocalContext.current
+    val klip = LocalClipboardManager.current
+    // Dialog selalu melaporkan inset nol, jadi tinggi bilah sistem
+    // dibaca langsung dari platform supaya kontrol tidak tertimpa
+    // jam maupun tombol navigasi.
+    val padAtas = with(LocalDensity.current) { tinggiBilahSistem("status_bar_height").toDp() }
+    val padBawah = with(LocalDensity.current) { tinggiBilahSistem("navigation_bar_height").toDp() }
     val p = orang.daftar[idx]
-    // ponytail: durasi video tetap; ikat ke posisi pemutar kalau
-    // progres harus mengikuti videonya.
-    val durasi = if (p.jenis == "video") 15_000f else 5_000f
+    val milikSaya = p.dariSaya
+    // Video memakai durasi aslinya; selain video 5 detik.
+    val durasi = if (p.jenis == "video") {
+        (p.durasi.takeIf { it > 0 }?.times(1000f) ?: 15_000f)
+    } else 5_000f
 
     LaunchedEffect(idx) {
         maju = 0f
@@ -3108,96 +3153,206 @@ private fun StatusPenuh(
     }
     LaunchedEffect(idx) { onDilihat(orang.daftar[idx]) }
 
-    BackHandler { onTutup() }
-
-    Box(
-        Modifier.fillMaxSize()
-            .background(Color.Black)
-            .offset { IntOffset(0, geserY.roundToInt()) }
-            .pointerInput(orang, idx) {
-                detectTapGestures(
-                    onPress = {
-                        jeda = true
-                        tryAwaitRelease()
-                        jeda = false
-                    },
-                    onTap = { off ->
-                        when {
-                            off.x < size.width * 0.35f ->
-                                if (idx > 0) idx-- else onTutup()
-                            idx < orang.daftar.lastIndex -> idx++
-                            else -> onTutup()
-                        }
-                    },
-                )
-            }
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragEnd = { if (geserY > 220f) onTutup() else geserY = 0f },
-                    onVerticalDrag = { _, d ->
-                        if (d > 0 || geserY > 0f) geserY = (geserY + d).coerceAtLeast(0f)
-                    },
-                )
-            },
+    Dialog(
+        onDismissRequest = onTutup,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
     ) {
-        LatarStatus(p)
-
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        Box(
+            Modifier.fillMaxSize().background(Color.Black)
+                .offset { IntOffset(0, geserY.roundToInt()) },
         ) {
-            orang.daftar.forEachIndexed { i, _ ->
-                val bagian = when {
-                    i < idx -> 1f
-                    i == idx -> maju
-                    else -> 0f
-                }
+            Column(Modifier.fillMaxSize()) {
+                // --- Area isi (penerima ketukan/geser) ---------------
                 Box(
-                    Modifier.weight(1f).height(3.dp).clip(RoundedCornerShape(2.dp))
-                        .background(Color(0x55FFFFFF)),
+                    Modifier.fillMaxWidth().weight(1f)
+                        .pointerInput(orang, idx) {
+                            detectTapGestures(
+                                onPress = {
+                                    jeda = true
+                                    tryAwaitRelease()
+                                    jeda = false
+                                },
+                                onTap = { off ->
+                                    when {
+                                        off.x < size.width * 0.35f ->
+                                            if (idx > 0) idx-- else onTutup()
+                                        idx < orang.daftar.lastIndex -> idx++
+                                        else -> onTutup()
+                                    }
+                                },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = {
+                                    if (geserY > 220f) onTutup() else geserY = 0f
+                                },
+                                onVerticalDrag = { _, d ->
+                                    if (d > 0 || geserY > 0f) geserY = (geserY + d).coerceAtLeast(0f)
+                                },
+                            )
+                        },
                 ) {
-                    Box(
-                        Modifier.fillMaxWidth(bagian).fillMaxHeight()
-                            .clip(RoundedCornerShape(2.dp)).background(Color.White),
-                    )
+                    LatarStatus(p)
+
+                    // Bilah progres tersegmen.
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 8.dp, end = 8.dp, top = padAtas + 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        orang.daftar.forEachIndexed { i, _ ->
+                            val bagian = when {
+                                i < idx -> 1f
+                                i == idx -> maju
+                                else -> 0f
+                            }
+                            Box(
+                                Modifier.weight(1f).height(3.dp)
+                                    .clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF)),
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth(bagian).fillMaxHeight()
+                                        .clip(RoundedCornerShape(2.dp)).background(Color.White),
+                                )
+                            }
+                        }
+                    }
+
+                    // Kepala: avatar, nama, waktu, menu, tutup.
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .padding(start = 12.dp, end = 4.dp, top = padAtas + 18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Avatar(nama = orang.nama, jid = orang.jid, ukuran = 34.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (milikSaya) "Status saya" else orang.nama,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                waktuRapi(p.waktu),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color(0xCCFFFFFF),
+                            )
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) {
+                                Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = Color.White)
+                            }
+                            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                                if (p.mediaBerkas.isNotEmpty() &&
+                                    (p.jenis == "gambar" || p.jenis == "video")
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Simpan ke galeri") },
+                                        onClick = {
+                                            menu = false
+                                            simpanStatusKeGaleri(ctx, p)
+                                        },
+                                    )
+                                }
+                                if (p.teks.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Salin teks") },
+                                        onClick = {
+                                            menu = false
+                                            klip.setText(AnnotatedString(p.teks))
+                                            Toast.makeText(ctx, "Teks disalin", Toast.LENGTH_SHORT).show()
+                                        },
+                                    )
+                                }
+                                if (milikSaya) {
+                                    DropdownMenuItem(
+                                        text = { Text("Hapus status") },
+                                        onClick = {
+                                            menu = false
+                                            onHapus(p.id)
+                                            onTutup()
+                                        },
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("Tutup") },
+                                    onClick = { menu = false; onTutup() },
+                                )
+                            }
+                        }
+                        IconButton(onClick = onTutup) {
+                            Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
+                        }
+                    }
+
+                    // Keterangan media.
+                    if (p.jenis != "teks" && p.teks.isNotBlank()) {
+                        Text(
+                            p.teks,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color.White,
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                                .fillMaxWidth().background(Color(0x88000000)).padding(16.dp),
+                        )
+                    }
+                }
+
+                // --- Bilah bawah: reaksi & balasan -------------------
+                if (!milikSaya) {
+                    Row(
+                        Modifier.fillMaxWidth().background(Color(0x33000000))
+                            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = padBawah + 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        BasicTextField(
+                            value = balas,
+                            onValueChange = { balas = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
+                            cursorBrush = SolidColor(Color.White),
+                            modifier = Modifier.weight(1f)
+                                .clip(RoundedCornerShape(50))
+                                .background(Color(0x33FFFFFF))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            decorationBox = { dalam ->
+                                if (balas.isEmpty()) {
+                                    Text(
+                                        "Balas…",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xAAFFFFFF),
+                                    )
+                                }
+                                dalam()
+                            },
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        IconButton(onClick = { onReaksi(p.pengirim, p.id, "❤️") }) {
+                            Text("❤️", fontSize = 22.sp)
+                        }
+                        if (balas.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    onBalas(p.pengirim, p.id, balas)
+                                    balas = ""
+                                },
+                            ) {
+                                Icon(Icons.Filled.Send, contentDescription = "Kirim", tint = Color.White)
+                            }
+                        }
+                    }
                 }
             }
-        }
-
-        Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Avatar(nama = orang.nama, jid = orang.jid, ukuran = 34.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    orang.nama,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(waktuRapi(p.waktu), style = MaterialTheme.typography.labelSmall, color = Color(0xCCFFFFFF))
-            }
-            IconButton(onClick = onTutup) {
-                Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
-            }
-        }
-
-        if (p.jenis != "teks" && p.teks.isNotBlank()) {
-            Text(
-                p.teks,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
-                modifier = Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth().background(Color(0x88000000)).padding(16.dp),
-            )
         }
     }
 }
 
-/** Isi status: video, gambar, atau teks di atas gradasi. */
+/** Isi status: video, gambar, atau teks di atas warna/gradasi. */
 @Composable
 private fun LatarStatus(p: Pesan) {
     when {
@@ -3213,21 +3368,70 @@ private fun LatarStatus(p: Pesan) {
             }
 
         else -> {
-            val (a, b) = avatarWarna(p.pengirim.ifBlank { p.chatJid })
+            // Warna latar pilihan pengirim dipakai kalau ada; kalau
+            // tidak, gradasi yang sama dengan avatarnya.
+            val kuas: Brush = if (p.warna != 0L) {
+                SolidColor(Color(p.warna.toInt()))
+            } else {
+                val (a, b) = avatarWarna(p.pengirim.ifBlank { p.chatJid })
+                Brush.linearGradient(listOf(a, b))
+            }
             Box(
-                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b))),
+                Modifier.fillMaxSize().background(kuas),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     p.teks.ifBlank { "(status tanpa teks)" },
                     style = MaterialTheme.typography.headlineSmall,
                     color = Color.White,
+                    fontWeight = if (p.font == 6L) FontWeight.Bold else FontWeight.Normal,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(32.dp),
                 )
             }
         }
     }
+}
+
+/** Tinggi bilah sistem (status/navigasi) dalam piksel, 0 bila tak ada. */
+private fun tinggiBilahSistem(nama: String): Int {
+    val id = Resources.getSystem().getIdentifier(nama, "dimen", "android")
+    return if (id > 0) Resources.getSystem().getDimensionPixelSize(id) else 0
+}
+
+/**
+ * Simpan berkas status ke galeri lewat MediaStore (Android 10+).
+ * Di bawah itu penulisan butuh izin yang tidak diminta app ini.
+ */
+private fun simpanStatusKeGaleri(ctx: Context, p: Pesan) {
+    val utama = android.os.Handler(android.os.Looper.getMainLooper())
+    fun kabar(teks: String) = utama.post { Toast.makeText(ctx, teks, Toast.LENGTH_SHORT).show() }
+    if (Build.VERSION.SDK_INT < 29 || p.mediaBerkas.isEmpty()) {
+        kabar("Butuh Android 10+; pakai Bagikan")
+        return
+    }
+    val video = p.jenis == "video"
+    Thread {
+        val ok = runCatching {
+            val nilai = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, File(p.mediaBerkas).name)
+                put(MediaStore.MediaColumns.MIME_TYPE,
+                    p.mediaMime.ifEmpty { if (video) "video/mp4" else "image/jpeg" })
+                put(MediaStore.MediaColumns.RELATIVE_PATH,
+                    if (video) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES)
+            }
+            val koleksi = if (video) {
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            } else {
+                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            }
+            val uri = ctx.contentResolver.insert(koleksi, nilai) ?: error("MediaStore menolak")
+            ctx.contentResolver.openOutputStream(uri)?.use { keluar ->
+                File(p.mediaBerkas).inputStream().use { masuk -> masuk.copyTo(keluar) }
+            } ?: error("berkas tidak bisa ditulis")
+        }.isSuccess
+        kabar(if (ok) "Disimpan ke galeri" else "Gagal menyimpan berkas")
+    }.start()
 }
 
 @Composable

@@ -1298,6 +1298,12 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 		if out.pesan.Teks != "" {
 			out.pesan.Jenis = "teks"
 		}
+		// Warna latar & gaya huruf status teks. Nilai ini hanya
+		// dipakai tab Status; pesan biasa mengabaikannya.
+		if et := m.GetExtendedTextMessage(); et != nil {
+			out.pesan.Warna = int64(et.GetBackgroundArgb())
+			out.pesan.Font = int64(et.GetFont())
+		}
 		// Kartu pratinjau tautan: WhatsApp mengirim judul,
 		// deskripsi, dan URL yang SUDAH diambil servernya. Tidak
 		// ada halaman web yang diambil dari HP ini.

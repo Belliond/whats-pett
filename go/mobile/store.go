@@ -108,6 +108,10 @@ type Pesan struct {
 	// Dibaca menandai pembaruan status yang sudah dilihat. Hanya
 	// bermakna untuk baris ber-chat_jid `status@broadcast`.
 	Dibaca bool `json:"dibaca,omitempty"`
+	// Warna latar status teks (ARGB) dan gaya hurufnya. Hanya
+	// bermakna untuk status; dikirim WhatsApp di ExtendedTextMessage.
+	Warna int64 `json:"warna,omitempty"`
+	Font  int64 `json:"font,omitempty"`
 }
 
 // Sebutan adalah satu orang yang di-tag di dalam teks pesan.
@@ -437,6 +441,11 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	// di tab Status memakai ini untuk membedakan pembaruan baru dan
 	// yang sudah ditonton.
 	{"pesan", "status_dibaca", "integer not null default 0"},
+	// Warna latar dan gaya huruf status teks. WhatsApp mengirimnya
+	// di ExtendedTextMessage; tanpa kolom ini status teks orang
+	// selalu tampil di atas gradasi bawaan.
+	{"pesan", "status_warna", "integer"},
+	{"pesan", "status_font", "integer"},
 }
 
 // adaKolom melaporkan apakah `tabel`.`kolom` sudah ada.
@@ -770,8 +779,9 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			jenis, teks, ptt, media_durasi,
 			balas_id, balas_pengirim, balas_teks, diteruskan,
 			sekali_lihat, pernah_sekali_lihat,
-			lintang, bujur, vcard, status, pratinjau, sebutan)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			lintang, bujur, vcard, status, pratinjau, sebutan,
+			status_warna, status_font)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(chat_jid, id) do update set
 			pengirim = excluded.pengirim,
 			pengirim_nama = excluded.pengirim_nama,
@@ -796,6 +806,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			-- karena barisnya disimpan ulang (mis. media selesai
 			-- diunduh).
 			status = max(pesan.status, excluded.status),
+			status_warna = coalesce(excluded.status_warna, pesan.status_warna),
+			status_font = coalesce(excluded.status_font, pesan.status_font),
 			sebutan = coalesce(excluded.sebutan, pesan.sebutan)
 		where (pesan.sekali_lihat = 1 and pesan.sekali_isi = 0)
 		   or pesan.jenis = 'tak-terbaca'`,
@@ -805,7 +817,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 		b2i(diteruskan),
 		b2i(p.SekaliLihat), b2i(p.SekaliLihat),
 		nullLintang(p.Lintang), nullLintang(p.Bujur), nullStr(p.VCard),
-		p.Status, pratinjauTeks(p.Pratinjau), sebutanTeks(p.Sebutan))
+		p.Status, pratinjauTeks(p.Pratinjau), sebutanTeks(p.Sebutan),
+		nullInt(p.Warna), nullInt(p.Font))
 	if err != nil {
 		return false, err
 	}
@@ -1175,7 +1188,8 @@ const kolomTampil = `
 	coalesce(p.lintang, 0), coalesce(p.bujur, 0), coalesce(p.vcard, ''),
 	case when p.dihapus = 1 or p.sekali_lihat = 1 then null
 	     else p.pratinjau end,
-	p.sebutan, p.status_dibaca`
+	p.sebutan, p.status_dibaca,
+	coalesce(p.status_warna, 0), coalesce(p.status_font, 0)`
 
 func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var p Pesan
@@ -1189,6 +1203,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var pratinjau sql.NullString
 	var sebutan sql.NullString
 	var dibaca int
+	var warna, font sql.NullInt64
 
 	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
 		&p.Jenis, &p.Teks,
@@ -1196,7 +1211,8 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		&berkas, &mime, &nama, &ukuran,
 		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
 		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
-		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan, &dibaca)
+		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan, &dibaca,
+		&warna, &font)
 	if err != nil {
 		return p, err
 	}
@@ -1230,6 +1246,8 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		_ = json.Unmarshal([]byte(sebutan.String), &p.Sebutan)
 	}
 	p.Dibaca = dibaca == 1
+	p.Warna = warna.Int64
+	p.Font = font.Int64
 	return p, nil
 }
 

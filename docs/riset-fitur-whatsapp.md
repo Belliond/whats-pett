@@ -455,6 +455,41 @@ Satuan uji: `TestStatusTersimpanTanpaBarisChat` mengunci tiga hal —
 status tersimpan di `pesan`, tidak muncul di `daftarChat`, dan tersaring
 setelah 24 jam.
 
+### Batch 17 - Penampil status: balas, reaksi, simpan, hapus
+
+Penampil status versi Batch 16 ternyata **tidak layar penuh**: ia
+dirender di dalam slot konten tab, jadi masih terlihat bilah tab,
+kepala aplikasi, dan latar kertas di bawahnya. Fiturnya pun cuma
+"ketuk untuk pindah". Keluhan berikutnya: "masa ga full screen, terus
+itu fitur fiturnya mana?"
+
+Perbaikan:
+
+1. **Penampil jadi `Dialog` sendiri** dengan
+   `usePlatformDefaultWidth = false` + `decorFitsSystemWindows = false`,
+   jadi menutupi seluruh layar termasuk bilah tab.
+2. **Bilah sistem**: dialog selalu melaporkan inset nol, sehingga
+   `statusBarsPadding()` tidak berefek dan kepala status tertimpa jam.
+   Tinggi `status_bar_height`/`navigation_bar_height` dibaca langsung
+   dari `Resources.getSystem()`, lalu dipakai sebagai padding.
+   Bilah progres dan kepala (avatar, nama, waktu, ⋮, ✕) juga ternyata
+   berada di dalam satu `Box` dan saling menumpuk; sekarang kepala
+   digeser ke bawah bilah progres.
+3. **Balas status** (`BalasStatus`): bukan pesan ke `status@broadcast`,
+   melainkan DM biasa ke pengirim status dengan `ContextInfo`
+   (`StanzaID`, `Participant`, `RemoteJID = status@broadcast`). Balasan
+   ikut disimpan sebagai pesan di percakapan itu, jadi langsung terlihat.
+4. **Reaksi cepat** (`ReaksiStatus`) lewat `BuildReaction` ke
+   `status@broadcast` dengan pengirim sebagai `sender`.
+5. **Hapus status sendiri** (`HapusStatus`) lewat `BuildRevoke`; baris
+   `pesan` dan berkas medianya ikut dibuang.
+6. **Menu ⋮**: simpan ke galeri (MediaStore, Android 10+), salin teks,
+   hapus status (hanya milik sendiri), tutup.
+7. **Warna teks status**: `ExtendedTextMessage.BackgroundArgb`/`Font`
+   disimpan di `status_warna`/`status_font`, jadi status teks orang lain
+   tampil dengan warna pilihannya sendiri, bukan gradasi bawaan.
+8. **Durasi video** memakai `durasi` asli status, bukan 15 detik tetap.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug
@@ -466,10 +501,9 @@ diam-diam):
 - **Jembatan HTTP lokal** (`127.0.0.1:8770`) tanpa token. Hanya
   mendengarkan di loopback, tetapi aplikasi lain di perangkat yang sama
   bisa memanggilnya. Autentikasi token belum ada.
-- **Status/story**: pencabutan (revoke) belum ditangani, dan status teks
-  yang diterima selalu digambar di atas gradasi bawaan — warna latar
-  pilihan pengirim tidak ikut tersimpan. Balasan status dan daftar
-  penonton juga belum ada.
+- **Status/story**: pencabutan (revoke) status orang lain belum
+  ditangani, **daftar penonton** status kita sendiri belum bisa dibaca,
+  dan status belum bisa diteruskan (forward) dari penampil.
 - **Tautan di gelembung belum bisa diketuk** (belum ada linkify).
 - **Kiriman teks bertautan** tidak menghasilkan kartu pratinjau tautan
   (thumbnail belum dibuat untuk tautan yang kita kirim).

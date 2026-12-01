@@ -59,7 +59,9 @@ func (b *Bridge) KirimStatusTeks(teks string, warna int64, font int64) (string, 
 		return "", err
 	}
 
-	b.simpanStatusKiriman(string(resp.ID), Pesan{Jenis: "teks", Teks: teks})
+	b.simpanStatusKiriman(string(resp.ID), Pesan{
+		Jenis: "teks", Teks: teks, Warna: warna, Font: font,
+	})
 	return string(resp.ID), nil
 }
 
@@ -165,6 +167,99 @@ func (b *Bridge) simpanStatusKiriman(id string, p Pesan) {
 	}
 	_, _ = b.store.simpanStatus(p)
 	b.emitUpdate(chatStatus)
+}
+
+// BalasStatus membalas satu pembaruan status.
+//
+// Balasan status BUKAN pesan ke `status@broadcast`: WhatsApp
+// mengirimnya sebagai pesan biasa ke percakapan pengirim status,
+// dengan ContextInfo yang menunjuk balik ke status itu. Tanpa
+// `RemoteJID` status, penerima tidak tahu ini balasan status.
+func (b *Bridge) BalasStatus(pengirim, id, teks string) (string, error) {
+	teks = strings.TrimSpace(teks)
+	if teks == "" {
+		return "", errors.New("balasan kosong")
+	}
+	tujuan, err := types.ParseJID(pengirim)
+	if err != nil {
+		return "", errors.New("jid pengirim status tidak sah")
+	}
+	c := b.klien()
+	if c == nil || !c.IsLoggedIn() {
+		return "", errors.New("belum tertaut")
+	}
+
+	msg := &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{
+		Text: proto.String(teks),
+		ContextInfo: &waE2E.ContextInfo{
+			StanzaID:    proto.String(id),
+			Participant: proto.String(pengirim),
+			RemoteJID:   proto.String(chatStatus),
+		},
+	}}
+	ctx, batal := konteksKirim()
+	defer batal()
+	resp, err := c.SendMessage(ctx, tujuan, msg)
+	if err != nil {
+		return "", err
+	}
+	// Simpan sebagai pesan biasa di percakapan pengirim supaya
+	// balasan langsung muncul di sana.
+	b.simpanKiriman(b.chatTampil(tujuan.String()), string(resp.ID), Pesan{
+		Jenis: "teks", Teks: teks,
+	}, KirimKonteks{BalasID: id, BalasPengirim: pengirim, BalasTeks: "Status"})
+	return string(resp.ID), nil
+}
+
+// ReaksiStatus mengirim reaksi cepat (emoji) ke satu status.
+func (b *Bridge) ReaksiStatus(pengirim, id, emoji string) error {
+	if emoji == "" {
+		return errors.New("emoji kosong")
+	}
+	pengirimJID, err := types.ParseJID(pengirim)
+	if err != nil {
+		return errors.New("jid pengirim status tidak sah")
+	}
+	c := b.klien()
+	if c == nil || !c.IsLoggedIn() {
+		return errors.New("belum tertaut")
+	}
+	ctx, batal := konteksKirim()
+	defer batal()
+	_, err = c.SendMessage(ctx, types.StatusBroadcastJID,
+		c.BuildReaction(types.StatusBroadcastJID, pengirimJID, types.MessageID(id), emoji))
+	return err
+}
+
+// HapusStatus menarik kembali status milik sendiri dan membuang
+// barisnya (beserta berkas media) dari perangkat ini.
+func (b *Bridge) HapusStatus(id string) error {
+	if id == "" {
+		return errors.New("id status kosong")
+	}
+	c := b.klien()
+	if c == nil || !c.IsLoggedIn() {
+		return errors.New("belum tertaut")
+	}
+	ctx, batal := konteksKirim()
+	defer batal()
+	if _, err := c.SendMessage(ctx, types.StatusBroadcastJID,
+		c.BuildRevoke(types.StatusBroadcastJID, types.EmptyJID, types.MessageID(id))); err != nil {
+		return err
+	}
+	var berkas string
+	_ = b.store.db.QueryRow(
+		`select coalesce(media_berkas, '') from pesan where chat_jid = ? and id = ?`,
+		chatStatus, id).Scan(&berkas)
+	if _, err := b.store.db.Exec(
+		`delete from pesan where chat_jid = ? and id = ?`, chatStatus, id); err != nil {
+		return err
+	}
+	if berkas != "" {
+		_ = os.Remove(filepath.Join(b.dataDir, "media", berkas))
+	}
+	b.emitUpdate(chatStatus)
+	return nil
 }
 
 // TandaiStatusDibaca mencatat satu pembaruan sudah ditonton dan
