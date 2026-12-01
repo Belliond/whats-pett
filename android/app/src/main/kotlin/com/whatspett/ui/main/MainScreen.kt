@@ -102,7 +102,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -1759,7 +1759,10 @@ private fun DaftarChat(
                     IconButton(
                         enabled = terpilih.isNotEmpty(),
                         onClick = {
-                            terpilih.forEach { j -> onArsip(j, !dipilih.firstOrNull { it.jid == j }!!.diarsip) }
+                            terpilih.forEach { j ->
+                                val skrg = dipilih.firstOrNull { it.jid == j }
+                                onArsip(j, skrg?.diarsip != true)
+                            }
                             modePilih = false
                             terpilih = emptySet()
                         },
@@ -1779,7 +1782,7 @@ private fun DaftarChat(
                         MenuTema(expanded = menuPilih, onDismissRequest = { menuPilih = false }) {
                             DropdownMenuItem(
                                 text = { Text("Siarkan") },
-                                leadingIcon = { Icon(Icons.Filled.Send, contentDescription = null) },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null) },
                                 onClick = { menuPilih = false; dialogSiaran = true },
                             )
                             DropdownMenuItem(
@@ -1796,7 +1799,8 @@ private fun DaftarChat(
                                 onClick = {
                                     menuPilih = false
                                     terpilih.forEach { j ->
-                                        onBisu(j, !dipilih.firstOrNull { it.jid == j }!!.dibisukan)
+                                        val skrg = dipilih.firstOrNull { it.jid == j }
+                                        onBisu(j, skrg?.dibisukan != true)
                                     }
                                     modePilih = false
                                     terpilih = emptySet()
@@ -3330,7 +3334,7 @@ private fun StatusPenuh(
                                     balas = ""
                                 },
                             ) {
-                                Icon(Icons.Filled.Send, contentDescription = "Kirim", tint = Color.White)
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Kirim", tint = Color.White)
                             }
                         }
                     }
@@ -4888,7 +4892,7 @@ private fun BarisPilih(
                 Icon(Icons.Filled.Star, contentDescription = "Bintangi", tint = W_Teks)
             }
             IconButton(onClick = onTeruskan) {
-                Icon(Icons.Filled.Send, contentDescription = "Teruskan", tint = W_Teks)
+                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Teruskan", tint = W_Teks)
             }
             IconButton(onClick = onHapus) {
                 Icon(Icons.Filled.Delete, contentDescription = "Hapus", tint = W_Bahaya)
@@ -5108,9 +5112,9 @@ private class BentukGelembung(
         val p = Path()
         p.moveTo(tw + rr, 0f)
         p.lineTo(w - rr, 0f)
-        p.quadraticBezierTo(w, 0f, w, rr)
+        p.quadraticTo(w, 0f, w, rr)
         p.lineTo(w, hb - rr)
-        p.quadraticBezierTo(w, hb, w - rr, hb)
+        p.quadraticTo(w, hb, w - rr, hb)
         // Tepi bawah sampai mulut cekungan.
         p.lineTo(nx, hb)
         // Cekungan turun ke ujung ekor di kiri-bawah.
@@ -5118,7 +5122,7 @@ private class BentukGelembung(
         // Tepi luar ekor naik lagi ke tepi kiri badan.
         p.cubicTo(0f, h - th * 0.45f, tw, hb - th * 0.75f, tw, hb - th)
         p.lineTo(tw, rr)
-        p.quadraticBezierTo(tw, 0f, tw + rr, 0f)
+        p.quadraticTo(tw, 0f, tw + rr, 0f)
         p.close()
         return Outline.Generic(p)
     }
@@ -6688,7 +6692,7 @@ private fun Komposer(
                 Icon(
                     when {
                         merekam -> Icons.Filled.Close
-                        adaIsi -> Icons.Filled.Send
+                        adaIsi -> Icons.AutoMirrored.Filled.Send
                         else -> IkonMik
                     },
                     contentDescription = when {
@@ -7031,7 +7035,7 @@ private fun PilihTujuan(
                 LazyColumn(Modifier.height(320.dp)) {
                     items(chats, key = { it.jid }) { c ->
                         ItemMenu(
-                            ikon = Icons.Filled.Send,
+                            ikon = Icons.AutoMirrored.Filled.Send,
                             teks = c.nama.ifEmpty { nomorRapi(c.jid) },
                         ) { onPilih(c.jid) }
                     }
@@ -7080,7 +7084,7 @@ private fun LembarSebutan(
             }
             Spacer(Modifier.height(12.dp))
             HorizontalDivider(color = W_KacaTepi)
-            ItemMenu(ikon = Icons.Filled.Send, teks = "Kirim pesan", onClick = onBukaChat)
+            ItemMenu(ikon = Icons.AutoMirrored.Filled.Send, teks = "Kirim pesan", onClick = onBukaChat)
         }
     }
 }
@@ -7731,7 +7735,7 @@ private fun ukuranRapi(byte: Long): String {
     val kb = byte / 1024.0
     return when {
         kb < 1024 -> "${kb.roundToInt()} KB"
-        else -> String.format(Locale("id", "ID"), "%.1f MB", kb / 1024)
+        else -> String.format(Locale.forLanguageTag("id-ID"), "%.1f MB", kb / 1024)
     }
 }
 
@@ -7743,7 +7747,7 @@ private fun formatJam(ms: Long): String {
 /** Tanggal + jam, untuk daftar salinan cadangan. */
 private fun formatTanggalJam(ms: Long): String {
     if (ms <= 0) return ""
-    return SimpleDateFormat("d MMM yyyy HH:mm", Locale("id", "ID")).format(Date(ms))
+    return SimpleDateFormat("d MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date(ms))
 }
 
 /** Jam untuk hari ini, "Kemarin" atau tanggal untuk hari lain. */
@@ -7761,7 +7765,7 @@ private fun labelHari(ms: Long): String {
     return when (beda) {
         0L -> "Hari ini"
         1L -> "Kemarin"
-        else -> SimpleDateFormat("d MMM yyyy", Locale("id", "ID")).format(Date(ms))
+        else -> SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(ms))
     }
 }
 

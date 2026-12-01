@@ -2477,11 +2477,12 @@ func (b *Bridge) catatGalat(msg string) {
 
 // catatPasskey menyimpan permintaan passkey/WebAuthn (lihat qrsrv.go).
 func (b *Bridge) catatPasskey(challengeJSON string) {
+	pesan := "akun ini butuh passkey (WebAuthn)"
 	b.qrMu.Lock()
 	b.passkey = challengeJSON
-	b.qrGalat = "akun ini butuh passkey (WebAuthn)"
+	b.qrGalat = pesan
 	b.qrMu.Unlock()
-	b.emitError(b.qrGalat)
+	b.emitError(pesan)
 }
 
 // lupakanQR membuang kode QR yang sudah kedaluwarsa supaya
