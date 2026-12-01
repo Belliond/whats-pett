@@ -1293,6 +1293,15 @@ func (b *Bridge) DaftarSaluran() (string, error) {
 		if n.ThreadMeta.Picture != nil {
 			s.FotoURL = n.ThreadMeta.Picture.URL
 		}
+		// Nama saluran hanya datang dari server; `chatTanpaNama`
+		// sengaja tidak menanyakannya. Tanpa disimpan di sini, baris
+		// saluran tampil sebagai deretan angka sampai ada pesan masuk.
+		// Waktu 0 tidak menimpa cuplikan pesan yang sudah tercatat.
+		if b.store != nil && s.Nama != "" {
+			if err := b.store.simpanChat(s.JID, s.Nama, "", 0); err == nil {
+				_ = b.store.setTentangChat(s.JID, s.Deskripsi)
+			}
+		}
 		out = append(out, s)
 	}
 	return jadian(out)

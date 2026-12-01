@@ -668,6 +668,9 @@ private enum class Saring(val label: String) {
     BELUM("Belum dibaca"),
     GRUP("Grup"),
     FAVORIT("Favorit"),
+    // Saluran punya pil sendiri, bukan ikut di "Semua": WhatsApp
+    // menaruh kanal di tab terpisah, bukan di daftar chat pribadi.
+    SALURAN("Saluran"),
 }
 
 @Composable
@@ -1509,8 +1512,13 @@ private fun DaftarChat(
     }
     // Satu chat dihitung sekali: yang benar-benar belum dibaca di server
     // sudah masuk hitungan pertama, jadi yang lokal hanya yang belum ada.
-    val belumTotal = chats.sumOf { it.belumDibaca } +
-        chats.count { it.belumDibaca == 0 && it.jid in belumLokal }
+    // Saluran tidak ikut daftar chat, jadi belum-dibacanya juga tidak
+    // boleh menggelembungkan pil "Belum dibaca".
+    val belumTotal = chats.filterNot { it.jid.endsWith("@newsletter") }
+        .let { cs ->
+            cs.sumOf { it.belumDibaca } + cs.count { it.belumDibaca == 0 && it.jid in belumLokal }
+        }
+    val belumSaluran = chats.filter { it.jid.endsWith("@newsletter") }.sumOf { it.belumDibaca }
 
     fun simpanKunci(s: Set<String>) {
         prefKunci.edit().putStringSet("jid", s).apply()
@@ -1582,11 +1590,22 @@ private fun DaftarChat(
     }
 
     val tampil = chats.filter { c ->
-        when (Saring.entries[saring]) {
-            Saring.SEMUA -> true
-            Saring.BELUM -> c.belumDibaca > 0 || c.jid in belumLokal
-            Saring.GRUP -> c.jid.endsWith("@g.us")
-            Saring.FAVORIT -> c.disematkan
+        val kanal = c.jid.endsWith("@newsletter")
+        if (Saring.entries[saring] == Saring.SALURAN) {
+            kanal
+        } else if (kanal) {
+            // Kanal HANYA muncul di pil Saluran. Dulu pesannya ikut
+            // masuk daftar chat sebagai baris berangka karena nama
+            // saluran tidak pernah diambil dari server.
+            false
+        } else {
+            when (Saring.entries[saring]) {
+                Saring.SEMUA -> true
+                Saring.BELUM -> c.belumDibaca > 0 || c.jid in belumLokal
+                Saring.GRUP -> c.jid.endsWith("@g.us")
+                Saring.FAVORIT -> c.disematkan
+                Saring.SALURAN -> false
+            }
         }
     }
 
@@ -1628,6 +1647,7 @@ private fun DaftarChat(
                     val label = when (s) {
                         Saring.BELUM -> if (belumTotal > 0) "Belum dibaca ($belumTotal)" else s.label
                         Saring.FAVORIT -> "Favorit ★"
+                        Saring.SALURAN -> if (belumSaluran > 0) "Saluran ($belumSaluran)" else s.label
                         else -> s.label
                     }
                     Surface(
@@ -1648,10 +1668,17 @@ private fun DaftarChat(
         }
 
         if (tampil.isEmpty()) {
-            KosongKaca(
-                judul = "Belum ada percakapan",
-                isi = "Pesan baru akan muncul di sini. Tarik tombol muat ulang kalau chat lama belum tampil.",
-            )
+            if (Saring.entries[saring] == Saring.SALURAN) {
+                KosongKaca(
+                    judul = "Belum mengikuti saluran",
+                    isi = "Ikuti saluran lewat menu \u22ee \u2192 Saluran, lalu tempel tautan undangannya. Pesan saluran hanya bisa dibaca.",
+                )
+            } else {
+                KosongKaca(
+                    judul = "Belum ada percakapan",
+                    isi = "Pesan baru akan muncul di sini. Tarik tombol muat ulang kalau chat lama belum tampil.",
+                )
+            }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -3487,7 +3514,8 @@ private fun Percakapan(
                                     }
                                 },
                                 onBalasCepat = {
-                                    if (!b.p.sekaliLihat && !b.p.dihapus) {
+                                    // Saluran satu arah: tidak ada balasan.
+                                    if (!b.p.sekaliLihat && !b.p.dihapus && !jid.endsWith("@newsletter")) {
                                         balas = b.p
                                         edit = null
                                     }
@@ -3678,6 +3706,7 @@ private fun Percakapan(
             onEmoji = { emojiTerbuka = true },
             onSuara = { if (merekam) hentikanRekam(true) else mulaiRekam() },
             merekam = merekam,
+            bacaSaja = jid.endsWith("@newsletter"),
         )
     }
 
@@ -5842,7 +5871,22 @@ private fun Komposer(
     onEmoji: () -> Unit,
     onSuara: () -> Unit,
     merekam: Boolean,
+    // Saluran (newsletter) satu arah: tidak ada yang bisa dibalas.
+    bacaSaja: Boolean = false,
 ) {
+    if (bacaSaja) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                "Saluran hanya bisa dibaca",
+                style = MaterialTheme.typography.bodySmall,
+                color = W_TeksKedua,
+            )
+        }
+        return
+    }
     // IME butuh TextFieldValue, bukan String: kalau teks diganti dari
     // LUAR (sisip "@nama", emoji, isi saat menyunting), kursor harus
     // ikut pindah ke ujung. Dengan String saja ketikan berikutnya

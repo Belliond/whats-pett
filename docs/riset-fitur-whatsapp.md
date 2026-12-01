@@ -306,6 +306,38 @@ Yang dipasang:
 - Batas: sorotan hanya untuk `@<nama>` di teks utama dan keterangan
   media; tag di dalam kutipan belum disorot.
 
+### Batch 13 - Saluran dipisah dari daftar chat
+
+Masalahnya: pesan saluran (`@newsletter`) masuk tabel `chat` seperti
+percakapan biasa, jadi barisnya ikut tampil di "Semua" — sering sebagai
+deretan angka, karena nama saluran tidak bisa diambil lewat jalur
+`chatTanpaNama`.
+
+Cara WhatsApp: kanal **tidak pernah dicampur** ke daftar chat pribadi.
+Di aplikasi resmi kanal punya tab sendiri (Updates), dan uji beta 2026
+memang menambahkan pil/filter khusus kanal di tab Chat, bukan
+menyatukannya dengan obrolan pribadi.
+
+Yang dipasang:
+
+- Pil **Saluran** di baris saring, tepat setelah Favorit, dengan jumlah
+  belum dibaca sendiri (`Saluran (n)`).
+- Baris `@newsletter` **disaring keluar** dari Semua, Belum dibaca,
+  Grup, dan Favorit; belum-dibacanya juga tidak lagi menambah angka di
+  pil "Belum dibaca".
+- Nama saluran disimpan saat `DaftarSaluran` membaca daftar langganan
+  (waktu 0, jadi cuplikan pesan lama tidak tertimpa). Baris chat juga
+  dibuat untuk kanal yang belum pernah mengirim pesan, supaya langsung
+  muncul di pil.
+- Kanal dibuka seperti percakapan biasa, tetapi **komposer diganti**
+  tulisan "Saluran hanya bisa dibaca" dan balasan cepat dimatikan —
+  kanal satu arah.
+- Setelah daftar langganan dimuat, daftar chat dibaca ulang supaya pil
+  langsung terisi.
+- Batas: belum ada tombol berhenti mengikuti dari dalam aplikasi (masih
+  lewat menu ⋮ -> Saluran), dan pesan kanal lama yang belum pernah
+  tersimpan tidak diunduh otomatis saat dibuka.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug

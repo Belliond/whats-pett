@@ -1530,6 +1530,10 @@ object Whatspett : Listener {
             saluran = hasil.getOrDefault(emptyList()),
             galatSaluran = "",
         )
+        // Go menyimpan nama + baris chat tiap kanal di atas. Daftar
+        // chat dibaca ulang supaya pil Saluran langsung memuatnya,
+        // termasuk kanal yang belum pernah mengirim pesan.
+        segarkan()
     }
 
     fun ikutiSaluran(tautan: String) {
