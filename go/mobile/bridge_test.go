@@ -603,6 +603,50 @@ func TestSebutanLamaDiperbaiki(t *testing.T) {
 	}
 }
 
+// Kutipan balasan menyimpan teks pesan yang dikutip di kolom
+// `balas_teks`, dan itu bisa memuat tag yang sama dengan teks utama.
+// Penambal harus merapikannya juga — dulu hanya `teks` yang disentuh,
+// sehingga balasan lama tampil sebagai "@<nomor>".
+func TestSebutanLamaDiKutipanDiperbaiki(t *testing.T) {
+	b := bridgeUji(t)
+	const chat = "120363355722944861@g.us"
+	const lid = "205415786758270@lid"
+	if err := b.store.simpanChat(lid, "Rasya anak Endi", "", 0); err != nil {
+		t.Fatalf("simpanChat: %v", err)
+	}
+	// Teks utama tidak memuat tag: hanya KUTIPANNYA yang bertag.
+	if _, err := b.store.simpanPesan(Pesan{
+		ChatJID:   chat,
+		ID:        "m1",
+		Pengirim:  "6281000000001@s.whatsapp.net",
+		Waktu:     1,
+		Jenis:     "teks",
+		Teks:      "cie cie",
+		BalasID:   "q1",
+		BalasTeks: "@205415786758270",
+	}, false); err != nil {
+		t.Fatalf("simpanPesan: %v", err)
+	}
+
+	b.perbaikiSebutanLama()
+
+	p, err := b.store.ambilSatuPesan(chat, "m1")
+	if err != nil {
+		t.Fatalf("ambilSatuPesan: %v", err)
+	}
+	if p.BalasTeks != "@Rasya anak Endi" {
+		t.Fatalf("balas_teks = %q", p.BalasTeks)
+	}
+	if p.Teks != "cie cie" {
+		t.Fatalf("teks utama berubah: %q", p.Teks)
+	}
+	// Kutipan saja tidak boleh mengisi daftar sebutan: daftar itu
+	// dipakai untuk menyorot tag di teks utama.
+	if len(p.Sebutan) != 0 {
+		t.Fatalf("sebutan terisi dari kutipan: %+v", p.Sebutan)
+	}
+}
+
 // Baris lama yang teksnya sudah bernama ("@Budi") tidak punya nomor
 // untuk dicocokkan. Namanya dicocokkan ke anggota grup; nama terpanjang
 // menang supaya "@Budi Santoso" tidak diklaim "@Budi".

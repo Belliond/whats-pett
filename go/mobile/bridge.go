@@ -1466,19 +1466,30 @@ func (b *Bridge) perbaikiSebutanLama() {
 	// Baris dikumpulkan DULU: basis data hanya punya satu koneksi,
 	// jadi meng-update saat `rows` masih terbuka akan menggantung.
 	type baris struct {
-		chat, id, teks string
+		chat, id, teks, balas string
+		tanpaSebutan          int
 	}
 	var daftar []baris
+	// Dua kelompok perlu ditambal:
+	//  - teks utama yang belum punya daftar `sebutan` (jalur lama), dan
+	//  - kutipan balasan yang masih memuat "@<angka>". Kolom
+	//    `balas_teks` tidak pernah dirapikan oleh penambal versi
+	//    sebelumnya, jadi balasan lama menampilkan deretan angka
+	//    walau teks gelembungnya sudah bernama.
+	// GLOB dipakai (bukan LIKE) karena hanya dia yang bisa menyebut
+	// "huruf @ diikuti angka"; "@Nama" yang sudah rapi tidak ikut
+	// terpilih, sehingga baris tidak diproses ulang tiap start.
 	rows, err := b.store.db.Query(`
-		select chat_jid, id, coalesce(teks, '')
+		select chat_jid, id, coalesce(teks, ''), coalesce(balas_teks, ''), sebutan is null
 		  from pesan
-		 where sebutan is null and teks like '%@%'`)
+		 where (sebutan is null and coalesce(teks, '') like '%@%')
+		    or coalesce(balas_teks, '') glob '*@[0-9]*'`)
 	if err != nil {
 		return
 	}
 	for rows.Next() {
 		var r baris
-		if err := rows.Scan(&r.chat, &r.id, &r.teks); err != nil {
+		if err := rows.Scan(&r.chat, &r.id, &r.teks, &r.balas, &r.tanpaSebutan); err != nil {
 			rows.Close()
 			return
 		}
@@ -1490,23 +1501,33 @@ func (b *Bridge) perbaikiSebutanLama() {
 	anggotaChat := map[string][]AnggotaGrup{}
 	diperbarui := map[string]bool{}
 	for _, r := range daftar {
-		teks, sebutan := b.sebutanDariNomor(r.teks)
-		if len(sebutan) == 0 {
-			// Sebagian baris sudah terlanjur diganti nama oleh versi
-			// lama: tidak ada nomor yang bisa dicocokkan, hanya
-			// "@<nama>". Namanya dicocokkan ke anggota grup.
-			a, ok := anggotaChat[r.chat]
-			if !ok {
-				a, _ = b.store.daftarAnggota(r.chat)
-				anggotaChat[r.chat] = a
+		if r.tanpaSebutan == 1 {
+			teks, sebutan := b.sebutanDariNomor(r.teks)
+			if len(sebutan) == 0 {
+				// Sebagian baris sudah terlanjur diganti nama oleh versi
+				// lama: tidak ada nomor yang bisa dicocokkan, hanya
+				// "@<nama>". Namanya dicocokkan ke anggota grup.
+				a, ok := anggotaChat[r.chat]
+				if !ok {
+					a, _ = b.store.daftarAnggota(r.chat)
+					anggotaChat[r.chat] = a
+				}
+				sebutan = sebutanDariNama(r.teks, a)
 			}
-			sebutan = sebutanDariNama(r.teks, a)
+			if teks != r.teks || len(sebutan) > 0 {
+				if err := b.store.perbaruiSebutan(r.chat, r.id, teks, sebutan); err == nil {
+					diperbarui[r.chat] = true
+				}
+			}
 		}
-		if teks == r.teks && len(sebutan) == 0 {
-			continue
-		}
-		if err := b.store.perbaruiSebutan(r.chat, r.id, teks, sebutan); err == nil {
-			diperbarui[r.chat] = true
+		// Kutipan balasan membawa teks pesan yang dikutip, lengkap
+		// dengan tag-nya. Nomornya dicocokkan ke nama yang sama.
+		if polaSebutan.MatchString(r.balas) {
+			if balas, _ := b.sebutanDariNomor(r.balas); balas != r.balas {
+				if err := b.store.perbaruiBalas(r.chat, r.id, balas); err == nil {
+					diperbarui[r.chat] = true
+				}
+			}
 		}
 	}
 	// Layar yang sudah menampilkan percakapan ini memegang salinan

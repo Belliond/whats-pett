@@ -3089,11 +3089,18 @@ private fun Percakapan(
     // Peta pesan per id, untuk mengambil media pesan yang dikutip.
     val petaPesan = remember(k.pesan) { k.pesan.associateBy { it.id } }
     // Nama pengirim pesan yang dikutip (balasan), dari chat/kontak/pesan yang ada.
+    // Kunci selalu dibuang akhiran perangkatnya (":97"). Pesan grup
+    // datang sebagai "269084063187040:97@lid" di pengirim, tetapi
+    // kutipan menyimpan "269084063187040@lid" TANPA akhiran itu —
+    // tanpa penyamaan ini nama pengirim yang dikutip jatuh ke deretan
+    // angka ("nomorRapi"), dan foto pengirimnya pun tak ketemu.
     val namaJid = remember(k.chats, k.kontak, baris) {
         buildMap {
-            k.chats.forEach { if (it.nama.isNotBlank()) put(it.jid, it.nama) }
-            k.kontak.forEach { if (it.nama.isNotBlank()) put(it.jid, it.nama) }
-            for (b in baris) if (b is Baris.Isi && b.p.nama.isNotBlank()) put(b.p.pengirim, b.p.nama)
+            k.chats.forEach { if (it.nama.isNotBlank()) put(tanpaPerangkat(it.jid), it.nama) }
+            k.kontak.forEach { if (it.nama.isNotBlank()) put(tanpaPerangkat(it.jid), it.nama) }
+            for (b in baris) if (b is Baris.Isi && b.p.nama.isNotBlank()) {
+                put(tanpaPerangkat(b.p.pengirim), b.p.nama)
+            }
         }
     }
 
@@ -3101,9 +3108,9 @@ private fun Percakapan(
     // lalu unduh sisanya satu per satu.
     val fotoOrang = remember(k.chats, k.kontak, k.fotoOrang) {
         buildMap {
-            k.chats.forEach { if (it.fotoBerkas.isNotEmpty()) put(it.jid, it.fotoBerkas) }
-            k.kontak.forEach { if (it.fotoBerkas.isNotEmpty()) put(it.jid, it.fotoBerkas) }
-            k.fotoOrang.forEach { (j, f) -> if (f.isNotEmpty()) put(j, f) }
+            k.chats.forEach { if (it.fotoBerkas.isNotEmpty()) put(tanpaPerangkat(it.jid), it.fotoBerkas) }
+            k.kontak.forEach { if (it.fotoBerkas.isNotEmpty()) put(tanpaPerangkat(it.jid), it.fotoBerkas) }
+            k.fotoOrang.forEach { (j, f) -> if (f.isNotEmpty()) put(tanpaPerangkat(j), f) }
         }
     }
     // Cadangan: cari foto lewat NAMA, karena JID pengirim lama bisa
@@ -3119,13 +3126,15 @@ private fun Percakapan(
         }
     }
     fun fotoUntuk(p: Pesan): String =
-        fotoOrang[p.pengirim] ?: fotoNama[p.nama].orEmpty()
+        fotoOrang[tanpaPerangkat(p.pengirim)] ?: fotoNama[p.nama].orEmpty()
 
     LaunchedEffect(grup, k.pesan) {
         if (!grup) return@LaunchedEffect
         for (p in k.pesan) {
             val j = p.pengirim
-            if (p.dariSaya || j.isEmpty() || fotoOrang[j] != null || dicobaFoto.contains(j)) continue
+            if (p.dariSaya || j.isEmpty() ||
+                fotoOrang[tanpaPerangkat(j)] != null || dicobaFoto.contains(j)
+            ) continue
             dicobaFoto = dicobaFoto + j
             onMuatFotoOrang(j)
         }
@@ -3584,7 +3593,7 @@ private fun Percakapan(
                                 onUnduhMedia = { onUnduhMedia(jid, b.p.id) },
                                 sedangUnduh = k.unduhMedia.contains(b.p.id),
                                 onPilihPoll = { idx -> onPilihPoll(jid, b.p.id, idx) },
-                                namaJid = { namaJid[it].orEmpty() },
+                                namaJid = { namaJid[tanpaPerangkat(it)].orEmpty() },
                                 onKetukKutipan = { id ->
                                     val idx = baris.indexOfFirst { it is Baris.Isi && it.p.id == id }
                                     if (idx >= 0) {
@@ -7096,6 +7105,21 @@ private fun inisial(nama: String): String {
 // ---------------- Pembantu ----------------
 
 private fun nomorRapi(jid: String): String = jid.substringBefore('@').substringBefore(':')
+
+/**
+ * Buang akhiran perangkat (":97") dari sebuah JID, bagian @server tetap.
+ *
+ * Pesan grup membawa pengirim berperangkat ("269084063187040:97@lid"),
+ * sedangkan kutipan balasan menyimpan bentuk tanpa akhiran
+ * ("269084063187040@lid"). Untuk mencocokkan nama/foto keduanya harus
+ * disamakan — cukup buang akhiran perangkatnya.
+ */
+private fun tanpaPerangkat(jid: String): String {
+    val at = jid.indexOf('@')
+    if (at <= 0) return jid
+    val titikDua = jid.lastIndexOf(':', at)
+    return if (titikDua <= 0) jid else jid.removeRange(titikDua, at)
+}
 
 /**
  * Judul percakapan yang jujur untuk JID tanpa nama.

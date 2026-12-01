@@ -380,6 +380,38 @@ Hasil ukur (12 geser, pengukuran berulang):
 
 Daftar chat (Beranda) juga ikut lancar: median 14 ms, persentil 99 18 ms.
 
+### Batch 15 - Nama & tag di kutipan balasan
+
+Keluhannya: pada balasan (kutipan), nama pengirim yang dikutip tampil
+sebagai deretan angka (`269084063187040`) dan tag di dalam kutipan
+tampil sebagai `@205415786758270`. Padahal di teks gelembung biasa
+tag sudah tampil sebagai nama.
+
+Dua sebab terpisah:
+
+1. **JID berperangkat tidak cocok.** Pesan grup membawa pengirim
+   `269084063187040:97@lid` (ada akhiran perangkat `:97`), sedangkan
+   kutipan menyimpan `269084063187040@lid` tanpa akhiran itu. Peta
+   nama/foto di UI memakai JID apa adanya, jadi pencarian pengirim
+   yang dikutip selalu meleset dan jatuh ke `nomorRapi()` (angka).
+   Perbaikannya: satu fungsi `tanpaPerangkat()` dipakai saat menyusun
+   **dan** membaca peta nama/foto, sehingga kedua bentuk dianggap
+   orang yang sama. Foto pengirim grup ikut terbetulkan.
+2. **Kolom `balas_teks` tidak pernah dirapikan.** Penambal tag lama
+   (`perbaikiSebutanLama`) hanya menyentuh kolom `teks`, dan
+   pencariannya pun cuma melihat `teks like '%@%'`. Akibatnya balasan
+   lama tetap menampilkan `@<nomor>` walau gelembungnya sudah bernama.
+   Sekarang penambal juga memilih baris lewat `GLOB '*@[0-9]*'` pada
+   `balas_teks` (hanya angka setelah `@`, jadi `@Nama` yang sudah rapi
+   tidak diproses ulang) dan menulis hasilnya lewat `perbaruiBalas`.
+   Tag di dalam kutipan sengaja **tidak** mengisi daftar `sebutan`:
+   daftar itu dipakai menyorot tag di teks utama, sedangkan teks
+   kutipan tidak bisa diketuk.
+
+Satuan uji: `TestSebutanLamaDiKutipanDiperbaiki`. Terverifikasi di
+perangkat: kutipan kini menampilkan "Merdi anak Syamsudin" dan
+"@Raja anak Subekti", bukan angka.
+
 ## Keterbatasan yang diketahui
 
 Celah yang **sengaja** belum ditutup, berikut alasannya (bukan bug

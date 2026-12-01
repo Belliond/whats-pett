@@ -792,6 +792,19 @@ func (s *Store) perbaruiSebutan(chat, id, teks string, sebutan []Sebutan) error 
 	return err
 }
 
+// perbaruiBalas menulis ulang teks pesan yang DIKUTIP saja.
+//
+// `perbaruiSebutan` tidak menyentuh kolom `balas_teks`, sehingga
+// kutipan balasan lama tetap menampilkan "@<nomor>". Kolom itu juga
+// tidak memberi tahu apakah baris sudah pernah dirapikan, jadi
+// pemanggil yang memastikan tidak ada token angka yang tersisa.
+func (s *Store) perbaruiBalas(chat, id, balas string) error {
+	_, err := s.db.Exec(`
+		update pesan set balas_teks = ?
+		 where chat_jid = ? and id = ?`, balas, chat, id)
+	return err
+}
+
 // setMedia menempelkan berkas hasil unduhan ke pesannya.
 //
 // Unduhan bisa selesai SESUDAH pesannya ditarik pengirim. Kalau
