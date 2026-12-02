@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.TextStyle
+import com.whatspett.bridge.Chat
 import com.whatspett.bridge.SetelanAsistenAI
 import com.whatspett.ui.theme.W_Bahaya
 import com.whatspett.ui.theme.W_KacaNaik
@@ -55,6 +56,9 @@ internal fun DialogAsistenAI(
     ai: SetelanAsistenAI,
     onTutup: () -> Unit,
     onSimpan: (url: String, model: String, nama: String, gaya: String, status: String, kunci: String) -> Unit,
+    chats: List<Chat> = emptyList(),
+    balasOtomatis: Set<String> = emptySet(),
+    onBalasOtomatis: (jid: String, on: Boolean) -> Unit = { _, _ -> },
 ) {
     var url by remember(ai) { mutableStateOf(ai.url) }
     var model by remember(ai) { mutableStateOf(ai.model) }
@@ -92,6 +96,45 @@ internal fun DialogAsistenAI(
                     petunjuk = if (ai.kunciTerpasang) "kosongkan bila tidak diganti" else "token API",
                     rahasia = true,
                 ) { kunci = it }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Chat yang dijawab asisten",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = W_TeksKedua,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "Nyala = asisten menjawab otomatis di chat itu. Bisa juga diatur dari Info kontak tiap chat.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksRedup,
+                )
+                Spacer(Modifier.height(4.dp))
+                if (chats.isEmpty()) {
+                    Text(
+                        "Belum ada chat. Buka daftar chat dulu supaya muncul di sini.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksRedup,
+                    )
+                } else {
+                    chats.forEach { c ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                judulChat(c.jid, c.nama),
+                                modifier = Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = W_Teks,
+                            )
+                            Switch(
+                                checked = c.jid in balasOtomatis,
+                                onCheckedChange = { onBalasOtomatis(c.jid, it) },
+                            )
+                        }
+                    }
+                }
 
                 Spacer(Modifier.height(14.dp))
                 Text(

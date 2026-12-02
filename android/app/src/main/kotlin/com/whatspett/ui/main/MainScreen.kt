@@ -2354,6 +2354,9 @@ private fun LayarSetelan(
             onSimpan = { url, model, nama, gaya, status, kunci ->
                 Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci)
             },
+            chats = k.chats.filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") },
+            balasOtomatis = k.balasOtomatis,
+            onBalasOtomatis = { jid, on -> Whatspett.aturBalasOtomatis(jid, on) },
         )
     }
     if (ubahNamaSaya) {
@@ -5901,13 +5904,11 @@ private fun KepalaPercakapan(
                         onClick = { menu = false; onUbahNama() },
                     )
                 }
-                if (grup) {
-                    DropdownMenuItem(
-                        text = { Text("Info grup") },
-                        leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
-                        onClick = { menu = false; onInfo() },
-                    )
-                }
+                DropdownMenuItem(
+                    text = { Text(if (grup) "Info grup" else "Info kontak") },
+                    leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                    onClick = { menu = false; onInfo() },
+                )
                 DropdownMenuItem(
                     text = { Text(if (arsip) "Keluarkan dari arsip" else "Arsipkan") },
                     onClick = { menu = false; onArsip(!arsip) },
