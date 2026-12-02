@@ -207,6 +207,24 @@ data class SetelanPrivasi(
     val pilihan: List<String> = emptyList(),
 )
 
+/**
+ * Setelan asisten AI (R bot).
+ *
+ * [status] adalah keadaan pemilik akun saat itu ("sedang rapat",
+ * "tidur", ...) yang disampaikan asisten ke lawan bicara. Kunci API
+ * TIDAK pernah dikirim balik ke UI: [kunciTerpasang] hanya penanda
+ * bahwa kunci sudah tersimpan di perangkat.
+ */
+@Serializable
+data class SetelanAsistenAI(
+    val url: String = "",
+    val model: String = "",
+    val nama: String = "R bot",
+    val gaya: String = "",
+    val status: String = "",
+    val kunciTerpasang: Boolean = false,
+)
+
 @Serializable
 data class Saluran(
     val jid: String = "",
@@ -346,6 +364,10 @@ data class Keadaan(
     val privasi: List<SetelanPrivasi> = emptyList(),
     /** Unduh media masuk otomatis: "selalu", "wifi", atau "tidak". */
     val unduhOtomatis: String = "selalu",
+    /** Setelan asisten AI (R bot) untuk balasan otomatis. */
+    val ai: SetelanAsistenAI = SetelanAsistenAI(),
+    /** JID chat yang sedang dibalas otomatis oleh asisten AI. */
+    val balasOtomatis: Set<String> = emptySet(),
     val saluran: List<Saluran> = emptyList(),
     /** Komunitas yang diikuti beserta subgrupnya. */
     val komunitas: List<Komunitas> = emptyList(),
@@ -1400,6 +1422,57 @@ object Whatspett : Listener {
     fun aturJaringanWifi(aktif: Boolean) {
         val b = jembatan ?: return
         runCatching { b.setJaringanWifi(aktif) }
+    }
+
+    // ---------------- Balasan otomatis AI (R bot) ----------------
+
+    /** Memuat setelan asisten AI dari penyimpanan lokal. */
+    fun muatSetelanAI() = scope.launch {
+        val b = jembatan ?: return@launch
+        runCatching { b.setelanAIJSON() }
+            .onSuccess { teks ->
+                runCatching { json.decodeFromString<SetelanAsistenAI>(teks) }
+                    .onSuccess { ai -> _keadaan.value = _keadaan.value.copy(ai = ai) }
+            }
+            .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat setelan AI") }
+    }
+
+    /** Menyimpan setelan asisten AI; [kunci] kosong = kunci lama dipakai. */
+    fun simpanSetelanAI(url: String, model: String, nama: String, gaya: String, status: String, kunci: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.simpanSetelanAI(url, model, nama, gaya, status, kunci) }
+                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyimpan setelan AI") }
+            muatSetelanAI()
+        }
+    }
+
+    /** Memuat daftar chat yang dibalas otomatis. */
+    fun muatBalasOtomatis() = scope.launch {
+        val b = jembatan ?: return@launch
+        val daftar = runCatching { b.daftarAutoBalasJSON() }
+            .mapCatching { json.decodeFromString<List<String>>(it) }
+            .getOrDefault(emptyList())
+        _keadaan.value = _keadaan.value.copy(balasOtomatis = daftar.toSet())
+    }
+
+    fun aturBalasOtomatis(jid: String, on: Boolean) {
+        val b = jembatan ?: return
+        // Diperbarui lebih dulu agar sakelar langsung merespons.
+        val lama = _keadaan.value.balasOtomatis
+        _keadaan.value = _keadaan.value.copy(
+            balasOtomatis = if (on) lama + jid else lama - jid,
+        )
+        scope.launch {
+            runCatching { b.aturAutoBalas(jid, on) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        balasOtomatis = lama,
+                        galat = it.message ?: "gagal mengubah balasan AI",
+                    )
+                }
+            muatBalasOtomatis()
+        }
     }
 
     // ---------------- Profil & kontak ----------------

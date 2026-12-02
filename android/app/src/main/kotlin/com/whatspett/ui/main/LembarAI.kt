@@ -1,0 +1,212 @@
+package com.whatspett.ui.main
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.TextStyle
+import com.whatspett.bridge.SetelanAsistenAI
+import com.whatspett.ui.theme.W_Bahaya
+import com.whatspett.ui.theme.W_KacaNaik
+import com.whatspett.ui.theme.W_KacaTepi
+import com.whatspett.ui.theme.W_Langit
+import com.whatspett.ui.theme.W_Teks
+import com.whatspett.ui.theme.W_TeksKedua
+import com.whatspett.ui.theme.W_TeksRedup
+
+/**
+ * Dialog setelan asisten AI "R bot".
+ *
+ * Semua isian disimpan LOKAL di perangkat lewat jembatan Go. Kunci API
+ * hanya bisa ditulis, tidak pernah ditampilkan kembali.
+ */
+@Composable
+internal fun DialogAsistenAI(
+    ai: SetelanAsistenAI,
+    onTutup: () -> Unit,
+    onSimpan: (url: String, model: String, nama: String, gaya: String, status: String, kunci: String) -> Unit,
+) {
+    var url by remember(ai) { mutableStateOf(ai.url) }
+    var model by remember(ai) { mutableStateOf(ai.model) }
+    var nama by remember(ai) { mutableStateOf(ai.nama) }
+    var gaya by remember(ai) { mutableStateOf(ai.gaya) }
+    var status by remember(ai) { mutableStateOf(ai.status) }
+    var kunci by remember(ai) { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onTutup,
+        title = { Text("Asisten AI") },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text(
+                    "Asisten bernama ${ai.nama.ifBlank { "R bot" }} menjawab chat yang kamu pilih, " +
+                        "dan memberi tahu lawan bicara bahwa kamu sedang apa.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksRedup,
+                )
+                Spacer(Modifier.height(12.dp))
+
+                IsianAI("Status kamu sekarang", status, "mis. sedang rapat, sedang tidur, lagi nyetir") { status = it }
+                Spacer(Modifier.height(10.dp))
+                IsianAI("Alamat API", url, "https://.../v1") { url = it }
+                Spacer(Modifier.height(10.dp))
+                IsianAI("Nama model", model, "llama3.1") { model = it }
+                Spacer(Modifier.height(10.dp))
+                IsianAI("Nama asisten", nama, "R bot") { nama = it }
+                Spacer(Modifier.height(10.dp))
+                IsianAI("Gaya bicara", gaya, "santai, jawaban pendek") { gaya = it }
+                Spacer(Modifier.height(10.dp))
+                IsianAI(
+                    label = if (ai.kunciTerpasang) "Kunci API (sudah tersimpan)" else "Kunci API",
+                    nilai = kunci,
+                    petunjuk = if (ai.kunciTerpasang) "kosongkan bila tidak diganti" else "token API",
+                    rahasia = true,
+                ) { kunci = it }
+
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "Isi obrolan pada chat yang aktif akan dikirim ke penyedia AI di alamat di atas. " +
+                        "Kunci disimpan hanya di HP ini.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksRedup,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onSimpan(url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim())
+                onTutup()
+            }) { Text("Simpan") }
+        },
+        dismissButton = {
+            TextButton(onClick = onTutup) { Text("Batal") }
+        },
+    )
+}
+
+/** Satu baris isian dengan label dan petunjuk di dalam kotak. */
+@Composable
+private fun IsianAI(
+    label: String,
+    nilai: String,
+    petunjuk: String,
+    rahasia: Boolean = false,
+    onUbah: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = W_TeksKedua)
+        Spacer(Modifier.height(5.dp))
+        androidx.compose.material3.Surface(
+            color = W_KacaNaik,
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, W_KacaTepi),
+        ) {
+            androidx.compose.foundation.layout.Box(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+                if (nilai.isEmpty()) {
+                    Text(petunjuk, style = MaterialTheme.typography.bodySmall, color = W_TeksRedup)
+                }
+                BasicTextField(
+                    value = nilai,
+                    onValueChange = onUbah,
+                    singleLine = true,
+                    textStyle = TextStyle(color = W_Teks),
+                    cursorBrush = SolidColor(W_Langit),
+                    visualTransformation = if (rahasia) PasswordVisualTransformation() else VisualTransformation.None,
+                    keyboardOptions = KeyboardOptions(keyboardType = if (rahasia) KeyboardType.Password else KeyboardType.Text),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Sakelar balasan otomatis untuk SATU chat, dipasang di lembar info
+ * kontak. Saat menyala, asisten AI menjawab pesan masuk di chat itu.
+ */
+@Composable
+internal fun BarisBalasOtomatis(
+    aktif: Boolean,
+    siap: Boolean,
+    onUbah: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Balasan otomatis AI",
+                style = MaterialTheme.typography.bodyLarge,
+                color = W_Teks,
+            )
+            Text(
+                if (siap) {
+                    "Asisten R bot menjawab pesan di chat ini selagi kamu sibuk."
+                } else {
+                    "Atur kunci API dan status kamu dulu di Setelan > Asisten AI."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (siap) W_TeksRedup else W_Bahaya,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(checked = aktif, onCheckedChange = onUbah, enabled = siap)
+    }
+}
+
+/** Pratinjau kecil status pengguna di layar setelan utama. */
+@Composable
+internal fun RingkasAsistenAI(ai: SetelanAsistenAI, onKetuk: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onKetuk)
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Asisten AI", style = MaterialTheme.typography.bodyLarge, color = W_Teks)
+            Text(
+                when {
+                    !ai.kunciTerpasang -> "Belum ada kunci API"
+                    ai.status.isBlank() -> "Status kamu belum diisi"
+                    else -> "Kamu ${ai.status}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = W_TeksRedup,
+            )
+        }
+        Text("Atur", style = MaterialTheme.typography.labelLarge, color = W_Langit)
+    }
+}

@@ -130,6 +130,17 @@ type Bridge struct {
 	// lewat SetJaringanWifi setiap kali jaringannya berubah.
 	jaringMu sync.RWMutex
 	wifi     bool
+
+	// --- Balasan otomatis AI --------------------------------
+	//
+	// aiJalan mencegah dua balasan berjalan bersamaan untuk satu
+	// chat: pesan beruntun dari lawan bicara tidak boleh memicu
+	// beberapa panggilan API sekaligus.
+	aiMu       sync.Mutex
+	aiJalan    map[string]bool
+	aiTerakhir map[string]time.Time
+	aiJumlah   map[string]int
+	aiHari     string
 }
 
 // klien mengembalikan klien yang sedang aktif. Jangan simpan
@@ -986,6 +997,7 @@ func (b *Bridge) handleMessage(v *events.Message) {
 	if ubah && !m.pesan.DariSaya {
 		p := m.pesan
 		b.safe(func() { b.list.OnPesanBaru(chat, p.Pengirim, p.Nama, cuplikan(p), p.SekaliLihat) })
+		b.mungkinBalasAI(chat, p)
 	}
 }
 

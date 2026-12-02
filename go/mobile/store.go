@@ -388,6 +388,15 @@ var skema = []string{
 		kunci text primary key,
 		nilai text not null
 	)`,
+
+	// auto_balas mencatat chat mana yang dibalas otomatis oleh
+	// asisten AI. Hanya chat yang AKTIF yang punya baris di sini;
+	// menghapus baris berarti mematikan balasan otomatis untuk chat
+	// itu. Pilihan disimpan per perangkat, tidak dikirim ke WhatsApp.
+	`create table if not exists auto_balas (
+		chat_jid text primary key,
+		dibuat   integer not null default 0
+	)`,
 }
 
 // migrasi dijalankan SETELAH skema, setiap kali basis data dibuka.

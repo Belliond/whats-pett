@@ -70,12 +70,15 @@ internal fun LembarInfoKontak(
     diblokir: Boolean,
     media: List<Pesan>,
     memuatMedia: Boolean,
+    balasOtomatis: Boolean,
+    aiSiap: Boolean,
     onTutup: () -> Unit,
     onBisu: (Boolean) -> Unit,
     onArsip: (Boolean) -> Unit,
     onBlokir: (Boolean) -> Unit,
     onHapus: () -> Unit,
     onKeMedia: (Pesan) -> Unit,
+    onBalasOtomatis: (Boolean) -> Unit,
 ) {
     val lembar = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tab by remember { mutableIntStateOf(0) }
@@ -184,6 +187,12 @@ internal fun LembarInfoKontak(
             HorizontalDivider(color = W_Kaca)
 
             var konfirmasiHapus by remember { androidx.compose.runtime.mutableStateOf(false) }
+            BarisBalasOtomatis(
+                aktif = balasOtomatis,
+                siap = aiSiap,
+                onUbah = onBalasOtomatis,
+            )
+            HorizontalDivider(color = W_Kaca)
             AksiInfo(
                 teks = if (bisu) "Bunyikan notifikasi" else "Bisukan notifikasi (1 minggu)",
                 onKetuk = { onBisu(!bisu) },

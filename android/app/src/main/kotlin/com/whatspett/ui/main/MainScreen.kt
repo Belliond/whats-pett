@@ -2120,6 +2120,8 @@ private fun LayarSetelan(
 ) {
     var konfirmasiKeluar by remember { mutableStateOf(false) }
     var aturUnduh by remember { mutableStateOf(false) }
+    var aturAI by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { Whatspett.muatSetelanAI() }
     var ubahNamaSaya by remember { mutableStateOf(false) }
     var ubahTentang by remember { mutableStateOf(false) }
     BackHandler(enabled = true) { onTutup() }
@@ -2249,6 +2251,10 @@ private fun LayarSetelan(
                     Whatspett.muatUnduhOtomatis()
                     aturUnduh = true
                 })
+                RingkasAsistenAI(k.ai) {
+                    Whatspett.muatSetelanAI()
+                    aturAI = true
+                }
 
                 JudulSetelan("Aplikasi")
                 val ctx = LocalContext.current
@@ -2332,6 +2338,15 @@ private fun LayarSetelan(
             },
             confirmButton = {
                 TextButton(onClick = { aturUnduh = false }) { Text("Tutup") }
+            },
+        )
+    }
+    if (aturAI) {
+        DialogAsistenAI(
+            ai = k.ai,
+            onTutup = { aturAI = false },
+            onSimpan = { url, model, nama, gaya, status, kunci ->
+                Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci)
             },
         )
     }
@@ -4413,6 +4428,10 @@ private fun Percakapan(
         ctx.getSharedPreferences("draf_pesan", android.content.Context.MODE_PRIVATE)
     }
     val listState = rememberLazyListState()
+    LaunchedEffect(Unit) {
+        Whatspett.muatBalasOtomatis()
+        Whatspett.muatSetelanAI()
+    }
     // Tombol "ke bawah" hanya bergantung pada satu boolean. Membaca
     // `listState.canScrollForward` langsung di komposisi membuat
     // SELURUH percakapan ikut digambar ulang tiap frame gulir
@@ -5574,6 +5593,9 @@ private fun Percakapan(
             onBlokir = { onBlokirKontak(jid, it) },
             onHapus = { infoKontak = false; onHapusChat(jid) },
             onKeMedia = { p -> infoKontak = false; kePesan = p.id },
+            balasOtomatis = k.balasOtomatis.contains(jid),
+            aiSiap = k.ai.kunciTerpasang && k.ai.status.isNotBlank(),
+            onBalasOtomatis = { on -> Whatspett.aturBalasOtomatis(jid, on) },
         )
     }
 
