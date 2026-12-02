@@ -114,6 +114,34 @@ func TestPromptAIMemuatStatusDanNama(t *testing.T) {
 	}
 }
 
+// Chat yang sudah punya balasan tidak boleh diperkenalkan "sedang sibuk"
+// lagi — dulu model mengulang kalimat itu persis di setiap jawaban.
+func TestPromptAITidakMengulangPerkenalan(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	for i, p := range []Pesan{
+		{ChatJID: chat, ID: "a1", Pengirim: chat, DariSaya: false, Teks: "kamu siapa?", Jenis: "teks", Waktu: 1},
+		{ChatJID: chat, ID: "a2", Pengirim: chat, DariSaya: true, Teks: "saya asistennya", Jenis: "teks", Waktu: 2},
+		{ChatJID: chat, ID: "a3", Pengirim: chat, DariSaya: false, Teks: "oke", Jenis: "teks", Waktu: 3},
+	} {
+		if _, err := st.simpanPesan(p, false); err != nil {
+			t.Fatalf("simpanPesan %d: %v", i, err)
+		}
+	}
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	sistem := pesan[0]["content"]
+	if !strings.Contains(sistem, "sudah pernah membalas") {
+		t.Fatalf("prompt tidak menandai balasan lanjutan: %s", sistem)
+	}
+	if strings.Contains(sistem, "Di balasan pertama") {
+		t.Fatalf("prompt masih menyuruh perkenalan ulang: %s", sistem)
+	}
+}
+
 func TestPanggilAIMemakaiEndpointChatCompletions(t *testing.T) {
 	var diterima map[string]any
 	var otorisasi string
