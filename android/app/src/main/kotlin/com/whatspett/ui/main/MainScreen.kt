@@ -6343,7 +6343,21 @@ private fun IsiPesan(
         p.jenis == "stiker" -> {
             // Stiker: kecil dan tanpa gelembung, seperti WhatsApp.
             if (adaBerkas) {
-                GambarMedia(p.mediaBerkas, maksLebar = 150.dp, maksTinggi = 150.dp)
+                Box {
+                    GambarMedia(p.mediaBerkas, maksLebar = 150.dp, maksTinggi = 150.dp)
+                    // Stiker bersuara: WhatsApp menaruh tombol
+                    // speaker kecil di pojok kanan bawah. Suara
+                    // TIDAK berbunyi sendiri — pengguna yang
+                    // menekan, lalu diputar tiga kali seperti di WA.
+                    if (p.audioMime.isNotEmpty()) {
+                        TombolSuaraStiker(
+                            jid = p.chatJid,
+                            id = p.id,
+                            jalurAwal = p.audioStiker,
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
+                }
             } else {
                 // Berkasnya belum ada. Dulu hanya ada tulisan
                 // "Stiker belum terunduh" tanpa jalan keluar —
@@ -6914,6 +6928,109 @@ internal fun muatGambar(berkas: String, maksSisi: Int = 1080): ImageBitmap? {
         bmp
     }
     return pas.asImageBitmap().also { cacheGambar.put(kunci, it) }
+}
+
+@Composable
+private fun TombolSuaraStiker(
+    jid: String,
+    id: String,
+    jalurAwal: String,
+    modifier: Modifier = Modifier,
+) {
+    val lingkup = rememberCoroutineScope()
+    var sedang by remember(id) { mutableStateOf(false) }
+    var memuat by remember(id) { mutableStateOf(false) }
+    var pemutar by remember(id) { mutableStateOf<MediaPlayer?>(null) }
+
+    // Pemutar harus dilepas saat gelembung keluar dari komposisi
+    // (chat ditutup, digulir jauh). Tanpa ini MediaPlayer terus
+    // memegang berkas dan bisa memutar suara setelah stikernya
+    // tidak terlihat.
+    DisposableEffect(id) {
+        onDispose {
+            runCatching { pemutar?.stop() }
+            runCatching { pemutar?.release() }
+            pemutar = null
+        }
+    }
+
+    fun hentikan() {
+        runCatching { pemutar?.stop() }
+        runCatching { pemutar?.release() }
+        pemutar = null
+        sedang = false
+    }
+
+    fun putar(jalur: String) {
+        val mp = MediaPlayer()
+        runCatching {
+            mp.setDataSource(jalur)
+            mp.prepare()
+        }.onFailure {
+            mp.release()
+            sedang = false
+            return
+        }
+        // WhatsApp memutar suara stiker tiga kali lalu berhenti.
+        var sisa = 3
+        mp.setOnCompletionListener {
+            sisa--
+            if (sisa > 0) {
+                runCatching { mp.start() }.onFailure { hentikan() }
+            } else {
+                hentikan()
+            }
+        }
+        pemutar = mp
+        sedang = true
+        runCatching { mp.start() }.onFailure { hentikan() }
+    }
+
+    Box(
+        modifier = modifier
+            .padding(4.dp)
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(Color(0xB3000000))
+            .clickable {
+                if (sedang) {
+                    hentikan()
+                } else if (!memuat) {
+                    val siap = jalurAwal.isNotEmpty() && File(jalurAwal).exists()
+                    if (siap) {
+                        putar(jalurAwal)
+                    } else {
+                        memuat = true
+                        lingkup.launch {
+                            val jalur = Whatspett.unduhSuaraStiker(jid, id)
+                            memuat = false
+                            if (jalur.isNotEmpty() && File(jalur).exists()) putar(jalur)
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            memuat -> CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                color = Color.White,
+                strokeWidth = 2.dp,
+            )
+            sedang -> Icon(
+                Icons.Filled.Close,
+                contentDescription = "Hentikan suara stiker",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+            else -> Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = "Putar suara stiker",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }
 
 @Composable

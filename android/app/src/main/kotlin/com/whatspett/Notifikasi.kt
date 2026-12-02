@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import com.whatspett.bridge.Whatspett
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -55,6 +56,12 @@ object Notifikasi {
 
     private val riwayat = ConcurrentHashMap<String, Riwayat>()
 
+    // Chat yang notifikasinya pernah dipasang. Dipakai untuk
+    // membersihkan notifikasi anak yang tidak lagi punya entri
+    // riwayat, supaya tidak ada baris yang tertinggal tanpa
+    // ringkasan grupnya.
+    private val terkirim: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
+
     fun aktif(ctx: Context): Boolean =
         pref(ctx).getBoolean("aktif", true)
 
@@ -71,6 +78,7 @@ object Notifikasi {
      */
     fun lupakan(ctx: Context, chat: String) {
         riwayat.remove(chat)
+        terkirim.remove(chat)
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         runCatching { nm.cancel(chat.hashCode()) }
         tampilkanRingkasan(ctx, nm)
@@ -164,6 +172,7 @@ object Notifikasi {
             .addAction(aksiTandai)
             .build()
         runCatching { nm.notify(chat.hashCode(), n) }
+        terkirim.add(chat)
         tampilkanRingkasan(ctx, nm)
     }
 
@@ -172,6 +181,14 @@ object Notifikasi {
         val isi = riwayat.entries.toList()
         if (isi.isEmpty()) {
             runCatching { nm.cancel(RINGKASAN_ID) }
+            // Notifikasi anak yang tidak lagi punya entri riwayat
+            // (mis. dihapus lewat jalur lain) ikut dibersihkan.
+            // Tanpa ini launcher bisa menyisakan satu baris tanpa
+            // ringkasan sampai pesan berikutnya datang.
+            terkirim.toList().forEach { chat ->
+                runCatching { nm.cancel(chat.hashCode()) }
+                terkirim.remove(chat)
+            }
             return
         }
         val gaya = NotificationCompat.InboxStyle()

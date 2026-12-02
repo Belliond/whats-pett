@@ -57,6 +57,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Saluran
+import com.whatspett.ui.main.AVATAR_ABU_GELAP
+import com.whatspett.ui.main.AVATAR_ABU_TERANG
+import com.whatspett.ui.main.AvatarSiluet
 import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_Teks
@@ -419,23 +422,23 @@ private fun DialogIkuti(onTutup: () -> Unit, onSimpan: (String) -> Unit) {
 // ---------------- Avatar & gambar ----------------
 
 // Avatar privat MainScreen tidak bisa dipakai dari paket lain, jadi
-// versi kecil ini berdiri sendiri: inisial + foto bila terbaca.
+// versi kecil ini berdiri sendiri: siluet bawaan + foto bila terbaca.
 @Composable
 private fun Avatar(nama: String, kunci: String, foto: String, ukuran: Dp) {
     val ctx = LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, foto) {
         value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) { dekodeGambar(ctx, foto, 200) }
     }
-    val (a, b) = warnaKartu(kunci.ifBlank { nama })
     Box(
-        Modifier.size(ukuran).clip(CircleShape).background(Brush.linearGradient(listOf(a, b))),
+        Modifier.size(ukuran).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(AVATAR_ABU_TERANG, AVATAR_ABU_GELAP))),
         contentAlignment = Alignment.Center,
     ) {
         val g = bmp
         if (g != null) {
             Image(g, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
-            Text(inisial(nama), color = Color.White, style = MaterialTheme.typography.labelLarge)
+            AvatarSiluet(grup = false)
         }
     }
 }

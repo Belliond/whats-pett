@@ -1,5 +1,6 @@
 package com.whatspett.ui.main
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,9 +18,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -33,12 +37,20 @@ import kotlin.math.roundToInt
 
 // ---------------- Avatar ----------------
 
+/**
+ * Avatar bawaan seperti WhatsApp: kalau foto profil tidak ada,
+ * yang tampil adalah siluet orang di atas lingkaran abu-abu —
+ * BUKAN huruf inisial nama.
+ *
+ * Inisial membuat daftar chat penuh teks ("KR", "MA", ...) dan
+ * gampang tertukar dengan nama; WhatsApp sendiri memakai siluet
+ * polos untuk semua kontak tanpa foto, dan ikon dua orang untuk
+ * grup.
+ */
 @Composable
 internal fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
-    val (a, b) = avatarWarna(jid)
-
-    // Foto profil (kalau ada dan terbaca) menggantikan inisial.
-    // Kalau berkasnya hilang atau rusak, inisial tetap tampil —
+    // Foto profil (kalau ada dan terbaca) menggantikan siluet.
+    // Kalau berkasnya hilang atau rusak, siluet tetap tampil —
     // avatar tidak boleh jadi kotak kosong.
     val bmp by produceState<ImageBitmap?>(initialValue = null, foto) {
         value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) { muatGambar(foto, 200) }
@@ -48,7 +60,7 @@ internal fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
         modifier = Modifier
             .size(ukuran)
             .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(a, b)))
+            .background(Brush.linearGradient(listOf(AVATAR_ABU_TERANG, AVATAR_ABU_GELAP)))
             .border(1.dp, Color(0x40FFFFFF), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
@@ -61,11 +73,66 @@ internal fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
-            Text(
-                inisial(nama),
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
+            AvatarSiluet(grup = jid.endsWith("@g.us") || jid.endsWith("@newsletter"))
+        }
+    }
+}
+
+internal val AVATAR_ABU_TERANG = Color(0xFF9EAAB3)
+internal val AVATAR_ABU_GELAP = Color(0xFF7C8892)
+private val AVATAR_SILUET = Color(0xF2FFFFFF)
+
+/**
+ * Siluet bawaan WhatsApp: satu orang untuk kontak, dua orang untuk
+ * grup. Digambar sendiri supaya tidak bergantung pada ikon pihak
+ * ketiga dan tetap tajam di semua ukuran avatar.
+ */
+@Composable
+internal fun AvatarSiluet(grup: Boolean) {
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val w = size.width
+        val h = size.height
+        if (!grup) {
+            // Kepala + bahu, seperti siluet profil WhatsApp.
+            drawCircle(
+                color = AVATAR_SILUET,
+                radius = w * 0.17f,
+                center = Offset(w * 0.5f, h * 0.36f),
             )
+            val bahu = Path().apply {
+                moveTo(w * 0.22f, h * 0.92f)
+                cubicTo(w * 0.24f, h * 0.66f, w * 0.36f, h * 0.58f, w * 0.5f, h * 0.58f)
+                cubicTo(w * 0.64f, h * 0.58f, w * 0.76f, h * 0.66f, w * 0.78f, h * 0.92f)
+                close()
+            }
+            drawPath(bahu, AVATAR_SILUET)
+        } else {
+            // Dua orang: satu di belakang kiri, satu di depan kanan.
+            drawCircle(
+                color = AVATAR_SILUET.copy(alpha = 0.72f),
+                radius = w * 0.14f,
+                center = Offset(w * 0.34f, h * 0.34f),
+            )
+            val bahuBelakang = Path().apply {
+                moveTo(w * 0.10f, h * 0.86f)
+                cubicTo(w * 0.12f, h * 0.62f, w * 0.22f, h * 0.54f, w * 0.34f, h * 0.54f)
+                cubicTo(w * 0.40f, h * 0.54f, w * 0.45f, h * 0.56f, w * 0.49f, h * 0.60f)
+                lineTo(w * 0.30f, h * 0.86f)
+                close()
+            }
+            drawPath(bahuBelakang, AVATAR_SILUET.copy(alpha = 0.72f))
+            drawCircle(
+                color = AVATAR_SILUET,
+                radius = w * 0.16f,
+                center = Offset(w * 0.64f, h * 0.40f),
+            )
+            val bahuDepan = Path().apply {
+                moveTo(w * 0.36f, h * 0.94f)
+                cubicTo(w * 0.38f, h * 0.70f, w * 0.50f, h * 0.62f, w * 0.64f, h * 0.62f)
+                cubicTo(w * 0.78f, h * 0.62f, w * 0.90f, h * 0.70f, w * 0.92f, h * 0.94f)
+                close()
+            }
+            drawPath(bahuDepan, AVATAR_SILUET)
         }
     }
 }

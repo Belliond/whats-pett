@@ -116,6 +116,11 @@ data class Pesan(
     /** Warna latar & gaya huruf status teks (ARGB / FontType). */
     val warna: Long = 0,
     val font: Long = 0,
+    /** Stiker bersuara: nama berkas audio (kosong = belum diunduh). */
+    val audioStiker: String = "",
+    /** Penanda stiker ini bersuara ("audio/mp4" dsb.), tetap terisi
+     *  walau audionya belum diunduh. */
+    val audioMime: String = "",
 )
 
 @Serializable
@@ -1156,6 +1161,24 @@ object Whatspett : Listener {
         }
     }
 
+    /**
+     * Pastikan suara stiker bersuara sudah terunduh, lalu kembalikan
+     * jalur berkasnya (kosong kalau belum berhasil).
+     *
+     * Dipakai tombol putar di gelembung stiker. Audio normalnya
+     * sudah diunduh bersama stikernya; jalur ini menutup kasus
+     * stiker dari riwayat atau unduhan yang sempat gagal.
+     */
+    suspend fun unduhSuaraStiker(jid: String, id: String): String {
+        val b = jembatan ?: return ""
+        return runCatching { b.unduhSuaraStiker(jid, id) }
+            .map { b.mediaPath(it) }
+            .getOrElse {
+                _keadaan.update { s -> s.copy(galat = it.message ?: "gagal mengunduh suara stiker") }
+                ""
+            }
+    }
+
     fun setArsip(jid: String, on: Boolean) {
         val b = jembatan ?: return
         scope.launch {
@@ -2124,7 +2147,15 @@ object Whatspett : Listener {
     /** Ubah nama berkas media di database jadi jalur penuh. */
     private fun jalanMedia(ps: List<Pesan>): List<Pesan> {
         val b = jembatan ?: return ps
-        return ps.map { if (it.mediaBerkas.isEmpty()) it else it.copy(mediaBerkas = b.mediaPath(it.mediaBerkas)) }
+        return ps.map {
+            when {
+                it.mediaBerkas.isEmpty() && it.audioStiker.isEmpty() -> it
+                else -> it.copy(
+                    mediaBerkas = if (it.mediaBerkas.isEmpty()) "" else b.mediaPath(it.mediaBerkas),
+                    audioStiker = if (it.audioStiker.isEmpty()) "" else b.mediaPath(it.audioStiker),
+                )
+            }
+        }
     }
 
     /** Nama berkas foto profil → jalur penuh, atau "" kalau kosong. */
@@ -2289,8 +2320,17 @@ object Whatspett : Listener {
             val judul: String
             val isi: String
             if (grup) {
-                judul = _keadaan.value.chats.firstOrNull { it.jid == baris }?.nama
-                    ?.ifEmpty { null } ?: "Grup"
+                var namaGrup = _keadaan.value.chats.firstOrNull { it.jid == baris }?.nama
+                if (namaGrup.isNullOrEmpty()) {
+                    // Daftar chat belum termuat (mis. aplikasi baru
+                    // dihidupkan dari notifikasi): tanya Go langsung
+                    // supaya judul memakai nama grup, bukan "Grup".
+                    namaGrup = jembatan?.let { b ->
+                        runCatching { json.decodeFromString<List<Chat>>(b.listChats()) }
+                            .getOrNull()?.firstOrNull { it.jid == baris }?.nama
+                    }
+                }
+                judul = namaGrup?.takeIf { it.isNotEmpty() } ?: "Grup"
                 isi = if (nama.isNotEmpty()) "$nama: $teks" else teks
             } else {
                 judul = nama.ifEmpty { nomorSingkat(baris) }

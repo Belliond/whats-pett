@@ -487,3 +487,36 @@ func (b *Bridge) MediaTertunda() (string, error) {
 	}
 	return jadian(map[string]any{"perJenis": out, "total": total})
 }
+
+// UnduhSuaraStiker memastikan audio milik stiker bersuara sudah ada
+// di folder media, lalu mengembalikan nama berkasnya.
+//
+// Dipanggil dari UI saat pengguna menekan ikon suara pada stiker.
+// Kalau audionya sudah terunduh (jalur pesan langsung), tidak ada
+// kerja jaringan sama sekali.
+func (b *Bridge) UnduhSuaraStiker(chat, id string) (string, error) {
+	if chat == "" || id == "" {
+		return "", errors.New("percakapan atau pesan tidak disebutkan")
+	}
+	p, err := b.store.ambilSatuPesan(chat, id)
+	if err != nil {
+		return "", fmt.Errorf("pesan tidak ditemukan: %w", err)
+	}
+	if p.AudioMime == "" {
+		return "", errors.New("stiker ini tidak bersuara")
+	}
+	if p.AudioStiker != "" {
+		if _, err := os.Stat(filepath.Join(b.dataDir, "media", p.AudioStiker)); err == nil {
+			return p.AudioStiker, nil
+		}
+	}
+	b.unduhAudioStiker(p, nil)
+	p, err = b.store.ambilSatuPesan(chat, id)
+	if err != nil {
+		return "", fmt.Errorf("pesan tidak ditemukan: %w", err)
+	}
+	if p.AudioStiker == "" {
+		return "", errors.New("suara stiker belum bisa diunduh")
+	}
+	return p.AudioStiker, nil
+}

@@ -112,6 +112,20 @@ type Pesan struct {
 	// bermakna untuk status; dikirim WhatsApp di ExtendedTextMessage.
 	Warna int64 `json:"warna,omitempty"`
 	Font  int64 `json:"font,omitempty"`
+
+	// Stiker bersuara: WhatsApp mengirim audio bersama beberapa
+	// stiker (StickerMessage.audioMessage). AudioStiker adalah nama
+	// berkas audio di folder media, AudioMime penanda bahwa stiker
+	// ini memang bersuara. AudioMime sengaja tetap terisi walau
+	// berkasnya belum diunduh, supaya UI bisa menampilkan ikon
+	// suara dan tombol putar sejak awal.
+	AudioStiker string `json:"audioStiker,omitempty"`
+	AudioMime   string `json:"audioMime,omitempty"`
+
+	// suaraMuMuat menyimpan bahan mentah audio stiker untuk
+	// diunduh. Tidak pernah dikirim ke UI (json:"-"), hanya
+	// dipakai di dalam Go saat pesan baru disimpan.
+	suaraMuat any `json:"-"`
 }
 
 // Sebutan adalah satu orang yang di-tag di dalam teks pesan.
@@ -424,6 +438,17 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	// percakapan tampil kosong setelah pembaruan aplikasi.
 	{"pesan", "ptt", "integer not null default 0"},
 	{"pesan", "media_durasi", "integer"},
+
+	// Stiker bersuara: audio yang dikirim bersama stiker. Kolom
+	// aplikasi (`audio_stiker`, `audio_mime`) dipisah dari kolom
+	// kunci unduhan supaya stiker dari riwayat tetap bisa
+	// mengunduh suaranya belakangan, seperti media lain.
+	{"pesan", "audio_mime", "text"},
+	{"pesan", "audio_stiker", "text"},
+	{"pesan", "audio_path", "text"},
+	{"pesan", "audio_kunci", "blob"},
+	{"pesan", "audio_sha", "blob"},
+	{"pesan", "audio_enc_sha", "blob"},
 
 	// Percakapan disematkan di atas daftar.
 	{"chat", "disematkan", "integer not null default 0"},
@@ -1058,6 +1083,66 @@ func kosongJadiNil(b []byte) any {
 	return b
 }
 
+// simpanAudioStiker mencatat bahan unduhan audio yang dikirim
+// bersama sebuah stiker.
+//
+// Stiker bersuara datang sebagai StickerMessage.audioMessage; audio
+// itu media tersendiri, jadi kuncinya disimpan di kolom `audio_*`
+// yang terpisah dari kolom media stiker. Tanpa ini, audio hanya bisa
+// diunduh pada saat pesan baru masuk dan hilang setelah aplikasi
+// dibuka ulang.
+func (s *Store) simpanAudioStiker(chat, id, mime string, kunci *mediaKunci) error {
+	if mime == "" && (kunci == nil || kunci.kosong()) {
+		return nil
+	}
+	var path any
+	var mk, sha, encSha any
+	if kunci != nil && !kunci.kosong() {
+		path = nullStr(kunci.Path)
+		mk = kosongJadiNil(kunci.Kunci)
+		sha = kosongJadiNil(kunci.SHA)
+		encSha = kosongJadiNil(kunci.EncSHA)
+	}
+	_, err := s.db.Exec(`
+		update pesan
+		   set audio_mime    = coalesce(nullif(audio_mime, ''), ?),
+		       audio_path    = coalesce(nullif(audio_path, ''), ?),
+		       audio_kunci   = coalesce(audio_kunci, ?),
+		       audio_sha     = coalesce(audio_sha, ?),
+		       audio_enc_sha = coalesce(audio_enc_sha, ?)
+		 where chat_jid = ? and id = ? and ditahan = 0`,
+		mime, path, mk, sha, encSha, chat, id)
+	return err
+}
+
+// setAudioStiker mencatat berkas audio stiker yang sudah tersimpan
+// di folder media.
+func (s *Store) setAudioStiker(chat, id, mime, nama string) error {
+	_, err := s.db.Exec(`
+		update pesan
+		   set audio_mime = coalesce(nullif(audio_mime, ''), ?),
+		       audio_stiker = ?
+		 where chat_jid = ? and id = ?`, mime, nama, chat, id)
+	return err
+}
+
+// kunciAudioStiker mengembalikan bahan unduhan audio stiker yang
+// tersimpan, dipakai saat pengguna menekan tombol putar sebelum
+// audionya pernah diunduh (mis. stiker dari riwayat).
+func (s *Store) kunciAudioStiker(chat, id string) (*mediaKunci, string, error) {
+	var path, mime sql.NullString
+	var mk, sha, encSha []byte
+	err := s.db.QueryRow(`
+		select coalesce(audio_path, ''), coalesce(audio_mime, ''),
+		       audio_kunci, audio_sha, audio_enc_sha
+		  from pesan where chat_jid = ? and id = ? and ditahan = 0`,
+		chat, id).Scan(&path, &mime, &mk, &sha, &encSha)
+	if err != nil {
+		return nil, "", err
+	}
+	return &mediaKunci{Path: path.String, Kunci: mk, SHA: sha, EncSHA: encSha}, mime.String, nil
+}
+
 // hapusPesan menandai pesan ditarik pengirim.
 //
 //	tahan = true   pesan ORANG LAIN: isinya disalin ke cadangan
@@ -1315,7 +1400,11 @@ const kolomTampil = `
 	case when p.dihapus = 1 or p.sekali_lihat = 1 then null
 	     else p.pratinjau end,
 	p.sebutan, p.status_dibaca,
-	coalesce(p.status_warna, 0), coalesce(p.status_font, 0)`
+	coalesce(p.status_warna, 0), coalesce(p.status_font, 0),
+	case when p.ditahan = 1 or p.dihapus = 1 then ''
+	     else coalesce(p.audio_stiker, '') end,
+	case when p.ditahan = 1 or p.dihapus = 1 then ''
+	     else coalesce(p.audio_mime, '') end`
 
 func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var p Pesan
@@ -1330,6 +1419,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var sebutan sql.NullString
 	var dibaca int
 	var warna, font sql.NullInt64
+	var audioStiker, audioMime sql.NullString
 
 	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
 		&p.Jenis, &p.Teks,
@@ -1338,7 +1428,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
 		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
 		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan, &dibaca,
-		&warna, &font)
+		&warna, &font, &audioStiker, &audioMime)
 	if err != nil {
 		return p, err
 	}
@@ -1374,6 +1464,8 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	p.Dibaca = dibaca == 1
 	p.Warna = warna.Int64
 	p.Font = font.Int64
+	p.AudioStiker = audioStiker.String
+	p.AudioMime = audioMime.String
 	return p, nil
 }
 

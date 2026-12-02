@@ -179,6 +179,9 @@ type pesanMasuk struct {
 	// nomor/LID, jadi daftar ini yang dipakai menggantinya dengan
 	// nama sebelum disimpan.
 	sebutan []string
+	// suara adalah AudioMessage milik stiker bersuara, kalau ada.
+	// Diunduh bersama stiker pada jalur pesan langsung.
+	suara any
 }
 
 // =========================================================
@@ -643,6 +646,12 @@ func (b *Bridge) serapRiwayat(
 				_ = b.store.simpanMediaInfo(m.pesan.ChatJID, m.pesan.ID,
 					m.pesan.MediaMime, m.pesan.MediaNama, m.pesan.MediaUkuran, m.kunci)
 			}
+			// Stiker bersuara: kunci audionya dicatat terpisah supaya
+			// tombol putar tetap bisa mengunduh suara dari riwayat.
+			if m.pesan.AudioMime != "" {
+				_ = b.store.simpanAudioStiker(m.pesan.ChatJID, m.pesan.ID,
+					m.pesan.AudioMime, kunciDari(m.pesan.suaraMuat))
+			}
 
 			if ubah {
 				h.baru++
@@ -831,6 +840,10 @@ func (b *Bridge) handleMessage(v *events.Message) {
 		if m.kunci != nil && !m.kunci.kosong() {
 			_ = b.store.simpanMediaInfo(m.pesan.ChatJID, m.pesan.ID,
 				m.pesan.MediaMime, m.pesan.MediaNama, m.pesan.MediaUkuran, m.kunci)
+		}
+		if m.pesan.AudioMime != "" {
+			_ = b.store.simpanAudioStiker(m.pesan.ChatJID, m.pesan.ID,
+				m.pesan.AudioMime, kunciDari(m.pesan.suaraMuat))
 		}
 		if m.muat != nil {
 			go b.unduhDanSimpan(m.pesan, m.muat)
@@ -1120,6 +1133,9 @@ func (b *Bridge) simpan(m *pesanMasuk) bool {
 	if m.kunci != nil && !m.kunci.kosong() {
 		_ = b.store.simpanMediaInfo(p.ChatJID, p.ID, p.MediaMime, p.MediaNama, p.MediaUkuran, m.kunci)
 	}
+	if p.AudioMime != "" {
+		_ = b.store.simpanAudioStiker(p.ChatJID, p.ID, p.AudioMime, kunciDari(p.suaraMuat))
+	}
 	// Pesan masuk menambah hitungan belum dibaca. Riwayat TIDAK
 	// lewat jalur ini, jadi riwayat lama tidak ikut jadi lencana.
 	if ubah && !adaBaris && !p.DariSaya {
@@ -1298,6 +1314,19 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 		out.pesan.MediaMime = sm.GetMimetype()
 		out.pesan.MediaUkuran = int64(sm.GetFileLength())
 		out.muat = sm
+		// Stiker bersuara: WhatsApp menempelkan AudioMessage di
+		// StickerMessage.audio. Audionya media tersendiri (kunci,
+		// hash, dan jalur unduh sendiri), jadi disimpan terpisah
+		// dari media stiker.
+		if a, ok := sm.GetAudio().(*waE2E.StickerMessage_AudioMessage); ok && a != nil {
+			if am := a.AudioMessage; am != nil {
+				out.pesan.AudioMime = am.GetMimetype()
+				if out.pesan.AudioMime == "" {
+					out.pesan.AudioMime = "audio/mp4"
+				}
+				out.suara = am
+			}
+		}
 
 	case m.GetContactMessage() != nil:
 		out.pesan.Jenis = "kontak"
@@ -1352,6 +1381,7 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 	// Bahan unduhan diambil dari bagian media pesannya. Untuk pesan
 	// yang tidak membawa media, hasilnya nil dan tidak disimpan.
 	out.kunci = kunciDari(out.muat)
+	out.pesan.suaraMuat = out.suara
 	return out
 }
 
@@ -1844,6 +1874,12 @@ func (b *Bridge) unduhDanSimpan(p Pesan, muat any) {
 	}
 
 	_ = b.store.setMedia(p.ChatJID, p.ID, p.MediaMime, nama, int64(len(data)), p.SekaliLihat)
+
+	// Stiker bersuara: audio diunduh bersama stikernya. Gagal di
+	// sini tidak membatalkan stiker — kuncinya sudah tersimpan,
+	// jadi tombol putar masih bisa mencoba mengunduh lagi.
+	b.unduhAudioStiker(p, p.suaraMuat)
+
 	// Status tidak punya baris chat: memperbarui cuplikan justru
 	// MEMBUAT baris `chat` untuk `status@broadcast`, lalu status
 	// muncul di daftar percakapan. Lewati.
@@ -1851,6 +1887,47 @@ func (b *Bridge) unduhDanSimpan(p Pesan, muat any) {
 		b.perbaruiCuplikan(p.ChatJID)
 	}
 	b.emitUpdate(p.ChatJID)
+}
+
+// unduhAudioStiker mengunduh audio milik stiker bersuara.
+//
+// Dengan `muat` langsung dari pesan yang baru masuk, audio tidak
+// perlu dicari dulu. Dengan `muat` nil (mis. stiker dari riwayat),
+// kunci yang tersimpan di database yang dipakai.
+func (b *Bridge) unduhAudioStiker(p Pesan, muat any) {
+	if p.AudioMime == "" || p.AudioStiker != "" {
+		return
+	}
+	var (
+		data []byte
+		err  error
+	)
+	if muat != nil {
+		data, err = b.unduh(muat)
+	} else {
+		kunci, mime, kerr := b.store.kunciAudioStiker(p.ChatJID, p.ID)
+		if kerr != nil || kunci == nil || kunci.kosong() {
+			return
+		}
+		if p.AudioMime == "" {
+			p.AudioMime = mime
+		}
+		data, err = b.klien().DownloadMediaWithPath(context.Background(),
+			kunci.Path, kunci.EncSHA, kunci.SHA, kunci.Kunci,
+			whatsmeow.MediaAudio, "", false)
+	}
+	if err != nil || len(data) == 0 {
+		return
+	}
+	nama := amanNama(p.ID) + "_suara." + ekstensi(p.AudioMime, "audio")
+	dir := filepath.Join(b.dataDir, "media")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(dir, nama), data, 0o600); err != nil {
+		return
+	}
+	_ = b.store.setAudioStiker(p.ChatJID, p.ID, p.AudioMime, nama)
 }
 
 func (b *Bridge) unduh(muat any) ([]byte, error) {
