@@ -8,8 +8,10 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
 import androidx.core.app.RemoteInput
 import com.whatspett.bridge.Whatspett
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Notifikasi pesan masuk.
@@ -17,6 +19,12 @@ import com.whatspett.bridge.Whatspett
  * Ditampilkan hanya untuk pesan BARU (bukan riwayat, bukan pesan kita
  * sendiri) — penandanya datang dari Whatspett.onPesanBaru. Chat yang
  * sedang dibuka dan chat yang dibisukan dikecualikan di sini.
+ *
+ * Gaya [NotificationCompat.MessagingStyle] dipakai supaya beberapa pesan
+ * beruntun dalam satu chat tampil sebagai percakapan (bukan hanya pesan
+ * terakhir), seperti WhatsApp. Riwayatnya disimpan di memori proses;
+ * kalau aplikasi dimatikan, notifikasi lama ikut hilang — sama seperti
+ * notifikasi Android pada umumnya.
  */
 object Notifikasi {
 
@@ -24,6 +32,18 @@ object Notifikasi {
     const val KUNCI_BALAS = "balasan"
     const val EKSTRA_CHAT = "buka_chat"
     const val EKSTRA_NAMA = "buka_nama"
+    const val EKSTRA_TANDAI = "tandai_dibaca"
+
+    private const val RINGKASAN_ID = 1
+    private const val MAKS_PESAN = 8
+
+    /** Riwayat pesan per chat untuk MessagingStyle (maks [MAKS_PESAN]). */
+    private data class Riwayat(
+        val judul: String,
+        val pesan: MutableList<Pair<String, String>> = mutableListOf(),
+    )
+
+    private val riwayat = ConcurrentHashMap<String, Riwayat>()
 
     fun aktif(ctx: Context): Boolean =
         pref(ctx).getBoolean("aktif", true)
@@ -32,7 +52,20 @@ object Notifikasi {
         pref(ctx).edit().putBoolean("aktif", on).apply()
     }
 
-    fun perlihatkan(ctx: Context, chat: String, judul: String, isi: String, sekaliLihat: Boolean) {
+    /** Hapus riwayat sebuah chat (dipanggil saat chat dibuka/dibaca). */
+    fun lupakan(chat: String) {
+        riwayat.remove(chat)
+    }
+
+    fun perlihatkan(
+        ctx: Context,
+        chat: String,
+        judul: String,
+        isi: String,
+        sekaliLihat: Boolean,
+        pengirim: String = "",
+        grup: Boolean = false,
+    ) {
         if (!aktif(ctx)) return
         val s = Whatspett.keadaan.value
         // Baris chat dan kejadian bisa memakai bentuk JID berbeda
@@ -46,6 +79,19 @@ object Notifikasi {
             nm.createNotificationChannel(
                 NotificationChannel(KANAL_PESAN, "Pesan baru", NotificationManager.IMPORTANCE_HIGH),
             )
+        }
+
+        val teks = if (sekaliLihat) "[sekali lihat]" else isi
+        val namaPengirim = when {
+            pengirim.isNotBlank() && grup -> pengirim
+            pengirim.isNotBlank() -> pengirim
+            else -> judul
+        }
+
+        val r = riwayat.getOrPut(chat) { Riwayat(judul) }
+        synchronized(r) {
+            r.pesan.add(namaPengirim to teks)
+            while (r.pesan.size > MAKS_PESAN) r.pesan.removeAt(0)
         }
 
         val niatBuka = PendingIntent.getActivity(
@@ -63,24 +109,79 @@ object Notifikasi {
             Intent(ctx, PenerimaBalas::class.java).putExtra(EKSTRA_CHAT, chat),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val aksi = NotificationCompat.Action.Builder(R.mipmap.ic_launcher, "Balas", niatBalas)
+        val aksiBalas = NotificationCompat.Action.Builder(R.mipmap.ic_launcher, "Balas", niatBalas)
             .addRemoteInput(balas)
             .build()
 
-        val teks = if (sekaliLihat) "[sekali lihat]" else isi
+        // "Tandai dibaca" menandai pesan di WhatsApp DAN membersihkan
+        // notifikasi, tanpa perlu membuka aplikasi.
+        val niatTandai = PendingIntent.getBroadcast(
+            ctx, chat.hashCode() + 7,
+            Intent(ctx, PenerimaTandai::class.java).putExtra(EKSTRA_CHAT, chat),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val aksiTandai = NotificationCompat.Action.Builder(
+            R.mipmap.ic_launcher, "Tandai dibaca", niatTandai,
+        ).build()
+
+        val gaya = NotificationCompat.MessagingStyle(Person.Builder().setName("Kamu").build())
+        synchronized(r) {
+            r.pesan.forEach { (nama, isiPesan) ->
+                gaya.addMessage(
+                    isiPesan,
+                    System.currentTimeMillis(),
+                    Person.Builder().setName(nama).build(),
+                )
+            }
+        }
+
         val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(judul)
             .setContentText(teks)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(teks))
+            .setStyle(gaya)
             .setAutoCancel(true)
             .setContentIntent(niatBuka)
-            .addAction(aksi)
+            .setOnlyAlertOnce(false)
+            .setGroup("pesan")
+            .addAction(aksiBalas)
+            .addAction(aksiTandai)
             .build()
         runCatching { nm.notify(chat.hashCode(), n) }
+        tampilkanRingkasan(ctx, nm)
     }
 
-    private fun pref(ctx: Context) = ctx.getSharedPreferences("notifikasi", Context.MODE_PRIVATE)
+    /** Ringkasan grup notifikasi: jumlah chat dengan pesan belum dibaca. */
+    private fun tampilkanRingkasan(ctx: Context, nm: NotificationManager) {
+        val isi = riwayat.entries.take(6)
+        if (isi.isEmpty()) {
+            runCatching { nm.cancel(RINGKASAN_ID) }
+            return
+        }
+        val gaya = NotificationCompat.InboxStyle()
+        var jumlah = 0
+        isi.forEach { (_, r) ->
+            synchronized(r) {
+                jumlah += r.pesan.size
+                val terakhir = r.pesan.lastOrNull()?.second.orEmpty()
+                gaya.addLine("${r.judul}: $terakhir")
+            }
+        }
+        gaya.setBigContentTitle("$jumlah pesan baru")
+        val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("$jumlah pesan baru")
+            .setStyle(gaya)
+            .setGroup("pesan")
+            .setGroupSummary(true)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .build()
+        runCatching { nm.notify(RINGKASAN_ID, n) }
+    }
+
+    private fun pref(cntx: Context) =
+        cntx.getSharedPreferences("notifikasi", Context.MODE_PRIVATE)
 }
 
 /** Menerima isi kotak balas dari notifikasi lalu mengirimnya. */
@@ -91,6 +192,16 @@ class PenerimaBalas : BroadcastReceiver() {
             ?.getCharSequence(Notifikasi.KUNCI_BALAS)?.toString()?.trim().orEmpty()
         if (teks.isEmpty()) return
         Whatspett.balasCepat(chat, teks)
+        ctx.getSystemService(NotificationManager::class.java)?.cancel(chat.hashCode())
+    }
+}
+
+/** "Tandai dibaca" dari notifikasi: tandai di WhatsApp dan bersihkan. */
+class PenerimaTandai : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val chat = intent.getStringExtra(Notifikasi.EKSTRA_CHAT) ?: return
+        Whatspett.tandaiDibacaChat(chat)
+        Notifikasi.lupakan(chat)
         ctx.getSystemService(NotificationManager::class.java)?.cancel(chat.hashCode())
     }
 }

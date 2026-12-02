@@ -54,8 +54,8 @@ fun formatWhatsApp(
     } else {
         tulisGaya(b, teks)
     }
-    if (sebutan.isNotEmpty()) {
-        val jadi = b.toAnnotatedString().text
+    tautkan(b, b.toAnnotatedString().text)
+    if (sebutan.isNotEmpty()) {        val jadi = b.toAnnotatedString().text
         for (s in sebutan) {
             val nama = s.nama.ifEmpty { s.jid.substringBefore('@') }
             if (nama.isEmpty()) continue
@@ -79,6 +79,35 @@ fun formatWhatsApp(
         }
     }
     return b.toAnnotatedString()
+}
+
+/**
+ * Menautkan URL di dalam teks supaya bisa diketuk, seperti WhatsApp.
+ *
+ * WhatsApp asli menautkan alamat web apa pun yang diawali http/https/www.
+ * Tanpa ini, tautan hanya bisa dibaca lalu disalin manual — fitur yang
+ * paling sering dipakai orang di chat jadi setengah jalan.
+ */
+private val POLA_TAUTAN = Regex(
+    """(https?://[^\s<>"']+|www\.[^\s<>"']+)""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun tautkan(b: AnnotatedString.Builder, teksJadi: String) {
+    for (m in POLA_TAUTAN.findAll(teksJadi)) {
+        // Titik/koma di akhir kalimat bukan bagian alamat.
+        val mentah = m.value.trimEnd('.', ',', ')', '!', '?', ';', ':')
+        if (mentah.length < 4) continue
+        val alamat = if (mentah.lowercase().startsWith("www.")) "https://$mentah" else mentah
+        b.addLink(
+            LinkAnnotation.Url(
+                url = alamat,
+                styles = TextLinkStyles(style = SpanStyle(color = W_Langit, textDecoration = TextDecoration.Underline)),
+            ),
+            m.range.first,
+            m.range.first + mentah.length,
+        )
+    }
 }
 
 /** Cek cepat: tanpa salah satu penanda, tidak perlu menelusuri apa pun. */

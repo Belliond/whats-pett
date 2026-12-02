@@ -268,12 +268,16 @@ var skema = []string{
 
 	`create index if not exists idx_panggilan_waktu on panggilan (waktu desc)`,
 
-	// Satu pesan tersemat per percakapan ("Sematkan pesan"). Tabel
-	// baru, tidak menyentuh data pesan.
-	`create table if not exists semat (
-		chat_jid text primary key,
+	// Pesan tersemat per percakapan ("Sematkan pesan"). WhatsApp
+	// mengizinkan sampai tiga pesan tersemat sekaligus; kuncinya
+	// gabungan (chat, pesan) supaya beberapa sematan bisa hidup
+	// berdampingan. Tabel `semat` yang lama tetap dibiarkan: isinya
+	// disalin sekali ke tabel ini oleh `pindahkanSematLama`.
+	`create table if not exists semat_pesan (
+		chat_jid text not null,
 		pesan_id text not null,
-		waktu    integer not null default 0
+		waktu    integer not null default 0,
+		primary key (chat_jid, pesan_id)
 	)`,
 
 	`create table if not exists nama_pengirim (
@@ -550,6 +554,15 @@ func bukaStore(berkas string) (*Store, error) {
 	if err := tambahKolomBaru(db); err != nil {
 		db.Close()
 		return nil, err
+	}
+
+	// Tabel `semat` lama hanya menyimpan satu sematan per percakapan.
+	// Pindahkan isinya ke `semat_pesan` sekali, lalu sisakan tabel lama
+	// (tidak di-drop karena berkas ini juga membuka basis data versi
+	// lama). Aman dipanggil berulang: baris yang sudah pindah diabaikan.
+	if err := (&Store{db: db}).pindahkanSematLama(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("pindah semat lama: %w", err)
 	}
 
 	// Buang nama tersamar yang terlanjur tersimpan sebelum bug ini
@@ -1178,7 +1191,7 @@ func (s *Store) hapusChat(jids []string) ([]string, error) {
 		}
 
 		for _, tabel := range []string{
-			"reaksi", "tanda_terima", "semat", "poll_vote", "poll",
+			"reaksi", "tanda_terima", "semat_pesan", "poll_vote", "poll",
 			"anggota_grup", "pesan",
 		} {
 			if _, err := tx.Exec(`delete from `+tabel+` where chat_jid = ?`, j); err != nil {

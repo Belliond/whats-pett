@@ -216,7 +216,14 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 	// Di grup, simpan siapa saja yang sudah membaca pesan KITA.
 	// `ReadSelf`/`PlayedSelf` adalah perangkat kita sendiri, bukan
 	// pembaca lain, jadi tidak dihitung.
-	if v.IsGroup && v.Sender.String() != "" &&
+	//
+	// Status (`status@broadcast`) memakai jalur yang sama: centang biru
+	// sebuah status kita datang sebagai tanda terima dari penontonnya,
+	// jadi daftar "dilihat oleh" bisa dibaca dari tabel yang sama.
+	// Tanpa ini pemilik status tidak pernah tahu siapa yang menonton.
+	grup := v.IsGroup
+	statusDiri := chat == chatStatus
+	if (grup || statusDiri) && v.Sender.String() != "" &&
 		(v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed) {
 		for _, id := range v.MessageIDs {
 			if b.store.pesanMilikSaya(chat, string(id)) {

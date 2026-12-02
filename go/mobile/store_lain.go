@@ -685,32 +685,79 @@ func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
 	return hasil, rows.Err()
 }
 
-// simpanSemat mencatat pesan yang tersemat di sebuah percakapan.
-// Satu percakapan hanya menyimpan satu sematan: yang lama tertimpa.
-func (s *Store) simpanSemat(chat, id string) error {
-	_, err := s.db.Exec(`
-		insert into semat (chat_jid, pesan_id, waktu) values (?, ?, ?)
-		on conflict(chat_jid) do update set
-			pesan_id = excluded.pesan_id,
-			waktu    = excluded.waktu`,
-		chat, id, sekar())
-	return err
-}
-
-// hapusSemat melepas sematan sebuah percakapan.
-func (s *Store) hapusSemat(chat string) error {
-	_, err := s.db.Exec(`delete from semat where chat_jid = ?`, chat)
-	return err
-}
-
-// idSemat mengembalikan id pesan yang tersemat, kosong kalau tidak ada.
-func (s *Store) idSemat(chat string) string {
-	var id string
-	if err := s.db.QueryRow(
-		`select pesan_id from semat where chat_jid = ?`, chat).Scan(&id); err != nil {
-		return ""
+// pindahkanSematLama menyalin isi tabel `semat` versi lama (satu
+// sematan per percakapan) ke `semat_pesan`. Tabel lama hanya ada di
+// basis data yang dibuat sebelum sematan berganda; kalau tidak ada,
+// fungsi ini tidak melakukan apa pun.
+func (s *Store) pindahkanSematLama() error {
+	var n int
+	err := s.db.QueryRow(
+		`select count(*) from sqlite_master where type = 'table' and name = 'semat'`).Scan(&n)
+	if err != nil || n == 0 {
+		return err
 	}
-	return id
+	_, err = s.db.Exec(`
+		insert or ignore into semat_pesan (chat_jid, pesan_id, waktu)
+		select chat_jid, pesan_id, waktu from semat where pesan_id <> ''`)
+	return err
+}
+
+// simpanSemat mencatat pesan yang tersemat di sebuah percakapan.
+// WhatsApp mengizinkan sampai tiga sematan sekaligus, jadi yang
+// keempat mendorong sematan tertua keluar.
+func (s *Store) simpanSemat(chat, id string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
+		insert into semat_pesan (chat_jid, pesan_id, waktu) values (?, ?, ?)
+		on conflict(chat_jid, pesan_id) do update set waktu = excluded.waktu`,
+		chat, id, sekar()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		delete from semat_pesan
+		 where chat_jid = ? and pesan_id not in (
+			select pesan_id from semat_pesan
+			 where chat_jid = ? order by waktu desc, rowid desc limit 3)`,
+		chat, chat); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// hapusSemat melepas satu sematan. id kosong melepas semuanya,
+// misalnya saat pesan induknya dihapus.
+func (s *Store) hapusSemat(chat, id string) error {
+	if id == "" {
+		_, err := s.db.Exec(`delete from semat_pesan where chat_jid = ?`, chat)
+		return err
+	}
+	_, err := s.db.Exec(
+		`delete from semat_pesan where chat_jid = ? and pesan_id = ?`, chat, id)
+	return err
+}
+
+// daftarSemat mengembalikan id pesan tersemat, yang terbaru dulu.
+func (s *Store) daftarSemat(chat string) []string {
+	rows, err := s.db.Query(
+		`select pesan_id from semat_pesan where chat_jid = ?
+		  order by waktu desc, rowid desc`, chat)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var hasil []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return hasil
+		}
+		hasil = append(hasil, id)
+	}
+	return hasil
 }
 
 // editPesan menyimpan isi baru sebuah pesan beserta waktunya.

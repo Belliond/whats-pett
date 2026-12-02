@@ -47,7 +47,7 @@ func TestHapusChat(t *testing.T) {
 	if len(chats) != 1 || chats[0].JID != "g2" {
 		t.Fatalf("chat tersisa salah: %+v", chats)
 	}
-	if st.idSemat("g1") != "" {
+	if got := st.daftarSemat("g1"); len(got) != 0 {
 		t.Fatal("sematan g1 seharusnya ikut terhapus")
 	}
 	if tt, _ := st.daftarTandaTerima("g1", "m1"); len(tt) != 0 {

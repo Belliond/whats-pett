@@ -339,6 +339,8 @@ data class Keadaan(
     val mintaGabung: List<MintaGabung> = emptyList(),
     /** Pengaturan privasi akun. */
     val privasi: List<SetelanPrivasi> = emptyList(),
+    /** Unduh media masuk otomatis: "selalu", "wifi", atau "tidak". */
+    val unduhOtomatis: String = "selalu",
     val saluran: List<Saluran> = emptyList(),
     /** Komunitas yang diikuti beserta subgrupnya. */
     val komunitas: List<Komunitas> = emptyList(),
@@ -357,14 +359,21 @@ data class Keadaan(
     val berbintang: List<Pesan> = emptyList(),
     /** Hasil pemeriksaan nomor. */
     val hasilCek: List<HasilCekNomor> = emptyList(),
+    /** Media & tautan percakapan yang dibuka ("" = belum dimuat). */
+    val mediaJid: String = "",
+    val mediaChat: List<Pesan> = emptyList(),
+    val memuatMedia: Boolean = false,
     /** jid orang -> jalur foto profil, diunduh dari grup. */
     val fotoOrang: Map<String, String> = emptyMap(),
     /** id pesan yang infonya sedang dibuka ("" bila tidak ada). */
     val infoPesanId: String = "",
     /** Anggota grup yang sudah membaca [infoPesanId]. */
     val infoPesan: List<TandaTerima> = emptyList(),
-    /** Pesan yang tersemat di percakapan yang sedang dibuka. */
-    val semat: Pesan? = null,
+    /** Status kita yang daftar penontonnya sedang dibuka. */
+    val penontonStatusId: String = "",
+    val penontonStatus: List<TandaTerima> = emptyList(),
+    /** Pesan yang tersemat di percakapan yang sedang dibuka (maks 3). */
+    val semat: List<Pesan> = emptyList(),
     /** Jalur berkas hasil ekspor chat yang siap dibagikan. */
     val eksporBerkas: String = "",
 )
@@ -670,11 +679,12 @@ object Whatspett : Listener {
                 memuatPesan = true,
                 infoPesanId = "",
                 infoPesan = emptyList(),
-                semat = null,
+                semat = emptyList(),
                 chats = it.chats.map { c -> if (c.jid == jid) c.copy(belumDibaca = 0) else c },
             )
         }
         muatPesan(jid)
+        Notifikasi.lupakan(jid)
         // Menandai dibaca sekaligus memberi tahu server; kalau
         // gagal (mis. offline) tidak perlu mengganggu pengguna.
         scope.launch {
@@ -695,7 +705,7 @@ object Whatspett : Listener {
                 anggotaTag = emptyList(),
                 infoPesanId = "",
                 infoPesan = emptyList(),
-                semat = null,
+                semat = emptyList(),
             )
         }
     }
@@ -1159,6 +1169,14 @@ object Whatspett : Listener {
         }
     }
 
+    fun sematChat(jid: String, semat: Boolean) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.sematkanChat(jid, semat) }
+            segarkan()
+        }
+    }
+
     // ---------------- Grup ----------------
 
     fun muatInfoGrup(jid: String) {
@@ -1289,6 +1307,38 @@ object Whatspett : Listener {
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengubah privasi") }
             muatPrivasi()
         }
+    }
+
+    // ---------------- Unduh otomatis ----------------
+
+    /** Pilihan unduh media masuk: "selalu", "wifi", atau "tidak". */
+    fun muatUnduhOtomatis() = scope.launch {
+        val b = jembatan ?: return@launch
+        val nilai = runCatching { b.unduhOtomatis() }.getOrDefault("selalu")
+        _keadaan.value = _keadaan.value.copy(unduhOtomatis = nilai)
+    }
+
+    fun setUnduhOtomatis(nilai: String) {
+        val b = jembatan ?: return
+        // Dipasang dulu supaya tombol langsung terasa ditekan; galat
+        // dikembalikan ke nilai lama bila penyimpanan gagal.
+        val lama = _keadaan.value.unduhOtomatis
+        _keadaan.value = _keadaan.value.copy(unduhOtomatis = nilai)
+        scope.launch {
+            runCatching { b.setUnduhOtomatis(nilai) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        unduhOtomatis = lama,
+                        galat = it.message ?: "gagal menyimpan setelan unduh",
+                    )
+                }
+        }
+    }
+
+    /** Android memberi tahu jembatan setiap kali jaringan berubah. */
+    fun aturJaringanWifi(aktif: Boolean) {
+        val b = jembatan ?: return
+        runCatching { b.setJaringanWifi(aktif) }
     }
 
     // ---------------- Profil & kontak ----------------
@@ -1585,6 +1635,29 @@ object Whatspett : Listener {
         _keadaan.value = _keadaan.value.copy(hasilCari = emptyList(), cariKueri = "")
     }
 
+    /** Memuat media & tautan satu percakapan untuk layar info. */
+    fun muatMedia(jid: String) {
+        val b = jembatan ?: return
+        _keadaan.update { it.copy(mediaJid = jid, memuatMedia = true) }
+        scope.launch {
+            val hasil = runCatching {
+                json.decodeFromString<List<Pesan>>(b.mediaChat(jid, 500))
+            }
+            val daftar = hasil.getOrNull()
+            _keadaan.update {
+                if (it.mediaJid != jid) it
+                else it.copy(
+                    mediaChat = daftar?.let { ps -> jalanMedia(ps) } ?: it.mediaChat,
+                    memuatMedia = false,
+                )
+            }
+        }
+    }
+
+    fun bersihkanMedia() {
+        _keadaan.update { it.copy(mediaJid = "", mediaChat = emptyList(), memuatMedia = false) }
+    }
+
     /** Memuat pesan yang dibintangi. */
     fun muatBerbintang() {
         val b = jembatan ?: return
@@ -1619,6 +1692,23 @@ object Whatspett : Listener {
 
     fun tutupInfoPesan() {
         _keadaan.value = _keadaan.value.copy(infoPesanId = "", infoPesan = emptyList())
+    }
+
+    /** Siapa yang menonton status kita; kosong = belum ada/belum termuat. */
+    fun muatPenontonStatus(id: String) {
+        val b = jembatan ?: return
+        _keadaan.update { it.copy(penontonStatusId = id, penontonStatus = emptyList()) }
+        scope.launch {
+            val hasil = runCatching {
+                json.decodeFromString<List<TandaTerima>>(b.penontonStatus(id))
+            }.getOrDefault(emptyList())
+            if (_keadaan.value.penontonStatusId != id) return@launch
+            _keadaan.update { it.copy(penontonStatus = hasil) }
+        }
+    }
+
+    fun tutupPenontonStatus() {
+        _keadaan.update { it.copy(penontonStatusId = "", penontonStatus = emptyList()) }
     }
 
     /** Memeriksa apakah nomor-nomor ini terdaftar di WhatsApp. */
@@ -1935,10 +2025,10 @@ object Whatspett : Listener {
     private fun muatSemat(jid: String) = scope.launch {
         val b = jembatan ?: return@launch
         val hasil = runCatching {
-            json.decodeFromString<Pesan>(b.pesanTersemat(jid))
+            json.decodeFromString<List<Pesan>>(b.pesanTersemat(jid))
         }.getOrNull()
         _keadaan.update { s ->
-            if (s.terbuka != jid) s else s.copy(semat = hasil)
+            if (s.terbuka != jid) s else s.copy(semat = hasil.orEmpty())
         }
     }
 
@@ -2013,7 +2103,7 @@ object Whatspett : Listener {
                     judulTerbuka = "",
                     pesan = emptyList(),
                     memuatPesan = false,
-                    semat = null,
+                    semat = emptyList(),
                     infoPesanId = "",
                     infoPesan = emptyList(),
                 )
@@ -2197,8 +2287,18 @@ object Whatspett : Listener {
                 judul = nama.ifEmpty { nomorSingkat(baris) }
                 isi = teks
             }
-            Notifikasi.perlihatkan(ctx, baris, judul, isi, sekaliLihat)
+            Notifikasi.perlihatkan(
+                ctx, baris, judul, isi, sekaliLihat,
+                pengirim = nama,
+                grup = grup,
+            )
         }
+    }
+
+    /** Menandai chat sudah dibaca dari tombol notifikasi. */
+    fun tandaiDibacaChat(chat: String) = scope.launch {
+        val b = jembatan ?: return@launch
+        runCatching { b.tandaiDibaca(jidBaris(chat)) }
     }
 
     private fun nomorSingkat(jid: String): String =

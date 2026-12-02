@@ -301,6 +301,13 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 	// WhatsApp menuntut "@<nomor>" di teks, kotak ketik memakai nama.
 	teksKirim, sebutan := b.sebutanDalamText(chat, teks)
 	jids := jidsDari(sebutan)
+
+	// Kartu pratinjau tautan: WhatsApp mengambil judul dan deskripsi
+	// halaman di sisi PENGIRIM, lalu menyertakannya di pesan. Tanpa
+	// ini pesan kita yang berisi tautan tampil sebagai teks gundul,
+	// sementara pesan masuk punya kartu.
+	pv := pratinjauTautan(teksKirim)
+
 	msg := &waE2E.Message{}
 	ci := konteksPesan(chat, k, tujuan)
 	if len(jids) > 0 {
@@ -309,11 +316,21 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 		}
 		ci.MentionedJID = jids
 	}
-	if ci != nil {
-		msg.ExtendedTextMessage = &waE2E.ExtendedTextMessage{
-			Text:        proto.String(teksKirim),
-			ContextInfo: ci,
+	if ci != nil || pv != nil {
+		et := &waE2E.ExtendedTextMessage{Text: proto.String(teksKirim)}
+		if ci != nil {
+			et.ContextInfo = ci
 		}
+		if pv != nil {
+			et.MatchedText = proto.String(pv.URL)
+			if pv.Judul != "" {
+				et.Title = proto.String(pv.Judul)
+			}
+			if pv.Deskripsi != "" {
+				et.Description = proto.String(pv.Deskripsi)
+			}
+		}
+		msg.ExtendedTextMessage = et
 	} else {
 		msg.Conversation = proto.String(teksKirim)
 	}
@@ -323,9 +340,10 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 	// setelah SendMessage selesai, jadi pengguna melihat jeda kosong
 	// setelah menekan kirim.
 	lokal := b.simpanKirimanLokal(chat, Pesan{
-		Jenis:   "teks",
-		Teks:    teks,
-		Sebutan: sebutan,
+		Jenis:     "teks",
+		Teks:      teks,
+		Sebutan:   sebutan,
+		Pratinjau: pv,
 	}, k)
 	b.emitUpdate(chat)
 

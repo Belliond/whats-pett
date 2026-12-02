@@ -124,6 +124,12 @@ type Bridge struct {
 	// percakapan yang tetap tanpa nama tidak ditanya berulang kali.
 	tanyaMu sync.Mutex
 	tanya   map[string]time.Time
+
+	// wifi menandai apakah HP sedang di jaringan Wi-Fi. Hanya dipakai
+	// setelan "unduh media hanya di Wi-Fi": Android memberi tahu
+	// lewat SetJaringanWifi setiap kali jaringannya berubah.
+	jaringMu sync.RWMutex
+	wifi     bool
 }
 
 // klien mengembalikan klien yang sedang aktif. Jangan simpan
@@ -912,7 +918,7 @@ func (b *Bridge) handleMessage(v *events.Message) {
 		target := pin.GetKey().GetID()
 		if target != "" {
 			if pin.GetType() == waE2E.PinInChatMessage_UNPIN_FOR_ALL {
-				_ = b.store.hapusSemat(chat)
+				_ = b.store.hapusSemat(chat, target)
 			} else {
 				_ = b.store.simpanSemat(chat, target)
 			}
@@ -1778,7 +1784,49 @@ func labelJenis(jenis string) string {
 //  Unduh media
 // =========================================================
 
+// lewatWifi melaporkan apakah HP sedang di jaringan Wi-Fi.
+func (b *Bridge) lewatWifi() bool {
+	b.jaringMu.RLock()
+	defer b.jaringMu.RUnlock()
+	return b.wifi
+}
+
+// SetJaringanWifi memberi tahu jembatan bahwa HP pindah jaringan.
+// Dipanggil Android dari callback jaringan; tidak menyentuh server.
+func (b *Bridge) SetJaringanWifi(aktif bool) {
+	b.jaringMu.Lock()
+	b.wifi = aktif
+	b.jaringMu.Unlock()
+}
+
+// UnduhOtomatis mengembalikan setelan unduh media masuk:
+// "selalu", "wifi", atau "tidak".
+func (b *Bridge) UnduhOtomatis() string {
+	return b.store.bacaSetelan("unduh_otomatis", "selalu")
+}
+
+// SetUnduhOtomatis menyimpan setelan unduh media masuk.
+func (b *Bridge) SetUnduhOtomatis(nilai string) error {
+	switch nilai {
+	case "selalu", "wifi", "tidak":
+	default:
+		return errors.New("nilai unduh otomatis tidak dikenal: " + nilai)
+	}
+	return b.store.tulisSetelan("unduh_otomatis", nilai)
+}
+
 func (b *Bridge) unduhDanSimpan(p Pesan, muat any) {
+	// Setelan "Unduh otomatis": sama seperti WhatsApp, media masuk
+	// tidak diunduh sama sekali kalau pengguna memilih "Tidak", dan
+	// ditahan selama bukan Wi-Fi kalau memilih "Hanya Wi-Fi".
+	switch b.store.bacaSetelan("unduh_otomatis", "selalu") {
+	case "tidak":
+		return
+	case "wifi":
+		if !b.lewatWifi() {
+			return
+		}
+	}
 	data, err := b.unduh(muat)
 	if err != nil {
 		// Isi tidak pernah sampai: biarkan `sekali_isi` 0, UI
@@ -2075,8 +2123,26 @@ func (b *Bridge) ListMessagesSebelum(chat string, batas int64, sebelumWaktu int6
 	return jadian(ps)
 }
 
-func (b *Bridge) ListBerbintang(batas int64) (string, error) {
+// MediaChat mengembalikan pesan bermedia dan pesan berisi tautan dari
+// satu percakapan, terbaru lebih dulu, untuk layar "Media, tautan,
+// dokumen" di info kontak/grup.
+func (b *Bridge) MediaChat(chat string, batas int64) (string, error) {
 	if batas <= 0 {
+		batas = 500
+	}
+	jids := b.store.jidGabungan(chat)
+	ps, err := b.store.ambilPesanBermedia(jids, int(batas))
+	if err != nil {
+		return "", err
+	}
+	if ps, err = b.store.lengkapiPesanGabungan(jids, ps); err != nil {
+		return "", err
+	}
+	ps = b.store.segarkanNamaPengirim(ps)
+	return jadian(ps)
+}
+
+func (b *Bridge) ListBerbintang(batas int64) (string, error) {	if batas <= 0 {
 		batas = 200
 	}
 	ps, err := b.store.berbintang(int(batas))
@@ -2129,6 +2195,29 @@ func (b *Bridge) SetBisu(chat string, on bool) error {
 	err := b.store.setBisu(chat, on)
 	b.emitUpdate(chat)
 	return err
+}
+
+// SematkanChat menaruh percakapan di puncak daftar chat, atau
+// melepasnya. Sama seperti WhatsApp, ini preferensi lokal: tidak ada
+// yang dikirim ke server, jadi tidak ikut tersinkron ke perangkat lain.
+//
+// Nilainya ditulis ke SEMUA bentuk JID milik orang yang sama (nomor dan
+// LID), karena daftar chat menggabungkan keduanya menjadi satu baris —
+// kalau hanya satu yang ditandai, sematan bisa hilang tergantung baris
+// mana yang menang saat digabung.
+func (b *Bridge) SematkanChat(chat string, semat bool) error {
+	jids := b.store.jidGabungan(chat)
+	if len(jids) == 0 {
+		return errors.New("chat tidak ditemukan")
+	}
+	var galat error
+	for _, j := range jids {
+		if err := b.store.setSematan(j, semat); err != nil {
+			galat = err
+		}
+	}
+	b.emitUpdate(chat)
+	return galat
 }
 
 // BuangLokal membuang pesan HANYA di perangkat ini.
@@ -2255,32 +2344,32 @@ func (b *Bridge) SematkanPesan(chat string, id string, semat bool) error {
 	if semat {
 		_ = b.store.simpanSemat(asal, id)
 	} else {
-		_ = b.store.hapusSemat(asal)
+		_ = b.store.hapusSemat(asal, id)
 	}
 	b.emitUpdate(chat)
 	return nil
 }
 
 // PesanTersemat mengembalikan isi pesan yang disematkan di sebuah
-// percakapan, atau "null" kalau tidak ada.
+// percakapan sebagai array JSON (kosong kalau tidak ada). WhatsApp
+// mengizinkan sampai tiga sematan sekaligus, jadi semuanya dikirim.
 func (b *Bridge) PesanTersemat(chat string) (string, error) {
 	// Satu orang bisa punya dua JID (nomor & LID); sematannya bisa
 	// tersimpan di salah satunya. Cari di semua bentuk.
+	hasil := make([]Pesan, 0, 3)
 	for _, j := range b.store.jidGabungan(chat) {
-		id := b.store.idSemat(j)
-		if id == "" {
-			continue
+		for _, id := range b.store.daftarSemat(j) {
+			p, err := b.store.ambilSatuPesan(j, id)
+			if err != nil {
+				// Pesan tersemat sudah tidak ada (dihapus/ditarik):
+				// bersihkan sematannya supaya tidak menunjuk ke ruang kosong.
+				_ = b.store.hapusSemat(j, id)
+				continue
+			}
+			hasil = append(hasil, p)
 		}
-		p, err := b.store.ambilSatuPesan(j, id)
-		if err != nil {
-			// Pesan tersemat sudah tidak ada (dihapus/ditarik):
-			// bersihkan sematannya supaya tidak menunjuk ke ruang kosong.
-			_ = b.store.hapusSemat(j)
-			continue
-		}
-		return jadian(p)
 	}
-	return "null", nil
+	return jadian(hasil)
 }
 
 // SematkanKontak menaruh kontak di puncak daftar buku alamat, atau

@@ -125,6 +125,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -254,6 +255,7 @@ fun MainScreen(
     val keadaan by viewModel.keadaan.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { viewModel.mulai(context.applicationContext) }
+    LaunchedEffect(Unit) { viewModel.muatUnduhOtomatis() }
 
     // Ketukan notifikasi: buka percakapan yang diminta, tapi tunggu
     // sampai sambungan siap (kalau aplikasi baru bangun, mesin Go
@@ -316,7 +318,12 @@ fun MainScreen(
         onBuang = viewModel::buangLokal,
         onArsip = viewModel::setArsip,
         onBisu = viewModel::setBisu,
+        onSematChat = viewModel::sematChat,
         onSegarkan = viewModel::segarkan,
+        onMuatMedia = viewModel::muatMedia,
+        onBersihkanMedia = viewModel::bersihkanMedia,
+        onBlokirKontak = viewModel::blokirKontak,
+        onHapusChat = viewModel::hapusChat,
         onKeluar = viewModel::keluar,
         onBersihkanGalat = viewModel::bersihkanGalat,
         onGalat = viewModel::tampilkanGalat,
@@ -358,12 +365,14 @@ fun MainScreen(
         onBalasStatus = viewModel::balasStatus,
         onReaksiStatus = viewModel::reaksiStatus,
         onHapusStatus = viewModel::hapusStatus,
+        onMuatPenontonStatus = viewModel::muatPenontonStatus,
+        onTutupPenontonStatus = viewModel::tutupPenontonStatus,
+        onKirimTeks = { jid, teks -> viewModel.kirim(jid, teks, null, null) },
         onMuatInfoPesan = viewModel::muatInfoPesan,
         onTutupInfoPesan = viewModel::tutupInfoPesan,
         onSematkan = viewModel::sematkanPesan,
         onEksporChat = viewModel::eksporChat,
         onSelesaiEkspor = viewModel::selesaiEkspor,
-        onHapusChat = viewModel::hapusChat,
         onHapusChatBanyak = viewModel::hapusChatBanyak,
         onSiarkan = viewModel::siarkan,
         modifier = modifier,
@@ -391,7 +400,11 @@ private fun Isi(
     onBuang: (String, String) -> Unit,
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
+    onSematChat: (String, Boolean) -> Unit,
     onSegarkan: () -> Unit,
+    onMuatMedia: (String) -> Unit,
+    onBersihkanMedia: () -> Unit,
+    onBlokirKontak: (String, Boolean) -> Unit,
     onKeluar: () -> Unit,
     onBersihkanGalat: () -> Unit,
     onGalat: (String) -> Unit,
@@ -432,6 +445,9 @@ private fun Isi(
     onBalasStatus: (String, String, String) -> Unit,
     onReaksiStatus: (String, String, String) -> Unit,
     onHapusStatus: (String) -> Unit,
+    onMuatPenontonStatus: (String) -> Unit,
+    onTutupPenontonStatus: () -> Unit,
+    onKirimTeks: (String, String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
     onMuatInfoPesan: (String, String) -> Unit,
     onTutupInfoPesan: () -> Unit,
@@ -495,6 +511,7 @@ private fun Isi(
                     onBuka = onBuka,
                     onArsip = onArsip,
                     onBisu = onBisu,
+                    onSematChat = onSematChat,
                     onHapusChat = onHapusChat,
                     onHapusChatBanyak = onHapusChatBanyak,
                     onSiarkan = onSiarkan,
@@ -528,6 +545,9 @@ private fun Isi(
                     onBalasStatus = onBalasStatus,
                     onReaksiStatus = onReaksiStatus,
                     onHapusStatus = onHapusStatus,
+                    onMuatPenontonStatus = onMuatPenontonStatus,
+                    onTutupPenontonStatus = onTutupPenontonStatus,
+                    onKirimTeks = onKirimTeks,
                     onMuatFotoOrang = onMuatFotoOrang,
                     onUnduhMedia = onUnduhMedia,
                 )
@@ -570,6 +590,10 @@ private fun Isi(
                     onTutupInfoPesan = onTutupInfoPesan,
                     onSematkan = onSematkan,
                     onEksporChat = onEksporChat,
+                    onMuatMedia = onMuatMedia,
+                    onBersihkanMedia = onBersihkanMedia,
+                    onBlokirKontak = onBlokirKontak,
+                    onHapusChat = onHapusChat,
                 )
             }
         }
@@ -767,6 +791,7 @@ private fun Beranda(
     onBuka: (String, String) -> Unit,
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
+    onSematChat: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
     onSiarkan: (List<String>, String) -> Unit,
@@ -800,6 +825,9 @@ private fun Beranda(
     onBalasStatus: (String, String, String) -> Unit,
     onReaksiStatus: (String, String, String) -> Unit,
     onHapusStatus: (String) -> Unit,
+    onMuatPenontonStatus: (String) -> Unit,
+    onTutupPenontonStatus: () -> Unit,
+    onKirimTeks: (String, String) -> Unit,
     onMuatFotoOrang: (String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
 ) {
@@ -948,6 +976,7 @@ private fun Beranda(
                             onBuka = onBuka,
                             onArsip = onArsip,
                             onBisu = onBisu,
+                            onSematChat = onSematChat,
                             onHapusChat = onHapusChat,
                             onHapusChatBanyak = onHapusChatBanyak,
                             onSiarkan = onSiarkan,
@@ -963,6 +992,9 @@ private fun Beranda(
                             onBalasStatus = onBalasStatus,
                             onReaksiStatus = onReaksiStatus,
                             onHapusStatus = onHapusStatus,
+                            onMuatPenontonStatus = onMuatPenontonStatus,
+                            onTutupPenontonStatus = onTutupPenontonStatus,
+                            onKirimTeks = onKirimTeks,
                             onMuatSaluran = onMuatSaluran,
                             onIkutiSaluran = onIkutiSaluran,
                             modifier = Modifier.fillMaxSize(),
@@ -1612,6 +1644,7 @@ private fun DaftarChat(
     onBuka: (String, String) -> Unit,
     onArsip: (String, Boolean) -> Unit,
     onBisu: (String, Boolean) -> Unit,
+    onSematChat: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
     onSiarkan: (List<String>, String) -> Unit = { _, _ -> },
@@ -1841,6 +1874,20 @@ private fun DaftarChat(
                                 },
                             )
                             if (satu) {
+                                val jSatuSemat = terpilih.firstOrNull()
+                                val sedangSemat = dipilih.firstOrNull { it.jid == jSatuSemat }?.disematkan == true
+                                DropdownMenuItem(
+                                    text = { Text(if (sedangSemat) "Lepas sematan" else "Sematkan chat") },
+                                    leadingIcon = {
+                                        Icon(Icons.Filled.Star, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuPilih = false
+                                        jSatuSemat?.let { onSematChat(it, !sedangSemat) }
+                                        modePilih = false
+                                        terpilih = emptySet()
+                                    },
+                                )
                                 DropdownMenuItem(
                                     text = { Text("Kunci chat") },
                                     leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
@@ -2050,6 +2097,7 @@ private fun LayarSetelan(
     onKeluar: () -> Unit,
 ) {
     var konfirmasiKeluar by remember { mutableStateOf(false) }
+    var aturUnduh by remember { mutableStateOf(false) }
     BackHandler(enabled = true) { onTutup() }
 
     Surface(color = W_Padat, modifier = Modifier.fillMaxSize()) {
@@ -2120,6 +2168,10 @@ private fun LayarSetelan(
                 BarisSetelan(Icons.Filled.PlayArrow, "Saluran", onSaluran)
                 BarisSetelan(Icons.Filled.Share, "Komunitas", onKomunitas)
                 BarisSetelan(Icons.Filled.Lock, "Privasi", onPrivasi)
+                BarisSetelan(Icons.Filled.KeyboardArrowDown, "Unduh otomatis", onClick = {
+                    Whatspett.muatUnduhOtomatis()
+                    aturUnduh = true
+                })
 
                 HorizontalDivider(
                     color = W_KacaTepi,
@@ -2152,6 +2204,45 @@ private fun LayarSetelan(
             },
             dismissButton = {
                 TextButton(onClick = { konfirmasiKeluar = false }) { Text("Batal") }
+            },
+        )
+    }
+
+    if (aturUnduh) {
+        val pilihan = listOf(
+            "selalu" to "Selalu",
+            "wifi" to "Hanya Wi-Fi",
+            "tidak" to "Tidak pernah",
+        )
+        AlertDialog(
+            onDismissRequest = { aturUnduh = false },
+            title = { Text("Unduh otomatis") },
+            text = {
+                Column {
+                    Text(
+                        "Media yang masuk diunduh sendiri dengan pengaturan ini. Kamu tetap bisa mengunduh satu per satu dengan mengetuknya.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksRedup,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                    pilihan.forEach { (nilai, label) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { Whatspett.setUnduhOtomatis(nilai) }
+                                .padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, color = W_Teks, modifier = Modifier.weight(1f))
+                            if (k.unduhOtomatis == nilai) {
+                                Icon(Icons.Filled.Check, null, tint = W_Langit)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { aturUnduh = false }) { Text("Tutup") }
             },
         )
     }
@@ -3186,6 +3277,9 @@ private fun TabStatus(
     onBalasStatus: (String, String, String) -> Unit,
     onReaksiStatus: (String, String, String) -> Unit,
     onHapusStatus: (String) -> Unit,
+    onMuatPenontonStatus: (String) -> Unit,
+    onTutupPenontonStatus: () -> Unit,
+    onKirimTeks: (String, String) -> Unit,
     onMuatSaluran: () -> Unit,
     onIkutiSaluran: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -3256,11 +3350,15 @@ private fun TabStatus(
         StatusPenuh(
             orang = g,
             mulai = mulai,
+            k = k,
             onTutup = { buka = null },
             onDilihat = { p -> if (!p.dibaca) onTandaiStatusDibaca(p.pengirim, p.id) },
             onBalas = onBalasStatus,
             onReaksi = onReaksiStatus,
             onHapus = onHapusStatus,
+            onMuatPenonton = onMuatPenontonStatus,
+            onTutupPenonton = onTutupPenontonStatus,
+            onKirimTeks = onKirimTeks,
         )
     }
 }
@@ -3288,11 +3386,15 @@ private class GrupStatus(
 private fun StatusPenuh(
     orang: GrupStatus,
     mulai: Int,
+    k: Keadaan,
     onTutup: () -> Unit,
     onDilihat: (Pesan) -> Unit,
     onBalas: (String, String, String) -> Unit,
     onReaksi: (String, String, String) -> Unit,
     onHapus: (String) -> Unit,
+    onMuatPenonton: (String) -> Unit,
+    onTutupPenonton: () -> Unit,
+    onKirimTeks: (String, String) -> Unit,
 ) {
     if (orang.daftar.isEmpty()) {
         onTutup()
@@ -3304,6 +3406,8 @@ private fun StatusPenuh(
     var maju by remember(idx) { mutableStateOf(0f) }
     var menu by remember { mutableStateOf(false) }
     var balas by remember { mutableStateOf("") }
+    var penonton by remember { mutableStateOf(false) }
+    var teruskan by remember { mutableStateOf(false) }
 
     val ctx = LocalContext.current
     val klip = LocalClipboardManager.current
@@ -3454,11 +3558,32 @@ private fun StatusPenuh(
                                 }
                                 if (milikSaya) {
                                     DropdownMenuItem(
+                                        text = { Text("Penonton (${k.penontonStatus.size})") },
+                                        onClick = {
+                                            menu = false
+                                            onMuatPenonton(p.id)
+                                            penonton = true
+                                        },
+                                    )
+                                    DropdownMenuItem(
                                         text = { Text("Hapus status") },
                                         onClick = {
                                             menu = false
                                             onHapus(p.id)
                                             onTutup()
+                                        },
+                                    )
+                                } else {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (p.jenis == "teks") "Teruskan teks ini"
+                                                else "Teruskan ke chat",
+                                            )
+                                        },
+                                        onClick = {
+                                            menu = false
+                                            teruskan = true
                                         },
                                     )
                                 }
@@ -3531,6 +3656,55 @@ private fun StatusPenuh(
                 }
             }
         }
+    }
+
+    if (penonton) {
+        AlertDialog(
+            onDismissRequest = { penonton = false; onTutupPenonton() },
+            title = { Text("Dilihat oleh ${k.penontonStatus.size}") },
+            text = {
+                Column(
+                    Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                ) {
+                    if (k.penontonStatus.isEmpty()) {
+                        Text(
+                            "Belum ada yang menonton status ini.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = W_TeksKedua,
+                        )
+                    }
+                    k.penontonStatus.forEach { t ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(nama = t.nama.ifBlank { t.jid }, jid = t.jid, ukuran = 32.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                t.nama.ifBlank { nomorRapi(t.jid) },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = W_Teks,
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { penonton = false; onTutupPenonton() }) { Text("Tutup") }
+            },
+        )
+    }
+
+    if (teruskan) {
+        val p = orang.daftar.getOrNull(mulai)
+        PilihTujuan(
+            chats = k.chats.filter { it.jid != "status@broadcast" },
+            onTutup = { teruskan = false },
+            onPilih = { jid ->
+                if (p != null) onKirimTeks(jid, p.teks.ifBlank { "(status)" })
+                teruskan = false
+            },
+        )
     }
 }
 
@@ -3945,6 +4119,10 @@ private fun Percakapan(
     onTutupInfoPesan: () -> Unit,
     onSematkan: (String, String, Boolean) -> Unit,
     onEksporChat: (String) -> Unit,
+    onMuatMedia: (String) -> Unit,
+    onBersihkanMedia: () -> Unit,
+    onBlokirKontak: (String, Boolean) -> Unit,
+    onHapusChat: (String) -> Unit,
 ) {
     val jid = k.terbuka ?: return
     val ctx = LocalContext.current
@@ -3985,6 +4163,12 @@ private fun Percakapan(
         }.apply()
     }
     var infoGrup by remember { mutableStateOf(false) }
+    var infoKontak by remember { mutableStateOf(false) }
+    // Pencarian di dalam percakapan ini ("" = kotak terbuka, null = tutup).
+    var cariChat by remember(jid) { mutableStateOf<String?>(null) }
+    // Ubin media yang diketuk dari info kontak: tutup lembar lalu
+    // gulir ke pesannya di percakapan.
+    var kePesan by remember { mutableStateOf<String?>(null) }
     var teruskanPilih by remember { mutableStateOf<Pesan?>(null) }
     var menuLampiran by remember { mutableStateOf(false) }
     var dialogPoll by remember { mutableStateOf(false) }
@@ -4022,6 +4206,17 @@ private fun Percakapan(
     val chat = k.chats.firstOrNull { it.jid == jid }
     val grup = chat?.grup == true || jid.endsWith("@g.us")
     val baris = remember(k.pesan) { susunBaris(k.pesan) }
+
+    // Dari ubin media di info kontak: gulir ke pesan yang diketuk.
+    LaunchedEffect(kePesan) {
+        val id = kePesan ?: return@LaunchedEffect
+        val idx = baris.indexOfFirst { it is Baris.Isi && it.p.id == id }
+        if (idx >= 0) {
+            sorot = id
+            listState.animateScrollToItem(idx)
+        }
+        kePesan = null
+    }
     // Titik "pesan belum dibaca" pertama (indeks di [baris]).
     val indeksBelum = remember(baris, k.belumDibacaAwal) {
         indeksBelumDibaca(baris, k.belumDibacaAwal)
@@ -4384,9 +4579,11 @@ private fun Percakapan(
                     keluarPilih()
                 },
                 bisaSemat = satu != null && !satu.sekaliLihat && !satu.dihapus && !satu.ditahan,
-                sudahSemat = satu != null && k.semat?.id == satu.id,
+                sudahSemat = satu != null && k.semat.any { it.id == satu.id },
                 onSemat = {
-                    satu?.let { onSematkan(jid, it.id, k.semat?.id != it.id) }
+                    satu?.let { p ->
+                        onSematkan(jid, p.id, k.semat.none { it.id == p.id })
+                    }
                     keluarPilih()
                 },
                 bisaSalin = k.pesan.any { terpilih.contains(it.id) && it.teks.isNotBlank() },
@@ -4429,19 +4626,23 @@ private fun Percakapan(
                         onMuatInfoGrup(jid)
                         onMuatMintaGabung(jid)
                         infoGrup = true
+                    } else {
+                        onMuatMedia(jid)
+                        infoKontak = true
                     }
                 },
                 onMuatRiwayat = { onMintaRiwayat(jid) },
                 onEkspor = { onEksporChat(jid) },
                 onJadwalkan = { dialogJadwal = true },
+                onCari = { cariChat = if (cariChat == null) "" else null },
             )
         }
 
         k.galat?.let { BarisGalat(it, onBersihkanGalat) }
 
-        // Spanduk pesan tersemat: ketuk untuk melompat ke pesannya,
-        // tombol silang untuk melepas sematan.
-        k.semat?.let { s ->
+        // Spanduk pesan tersemat (sampai tiga): ketuk untuk melompat ke
+        // pesannya, tombol silang untuk melepas sematan itu saja.
+        k.semat.forEach { s ->
             SpandukSemat(
                 p = s,
                 onKetuk = {
@@ -4453,6 +4654,99 @@ private fun Percakapan(
                 },
                 onLepas = { onSematkan(jid, s.id, false) },
             )
+        }
+
+        // Cari pesan di dalam percakapan ini. Dulu pencarian hanya ada
+        // di Beranda (lintas chat), jadi untuk menemukan satu kalimat
+        // di chat yang sedang dibuka orang harus keluar dulu.
+        var cariChat by remember(jid) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        if (cariChat != null) {
+            val kueri = cariChat.orEmpty()
+            val hasil = remember(kueri, baris) {
+                if (kueri.isBlank()) emptyList()
+                else baris.filterIsInstance<Baris.Isi>()
+                    .filter { it.p.teks.contains(kueri, ignoreCase = true) }
+            }
+            androidx.compose.foundation.layout.Column(
+                Modifier
+                    .fillMaxWidth()
+                    .background(W_Kaca)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = kueri,
+                    onValueChange = { cariChat = it },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = com.whatspett.ui.theme.W_Teks),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(W_Langit),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(com.whatspett.ui.theme.W_KacaNaik, androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                        .padding(horizontal = 14.dp, vertical = 9.dp),
+                    decorationBox = { dalam ->
+                        if (kueri.isEmpty()) {
+                            Text(
+                                "Cari di percakapan ini",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = W_TeksRedup,
+                            )
+                        }
+                        dalam()
+                    },
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (kueri.isBlank()) "" else "${hasil.size} pesan cocok",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = W_TeksKedua,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "Tutup",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = W_Langit,
+                        modifier = Modifier
+                            .clickable { cariChat = null }
+                            .padding(6.dp),
+                    )
+                }
+                if (kueri.isNotBlank()) {
+                    hasil.take(30).forEach { b ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val idx = baris.indexOfFirst { it is Baris.Isi && it.p.id == b.p.id }
+                                    if (idx >= 0) {
+                                        sorot = b.p.id
+                                        skop.launch { listState.animateScrollToItem(idx) }
+                                    }
+                                    cariChat = null
+                                }
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    b.p.teks.replace('\n', ' '),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = com.whatspett.ui.theme.W_Teks,
+                                    maxLines = 2,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    "${b.p.nama.ifEmpty { if (b.p.dariSaya) "Kamu" else nomorRapi(b.p.pengirim) }} · ${waktuRapi(b.p.waktu)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = W_TeksRedup,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -4870,6 +5164,27 @@ private fun Percakapan(
         )
     }
 
+    if (infoKontak) {
+        val orang = k.kontak.firstOrNull { it.jid == jid }
+        LembarInfoKontak(
+            nama = chat?.nama ?: k.judulTerbuka,
+            jid = jid,
+            tentang = orang?.tentang ?: "",
+            foto = chat?.fotoBerkas ?: orang?.fotoBerkas ?: "",
+            bisu = chat?.dibisukan == true,
+            arsip = chat?.diarsip == true,
+            diblokir = orang?.diblokir == true,
+            media = k.mediaChat,
+            memuatMedia = k.memuatMedia,
+            onTutup = { infoKontak = false; onBersihkanMedia() },
+            onBisu = { onBisu(jid, it) },
+            onArsip = { onArsip(jid, it) },
+            onBlokir = { onBlokirKontak(jid, it) },
+            onHapus = { infoKontak = false; onHapusChat(jid) },
+            onKeMedia = { p -> infoKontak = false; kePesan = p.id },
+        )
+    }
+
     if (infoGrup) {
         val info = k.infoGrup
         if (info != null && info.jid == jid) {
@@ -5076,6 +5391,7 @@ private fun KepalaPercakapan(
     onMuatRiwayat: () -> Unit,
     onEkspor: () -> Unit,
     onJadwalkan: () -> Unit,
+    onCari: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
 
@@ -5125,6 +5441,9 @@ private fun KepalaPercakapan(
                     )
                 }
             }
+        }
+        IconButton(onClick = onCari) {
+            Icon(Icons.Filled.Search, contentDescription = "Cari di percakapan", tint = W_Teks)
         }
         Box {
             IconButton(onClick = { menu = true }) {
@@ -6136,9 +6455,10 @@ private fun IsiPesan(
 }
 
 /**
- * Pemutar voice note. Ketuk untuk putar/hentikan, tahan untuk menu pesan.
- * ponytail: satu MediaPlayer per gelembung, tanpa seek/scrub; ganti ke
- * ExoPlayer kalau nanti butuh geser posisi atau daftar putar.
+ * Pemutar voice note. Ketuk untuk putar/hentikan, ketuk gelombang untuk
+ * melompat ke posisi itu, ketuk "1×" untuk mengganti kecepatan.
+ * ponytail: satu MediaPlayer per gelembung; cukup untuk seek dan
+ * kecepatan lewat PlaybackParams (API 23+), tanpa ExoPlayer.
  */
 @Composable
 private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
@@ -6146,6 +6466,7 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
     var jalan by remember(p.id) { mutableStateOf(false) }
     var pos by remember(p.id) { mutableIntStateOf(0) }
     var total by remember(p.id) { mutableIntStateOf((p.durasi * 1000).toInt()) }
+    var laju by remember(p.id) { mutableFloatStateOf(1f) }
 
     // Hanya SATU voice note boleh berbunyi. Tanpa ini, menekan dua
     // gelembung membuat dua MediaPlayer berbunyi bersamaan.
@@ -6205,6 +6526,20 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
 
     val fraksi = if (total > 0) (pos.toFloat() / total).coerceIn(0f, 1f) else 0f
     val detik: Long = if (total > 0) total / 1000L else p.durasi
+    val sekarang = if (pos > 0) pos / 1000L else 0L
+
+    fun aturLaju(baru: Float) {
+        laju = baru
+        runCatching {
+            pemutar?.playbackParams = pemutar!!.playbackParams.setSpeed(baru)
+        }
+    }
+
+    fun lompatKe(f: Float) {
+        val m = pemutar ?: return
+        val target = (total * f.coerceIn(0f, 1f)).toInt()
+        runCatching { m.seekTo(target); pos = target }
+    }
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -6219,7 +6554,8 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
         Spacer(Modifier.width(6.dp))
         Column {
             Text(
-                "Pesan suara" + if (detik > 0) " • $detik detik" else "",
+                (if (sekarang > 0 && jalan) "$sekarang / $detik detik" else
+                    "Pesan suara" + if (detik > 0) " • $detik detik" else ""),
                 style = MaterialTheme.typography.bodyMedium,
                 color = warnaTeks,
             )
@@ -6239,6 +6575,9 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
                 Modifier
                     .width(156.dp)
                     .height(24.dp)
+                    .pointerInput(p.id, total) {
+                        detectTapGestures { o -> lompatKe(o.x / size.width.toFloat()) }
+                    }
                     .drawBehind {
                         val n = amplitudo.size
                         val jarak = size.width / n
@@ -6257,6 +6596,25 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
                             )
                         }
                     },
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                if (laju == 1f) "1×" else "${laju.toInt()}×",
+                style = MaterialTheme.typography.labelSmall,
+                color = warnaTeks,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(warnaTeks.copy(alpha = 0.16f))
+                    .clickable {
+                        aturLaju(
+                            when (laju) {
+                                1f -> 1.5f
+                                1.5f -> 2f
+                                else -> 1f
+                            },
+                        )
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
     }

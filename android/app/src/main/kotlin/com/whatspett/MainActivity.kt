@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.theme.WhatsPettTheme
 
 class MainActivity : ComponentActivity() {
@@ -46,6 +47,10 @@ class MainActivity : ComponentActivity() {
     // memindai, dan pesan tetap diterima saat aplikasi ditinggalkan.
     LayananTetap.mulai(this)
 
+    // Setelan "Unduh otomatis: hanya Wi-Fi" butuh tahu jenis jaringan
+    // yang sedang dipakai. Diperbarui setiap kali jaringan berubah.
+    pasangPemantauJaringan()
+
     // Latarnya selalu gelap, jadi ikon bilah sistem selalu terang.
     enableEdgeToEdge(
       statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -60,6 +65,30 @@ class MainActivity : ComponentActivity() {
     }
     setContent {
       WhatsPettTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+    }
+  }
+
+  /**
+   * Memantau jenis jaringan dan meneruskannya ke mesin Go, supaya
+   * setelan "Unduh otomatis: hanya Wi-Fi" bisa bekerja. Callback
+   * pertama datang langsung, jadi nilai awalnya tidak menunggu.
+   */
+  private fun pasangPemantauJaringan() {
+    val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+    val kabar = object : android.net.ConnectivityManager.NetworkCallback() {
+      override fun onCapabilitiesChanged(
+        jaringan: android.net.Network,
+        kemampuan: android.net.NetworkCapabilities,
+      ) {
+        Whatspett.aturJaringanWifi(kemampuan.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
+      }
+
+      override fun onLost(jaringan: android.net.Network) {
+        Whatspett.aturJaringanWifi(false)
+      }
+    }
+    runCatching {
+      cm.registerDefaultNetworkCallback(kabar)
     }
   }
 

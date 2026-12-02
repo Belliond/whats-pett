@@ -233,8 +233,24 @@ func (b *Bridge) ReaksiStatus(pengirim, id, emoji string) error {
 
 // HapusStatus menarik kembali status milik sendiri dan membuang
 // barisnya (beserta berkas media) dari perangkat ini.
-func (b *Bridge) HapusStatus(id string) error {
+// PenontonStatus mengembalikan siapa saja yang sudah menonton salah
+// satu status KITA, terbaru lebih dulu. Status orang lain tidak
+// menyimpan daftar ini — WhatsApp juga tidak menampilkannya.
+func (b *Bridge) PenontonStatus(id string) (string, error) {
 	if id == "" {
+		return "[]", nil
+	}
+	ts, err := b.store.daftarTandaTerima(chatStatus, id)
+	if err != nil {
+		return "", err
+	}
+	if ts == nil {
+		ts = []TandaTerima{}
+	}
+	return jadian(ts)
+}
+
+func (b *Bridge) HapusStatus(id string) error {	if id == "" {
 		return errors.New("id status kosong")
 	}
 	c := b.klien()

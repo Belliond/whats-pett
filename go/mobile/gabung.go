@@ -432,6 +432,54 @@ func (s *Store) ambilPesanDariJidsSebelum(jids []string, batas int, sebelum *kur
 	return out, nil
 }
 
+// ambilPesanBermedia mengambil pesan yang isinya bisa ditelusuri ulang
+// dari galeri sebuah percakapan: media (gambar, video, suara, dokumen,
+// stiker) dan teks yang memuat tautan.
+//
+// Disaring di SQL, bukan di Kotlin, karena satu percakapan bisa berisi
+// puluhan ribu pesan — memuat semuanya hanya untuk membuang yang bukan
+// media akan membuang memori dan waktu.
+func (s *Store) ambilPesanBermedia(jids []string, batas int) ([]Pesan, error) {
+	if len(jids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, 0, len(jids)+1)
+	for _, j := range jids {
+		args = append(args, j)
+	}
+	args = append(args, batas)
+
+	rows, err := s.db.Query(`select `+kolomTampil+`
+		  from pesan p
+		 where p.chat_jid in (`+tandaTanya(len(jids))+`)
+		   and (p.jenis in ('gambar', 'video', 'audio', 'dokumen', 'stiker', 'gif', 'ptv')
+		        or lower(coalesce(p.teks, '')) like '%http://%'
+		        or lower(coalesce(p.teks, '')) like '%https://%'
+		        or lower(coalesce(p.teks, '')) like '%www.%')
+		 order by p.waktu desc, p.id desc limit ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]Pesan, 0, 64)
+	dilihat := make(map[string]bool, 64)
+	for rows.Next() {
+		p, err := bacaPesan(rows)
+		if err != nil {
+			return nil, err
+		}
+		if p.ID != "" {
+			if dilihat[p.ID] {
+				continue
+			}
+			dilihat[p.ID] = true
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
 // lengkapiPesanGabungan menempelkan reaksi dan polling dari semua JID
 // milik satu orang.
 func (s *Store) lengkapiPesanGabungan(jids []string, ps []Pesan) ([]Pesan, error) {

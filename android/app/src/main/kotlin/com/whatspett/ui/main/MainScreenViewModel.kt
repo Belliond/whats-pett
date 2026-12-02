@@ -38,6 +38,12 @@ class MainScreenViewModel : ViewModel() {
 
     fun muatKomunitas() = Whatspett.muatKomunitas()
 
+    // ---------------- Unduh otomatis ----------------
+
+    fun muatUnduhOtomatis() = Whatspett.muatUnduhOtomatis()
+
+    fun setUnduhOtomatis(nilai: String) = Whatspett.setUnduhOtomatis(nilai)
+
     // ---------------- Pesan terjadwal ----------------
 
     fun jadwalkan(chat: String, teks: String, waktu: Long) = Whatspett.jadwalkan(chat, teks, waktu)
@@ -114,6 +120,7 @@ class MainScreenViewModel : ViewModel() {
     fun setArsip(jid: String, on: Boolean) = Whatspett.setArsip(jid, on)
 
     fun setBisu(jid: String, on: Boolean) = Whatspett.setBisu(jid, on)
+    fun sematChat(jid: String, on: Boolean) = Whatspett.sematChat(jid, on)
 
     // ---------------- Grup ----------------
 
@@ -172,6 +179,8 @@ class MainScreenViewModel : ViewModel() {
     fun ubahNamaKontak(jid: String, nama: String) = Whatspett.ubahNamaKontak(jid, nama)
 
     fun blokirKontak(jid: String, blokir: Boolean) = Whatspett.blokirKontak(jid, blokir)
+    fun muatMedia(jid: String) = Whatspett.muatMedia(jid)
+    fun bersihkanMedia() = Whatspett.bersihkanMedia()
 
     fun sematkanKontak(jid: String, semat: Boolean) = Whatspett.sematkanKontak(jid, semat)
 
@@ -214,6 +223,8 @@ class MainScreenViewModel : ViewModel() {
         Whatspett.reaksiStatus(pengirim, id, emoji)
 
     fun hapusStatus(id: String) = Whatspett.hapusStatus(id)
+    fun muatPenontonStatus(id: String) = Whatspett.muatPenontonStatus(id)
+    fun tutupPenontonStatus() = Whatspett.tutupPenontonStatus()
 
     // ---------------- Info pesan ----------------
 
