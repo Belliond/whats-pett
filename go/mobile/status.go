@@ -250,7 +250,8 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 	return jadian(ts)
 }
 
-func (b *Bridge) HapusStatus(id string) error {	if id == "" {
+func (b *Bridge) HapusStatus(id string) error {
+	if id == "" {
 		return errors.New("id status kosong")
 	}
 	c := b.klien()

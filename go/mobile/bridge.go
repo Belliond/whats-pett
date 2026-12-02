@@ -2050,15 +2050,16 @@ func amanNama(s string) string {
 
 // SendText mengirim pesan teks ke jid (mis. 62812...@s.whatsapp.net).
 func (b *Bridge) SendText(jid string, text string) error {
-	target, err := types.ParseJID(jid)
+	// Validasi dulu, sebelum menyentuh jaringan: teks kosong atau JID
+	// salah tidak perlu dikirim ke WhatsApp sama sekali.
+	if strings.TrimSpace(text) == "" {
+		return errors.New("teks kosong")
+	}
+	c, target, err := b.siapkanKirim(jid)
 	if err != nil {
-		return fmt.Errorf("jid tidak sah: %w", err)
+		return err
 	}
-	c := b.klien()
-	if c == nil {
-		return errors.New("klien belum siap")
-	}
-	resp, err := c.SendMessage(context.Background(), target, &waE2E.Message{
+	resp, err := kirimDenganBatas(c, target, &waE2E.Message{
 		Conversation: proto.String(text),
 	})
 	if err != nil {
@@ -2390,8 +2391,7 @@ func (b *Bridge) KirimReaksi(chat string, id string, emoji string) error {
 	if c.Store.ID != nil {
 		sender = c.Store.ID.ToNonAD()
 	}
-	if _, err := c.SendMessage(
-		context.Background(), tujuan,
+	if _, err := kirimDenganBatas(c, tujuan,
 		c.BuildReaction(tujuan, sender, types.MessageID(id), emoji),
 	); err != nil {
 		return err
@@ -2421,7 +2421,7 @@ func (b *Bridge) SematkanPesan(chat string, id string, semat bool) error {
 	if !semat {
 		tipe = waE2E.PinInChatMessage_UNPIN_FOR_ALL
 	}
-	if _, err := c.SendMessage(context.Background(), tujuan, &waE2E.Message{
+	if _, err := kirimDenganBatas(c, tujuan, &waE2E.Message{
 		PinInChatMessage: &waE2E.PinInChatMessage{
 			Key: &waCommon.MessageKey{
 				RemoteJID: proto.String(asal),

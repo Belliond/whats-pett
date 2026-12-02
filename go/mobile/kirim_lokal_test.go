@@ -230,3 +230,41 @@ func TestUraiKonteksHDDanSekaliLihat(t *testing.T) {
 		t.Fatalf("konteks tidak terbaca: %+v", k)
 	}
 }
+
+// Input yang jelas salah ditolak SEBELUM menyentuh jaringan. Tanpa
+// ini, pengguna tanpa sesi hanya melihat "klien belum siap" walau
+// pesannya memang kosong.
+func TestSendTextTolakSebelumJaringan(t *testing.T) {
+	b := &Bridge{store: storeUji(t), dataDir: t.TempDir()}
+	chat := "6281000000001@s.whatsapp.net"
+
+	err := b.SendText(chat, "   ")
+	if err == nil || !strings.Contains(err.Error(), "teks kosong") {
+		t.Fatalf("teks kosong = %v, mau galat 'teks kosong'", err)
+	}
+}
+
+// Koordinat di luar jangkauan ditolak sebelum klien disiapkan; dulu
+// nilainya diteruskan mentah ke WhatsApp.
+func TestKirimLokasiTolakKoordinatSalah(t *testing.T) {
+	b := &Bridge{store: storeUji(t), dataDir: t.TempDir()}
+	chat := "6281000000001@s.whatsapp.net"
+
+	for _, k := range [][2]float64{{91, 0}, {0, 181}, {-91, 0}, {0, -181}} {
+		_, err := b.KirimLokasi(chat, k[0], k[1], "", "")
+		if err == nil || !strings.Contains(err.Error(), "koordinat lokasi tidak sah") {
+			t.Fatalf("koordinat %v = %v, mau galat koordinat", k, err)
+		}
+	}
+}
+
+// Meneruskan pesan yang tidak ada berhenti di basis data, bukan di
+// "klien belum siap".
+func TestTeruskanTolakSebelumJaringan(t *testing.T) {
+	b := &Bridge{store: storeUji(t), dataDir: t.TempDir()}
+	_, err := b.TeruskanPesan("6281000000001@s.whatsapp.net", "tidak-ada",
+		"6281000000002@s.whatsapp.net")
+	if err == nil || !strings.Contains(err.Error(), "pesan asal tidak ditemukan") {
+		t.Fatalf("pesan asal hilang = %v, mau galat tidak ditemukan", err)
+	}
+}

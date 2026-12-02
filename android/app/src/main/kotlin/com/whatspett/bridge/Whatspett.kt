@@ -614,20 +614,46 @@ object Whatspett : Listener {
         val kini = System.currentTimeMillis()
         val jatuh = daftar.filter { it.waktu <= kini }
         if (jatuh.isEmpty()) return
+        // Batas percobaan: setelah tiga kali gagal, pesan dilepas dan
+        // dilaporkan, bukan dibiarkan berputar tiap 30 detik.
+        val selesai = mutableSetOf<Jadwal.Pesan>()
+        val ulang = mutableSetOf<Jadwal.Pesan>()
         var adaGagal = false
         for (j in jatuh) {
             val hasil = runCatching { b.kirimTeks(j.chat, j.teks, "") }
-            if (hasil.isFailure) adaGagal = true
+            when {
+                hasil.isSuccess -> selesai += j
+                j.percobaan + 1 >= 3 -> {
+                    selesai += j
+                    adaGagal = true
+                }
+                // Gagal sementara (jaringan putus, sesi belum siap):
+                // tetap disimpan dan dicoba lagi pada pemeriksaan
+                // berikutnya. Dulu pesan yang gagal ikut terhapus,
+                // jadi hilang tanpa jejak.
+                else -> ulang += j
+            }
         }
-        Jadwal.simpan(ctx, daftar.filter { it.waktu > kini })
+        // Tulis berdasarkan daftar TERBARU: jadwal yang ditambahkan
+        // atau dibatalkan selama pengiriman tidak boleh hilang.
+        Jadwal.ubah(ctx) { sekarang ->
+            sekarang.mapNotNull { p ->
+                when {
+                    p in selesai -> null
+                    p in ulang -> p.copy(percobaan = p.percobaan + 1)
+                    else -> p
+                }
+            }
+        }
         jatuh.forEach { segarkan(it.chat) }
-        if (adaGagal) tampilkanGalat("Sebagian pesan terjadwal gagal dikirim")
+        if (adaGagal) tampilkanGalat("Sebagian pesan terjadwal gagal dikirim setelah 3 percobaan")
     }
 
     /** Menyimpan satu pesan terjadwal. */
     fun jadwalkan(chat: String, teks: String, waktu: Long) {
         val ctx = konteksApp ?: return
-        if (teks.isBlank() || waktu <= System.currentTimeMillis()) return
+        // Jadwal tanpa tujuan atau tanpa isi tidak bisa dikirim.
+        if (chat.isBlank() || teks.isBlank() || waktu <= System.currentTimeMillis()) return
         Jadwal.tambah(ctx, Jadwal.Pesan(chat, teks, waktu))
     }
 

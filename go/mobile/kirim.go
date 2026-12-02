@@ -29,6 +29,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"sort"
@@ -611,6 +612,14 @@ func (b *Bridge) KirimLokasi(chat string, lintang float64, bujur float64, teks s
 	if err != nil {
 		return "", err
 	}
+	// Koordinat di luar jangkauan ini tidak mungkin titik peta yang
+	// sah; menolaknya di sini mencegah bola dunia menerima nilai
+	// sampah (NaN, 91°, -200°).
+	if math.IsNaN(lintang) || math.IsNaN(bujur) ||
+		lintang < -90 || lintang > 90 || bujur < -180 || bujur > 180 {
+		return "", errors.New("koordinat lokasi tidak sah")
+	}
+
 	c, tujuan, err := b.siapkanKirim(chat)
 	if err != nil {
 		return "", err
@@ -645,14 +654,22 @@ func (b *Bridge) KirimKontak(chat string, nama string, nomor string, konteksJSON
 	if err != nil {
 		return "", err
 	}
+	// Validasi isi dulu: kartu kontak tanpa nama atau nomor tidak
+	// berguna, dan nomor harus berupa angka supaya bisa ditelepon.
+	nomor = strings.TrimPrefix(strings.TrimSpace(nomor), "+")
+	nama = strings.TrimSpace(nama)
+	if nomor == "" || nama == "" {
+		return "", errors.New("nama dan nomor harus diisi")
+	}
+	for _, r := range nomor {
+		if r < '0' || r > '9' {
+			return "", errors.New("nomor kontak hanya boleh berisi angka")
+		}
+	}
+
 	c, tujuan, err := b.siapkanKirim(chat)
 	if err != nil {
 		return "", err
-	}
-
-	nomor = strings.TrimPrefix(strings.TrimSpace(nomor), "+")
-	if nomor == "" || nama == "" {
-		return "", errors.New("nama dan nomor harus diisi")
 	}
 
 	vcard := "BEGIN:VCARD\n" +
@@ -689,11 +706,9 @@ func (b *Bridge) KirimKontak(chat string, nama string, nomor string, konteksJSON
 // penanda "diteruskan". Pesan sekali lihat sengaja DITOLAK: isinya
 // tidak boleh keluar dari aplikasi ini.
 func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (string, error) {
-	c, tujuan, err := b.siapkanKirim(keChat)
-	if err != nil {
-		return "", err
-	}
-
+	// Pesan asal diperiksa sebelum klien/tujuan disiapkan: meneruskan
+	// pesan yang tidak ada atau tidak boleh diteruskan tidak perlu
+	// menyentuh jaringan sama sekali.
 	asal, err := b.store.ambilSatuPesan(b.jidPesan(dariChat, id), id)
 	if err != nil {
 		return "", fmt.Errorf("pesan asal tidak ditemukan: %w", err)
@@ -706,6 +721,22 @@ func (b *Bridge) TeruskanPesan(dariChat string, id string, keChat string) (strin
 		// yang sudah ditarik berarti menyebarkan isi yang
 		// pengirimnya sudah berusaha hapus.
 		return "", errors.New("pesan yang sudah ditarik tidak bisa diteruskan")
+	}
+	// Berkas media diperiksa keberadaannya sebelum klien disiapkan:
+	// pesan yang medianya belum terunduh tidak perlu menyentuh jaringan.
+	switch asal.Jenis {
+	case "gambar", "video", "gif", "ptv", "audio", "dokumen", "stiker":
+		if asal.MediaBerkas == "" {
+			return "", errors.New("media pesan ini belum diunduh, tidak bisa diteruskan")
+		}
+		if _, err := os.Stat(filepath.Join(b.dataDir, "media", filepath.Base(asal.MediaBerkas))); err != nil {
+			return "", errors.New("berkas media tidak terbaca, tidak bisa diteruskan")
+		}
+	}
+
+	c, tujuan, err := b.siapkanKirim(keChat)
+	if err != nil {
+		return "", err
 	}
 
 	ci := &waE2E.ContextInfo{

@@ -15,7 +15,16 @@ import kotlinx.serialization.json.Json
 object Jadwal {
 
     @Serializable
-    data class Pesan(val chat: String = "", val teks: String = "", val waktu: Long = 0)
+    data class Pesan(
+        val chat: String = "",
+        val teks: String = "",
+        val waktu: Long = 0,
+        // Berapa kali sudah dicoba. Pesan yang gagal (mis. jaringan
+        // putus) tetap disimpan dan diulang pada pemeriksaan berikut,
+        // lalu dilepas setelah tiga percobaan supaya tidak berputar
+        // selamanya.
+        val percobaan: Int = 0,
+    )
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -29,10 +38,20 @@ object Jadwal {
         pref(ctx).edit().putString("daftar", json.encodeToString(daftar)).apply()
     }
 
-    fun tambah(ctx: Context, p: Pesan) = simpan(ctx, muat(ctx) + p)
+    fun tambah(ctx: Context, p: Pesan) = ubah(ctx) { it + p }
+
+    /**
+     * Mengubah daftar berdasarkan isi TERBARU di SharedPreferences,
+     * bukan salinan lama. Pengiriman terjadwal berjalan beberapa
+     * detik; jadwal yang ditambahkan atau dibatalkan selama itu tidak
+     * boleh tertimpa daftar yang dibaca sebelum pengiriman dimulai.
+     */
+    fun ubah(ctx: Context, ubah: (List<Pesan>) -> List<Pesan>) {
+        simpan(ctx, ubah(muat(ctx)))
+    }
 
     fun hapus(ctx: Context, chat: String, waktu: Long) =
-        simpan(ctx, muat(ctx).filterNot { it.chat == chat && it.waktu == waktu })
+        ubah(ctx) { daftar -> daftar.filterNot { it.chat == chat && it.waktu == waktu } }
 
     private fun pref(ctx: Context) = ctx.getSharedPreferences("jadwal", Context.MODE_PRIVATE)
 }

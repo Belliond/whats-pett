@@ -26,9 +26,12 @@ import (
 //
 // Media: "suara" atau "video".
 // Arah:  "masuk" (orang lain menelepon) atau "keluar" (dipanggil
-//        dari HP utama — perangkat tertaut ikut melihatnya).
+//
+//	dari HP utama — perangkat tertaut ikut melihatnya).
+//
 // Status: "berdering" (masih berlangsung), "diterima", "terlewat",
-//         "ditolak", "dibatalkan".
+//
+//	"ditolak", "dibatalkan".
 type Panggilan struct {
 	ID     string `json:"id"`
 	JID    string `json:"jid"`

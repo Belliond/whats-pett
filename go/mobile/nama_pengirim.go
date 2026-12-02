@@ -34,10 +34,10 @@ import "strings"
 // namaTerkuat memilih nama dengan sumber terkuat, mengikuti urutan
 // yang sama dengan `daftarKontak` dan README:
 //
-//	3. kustom    — diketik pengguna sendiri di WhatsPett
-//	2. nama_hp   — buku telepon HP (inilah yang dipakai WhatsApp)
-//	1. nama WhatsApp (full/first/push name), kalau isinya berguna
-//	0. tidak berguna (kosong, ".", "?")
+//  3. kustom    — diketik pengguna sendiri di WhatsPett
+//  2. nama_hp   — buku telepon HP (inilah yang dipakai WhatsApp)
+//  1. nama WhatsApp (full/first/push name), kalau isinya berguna
+//  0. tidak berguna (kosong, ".", "?")
 func namaTerkuat(nama, namaWA, namaHP string, kustom bool) (string, int) {
 	switch {
 	case kustom && strings.TrimSpace(nama) != "":
