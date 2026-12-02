@@ -412,6 +412,15 @@ object Whatspett : Listener {
         CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
 
     /**
+     * Pemanggilan Go yang memblokir (menunggu jaringan) dijalankan di
+     * sini, BUKAN di [scope]. Dulu pengiriman menahan antrean [scope],
+     * sehingga penyegaran daftar pesan (yang membawa baris "sedang
+     * dikirim" berikon jam) ikut mengantre — gelembung baru muncul
+     * setelah pengiriman selesai, dan sempat terlihat hilang.
+     */
+    private val scopeKirim = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
      * Unduhan foto profil chat. Dipisah dari [scope] supaya ratusan
      * unduhan lambat tidak menahan pengiriman pesan dan pemuatan
      * percakapan. Hasilnya tetap ditulis lewat [scope] lewat antrean
@@ -751,7 +760,7 @@ object Whatspett : Listener {
     fun kirim(jid: String, teks: String, balas: Pesan? = null, edit: Pesan? = null) {
         if (teks.isBlank()) return
         val b = jembatan ?: return
-        scope.launch {
+        scopeKirim.launch {
             runCatching {
                 val konteks = if (balas != null) {
                     """{"balasId":"${esc(balas.id)}","balasPengirim":"${esc(balas.pengirim)}","balasTeks":"${esc(balas.teks)}"}"""
@@ -800,7 +809,7 @@ object Whatspett : Listener {
         sekaliLihat: Boolean = false,
     ) {
         val b = jembatan ?: return
-        scope.launch {
+        scopeKirim.launch {
             runCatching {
                 // Pemilih berkas Android memberi `content://...`;
                 // Go hanya bisa membaca jalur biasa.

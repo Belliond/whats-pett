@@ -225,6 +225,10 @@ func (b *Bridge) simpanKirimanStatus(chat, id string, p Pesan, k KirimKonteks, s
 func (b *Bridge) simpanKirimanLokal(chat string, p Pesan, k KirimKonteks) string {
 	id := "lokal:" + string(whatsmeow.GenerateMessageID())
 	b.simpanKirimanStatus(chat, id, p, k, 0)
+	// Segarkan UI SEKARANG, sebelum jaringan disentuh: gelembung
+	// dengan ikon jam muncul seketika, tidak menunggu kiriman
+	// selesai (dan tidak sempat terlihat "hilang" lebih dulu).
+	b.emitUpdate(chat)
 	return id
 }
 

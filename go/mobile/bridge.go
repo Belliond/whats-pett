@@ -2383,20 +2383,45 @@ func (b *Bridge) KirimReaksi(chat string, id string, emoji string) error {
 	if err != nil {
 		return fmt.Errorf("jid tidak sah: %w", err)
 	}
-	sender := types.EmptyJID
 	c := b.klien()
 	if c == nil {
 		return errors.New("klien belum siap")
 	}
-	if c.Store.ID != nil {
-		sender = c.Store.ID.ToNonAD()
+	// Kunci reaksi harus menunjuk pesan yang SAMA seperti yang
+	// dilihat lawan bicara: FromMe dan Participant mengikuti
+	// pengirim pesan aslinya, bukan akun ini. Dulu keduanya diisi
+	// "dari saya", sehingga reaksi untuk pesan orang lain tidak
+	// menemukan pesannya dan tidak pernah muncul di sana.
+	milikSaya := b.store.pesanMilikSaya(asal, id)
+	pengirim := b.store.pengirimPesan(asal, id)
+	kunci := &waCommon.MessageKey{
+		RemoteJID: proto.String(asal),
+		FromMe:    proto.Bool(milikSaya),
+		ID:        proto.String(id),
 	}
-	if _, err := kirimDenganBatas(c, tujuan,
-		c.BuildReaction(tujuan, sender, types.MessageID(id), emoji),
-	); err != nil {
+	if !milikSaya && pengirim != "" &&
+		tujuan.Server != types.DefaultUserServer &&
+		tujuan.Server != types.HiddenUserServer &&
+		tujuan.Server != types.MessengerServer {
+		if p, e := types.ParseJID(pengirim); e == nil {
+			kunci.Participant = proto.String(p.ToNonAD().String())
+		}
+	}
+	pesan := &waE2E.Message{
+		ReactionMessage: &waE2E.ReactionMessage{
+			Key:               kunci,
+			Text:              proto.String(emoji),
+			SenderTimestampMS: proto.Int64(time.Now().UnixMilli()),
+		},
+	}
+	if _, err := kirimDenganBatas(c, tujuan, pesan); err != nil {
 		return err
 	}
-	_ = b.store.simpanReaksi(asal, id, sender.String(), emoji)
+	saya := ""
+	if c.Store.ID != nil {
+		saya = c.Store.ID.ToNonAD().String()
+	}
+	_ = b.store.simpanReaksi(asal, id, saya, emoji)
 	b.emitUpdate(chat)
 	return nil
 }

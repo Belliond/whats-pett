@@ -348,10 +348,13 @@ fun KameraCepat(
 
     LaunchedEffect(flash) { imageCapture.flashMode = flash }
 
-    LaunchedEffect(flash, sedangRekam, lensDepan) {
+    // Senter mengikuti tombol kilat: nyala begitu mode ON dipilih
+    // (bukan hanya saat merekam video), supaya tombolnya terasa
+    // bekerja dan foto dalam gelap dapat cahaya. Kamera depan tidak
+    // punya lampu, jadi selalu dimatikan di sana.
+    LaunchedEffect(flash, lensDepan, kamera.value) {
         val k = kamera.value ?: return@LaunchedEffect
-        // Lampu kilat untuk video = torch; kamera depan tidak punya.
-        val nyala = flash == ImageCapture.FLASH_MODE_ON && sedangRekam && !lensDepan
+        val nyala = flash == ImageCapture.FLASH_MODE_ON && !lensDepan
         runCatching { k.cameraControl.enableTorch(nyala) }
     }
 
@@ -412,11 +415,24 @@ fun KameraCepat(
                     ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_AUTO
                     else -> ImageCapture.FLASH_MODE_OFF
                 }
+                // Terapkan seketika, jangan menunggu efek samping
+                // recomposition: ini yang membuat tombol kadang terasa
+                // "tidak bereaksi" saat kamera baru dibuka.
+                runCatching { imageCapture.flashMode = flash }
+                runCatching {
+                    kamera.value?.cameraControl?.enableTorch(
+                        flash == ImageCapture.FLASH_MODE_ON && !lensDepan,
+                    )
+                }
             }) {
                 Icon(
                     if (flash == ImageCapture.FLASH_MODE_OFF) IkonKilatMati else IkonKilat,
-                    "Lampu kilat",
-                    tint = Color.White,
+                    when (flash) {
+                        ImageCapture.FLASH_MODE_ON -> "Lampu kilat: nyala"
+                        ImageCapture.FLASH_MODE_AUTO -> "Lampu kilat: otomatis"
+                        else -> "Lampu kilat: mati"
+                    },
+                    tint = if (flash == ImageCapture.FLASH_MODE_AUTO) Color(0xFF8FD3FF) else Color.White,
                 )
             }
             IconButton(onClick = {

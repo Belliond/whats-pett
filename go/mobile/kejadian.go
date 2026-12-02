@@ -213,6 +213,29 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 		}
 	}
 
+	// Penonton status: tanda terima untuk status KITA bisa datang
+	// dengan chat = JID penontonnya, bukan status@broadcast. Karena itu
+	// pesannya dikenali dari ID-nya. Dulu hanya chat == status@broadcast
+	// yang diterima, sehingga daftar penonton selalu kosong (0) walau
+	// statusnya sudah ditonton banyak orang.
+	if v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed {
+		penonton := v.Sender.String()
+		if penonton == "" || penonton == chatStatus {
+			penonton = v.Chat.String()
+		}
+		if penonton != "" && penonton != chatStatus && penonton != b.MyJID() {
+			for _, id := range v.MessageIDs {
+				if b.store.pesanMilikSaya(chatStatus, string(id)) {
+					if err := b.store.simpanTandaTerima(
+						chatStatus, string(id), penonton, 3,
+					); err == nil {
+						berubah = true
+					}
+				}
+			}
+		}
+	}
+
 	// Di grup, simpan siapa saja yang sudah membaca pesan KITA.
 	// `ReadSelf`/`PlayedSelf` adalah perangkat kita sendiri, bukan
 	// pembaca lain, jadi tidak dihitung.
