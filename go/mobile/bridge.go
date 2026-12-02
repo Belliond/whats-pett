@@ -2575,6 +2575,26 @@ func (b *Bridge) chatTampil(jid string) string {
 	return b.store.jidUtama(jid)
 }
 
+// OrangSama melaporkan apakah dua JID menunjuk orang yang sama.
+//
+// Satu orang bisa punya dua JID (nomor telepon dan LID). Baris chat
+// kadang tersimpan sebagai LID sementara pesan baru masuk lewat nomor
+// (atau sebaliknya), sehingga pembandingan JID apa adanya gagal. UI
+// memakai ini untuk mengenali "percakapan yang sedang terbuka" tanpa
+// peduli bentuk JID-nya.
+func (b *Bridge) OrangSama(a, c string) bool {
+	if a == c {
+		return true
+	}
+	if a == "" || c == "" {
+		return false
+	}
+	if b.store == nil {
+		return kunciKontak(a) == kunciKontak(c)
+	}
+	return b.store.orangDariJID(a) == b.store.orangDariJID(c)
+}
+
 // jidPesan menerjemahkan (percakapan, id) ke JID tempat pesan itu
 // benar-benar tersimpan. Lihat Store.jidPesan.
 func (b *Bridge) jidPesan(chat, id string) string {

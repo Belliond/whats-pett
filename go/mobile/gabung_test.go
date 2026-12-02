@@ -518,3 +518,31 @@ func TestGabunganTidakUbahTahanTarik(t *testing.T) {
 		t.Fatalf("cadangan tahan-tarik berubah: %q", ps[0].Teks)
 	}
 }
+
+func TestOrangSamaLidDanNomor(t *testing.T) {
+	st := storeUji(t)
+	if err := st.simpanPasanganLID("1041@lid", "6281234@s.whatsapp.net", "pesan"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	b := &Bridge{store: st}
+
+	bentuk := []string{
+		"1041@lid",
+		"6281234@s.whatsapp.net",
+		"6281234:12@s.whatsapp.net",
+	}
+	for _, x := range bentuk {
+		for _, y := range bentuk {
+			if !b.OrangSama(x, y) {
+				t.Fatalf("%q dan %q harus orang yang sama", x, y)
+			}
+		}
+	}
+
+	if b.OrangSama("6281234@s.whatsapp.net", "6289999@s.whatsapp.net") {
+		t.Fatal("dua orang berbeda dilaporkan sama")
+	}
+	if b.OrangSama("", "6281234@s.whatsapp.net") {
+		t.Fatal("JID kosong tidak boleh cocok dengan siapa pun")
+	}
+}

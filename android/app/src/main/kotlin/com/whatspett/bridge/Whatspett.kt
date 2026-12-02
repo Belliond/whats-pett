@@ -1689,6 +1689,17 @@ object Whatspett : Listener {
         _keadaan.update { it.copy(panggilan = ps) }
     }
 
+    /**
+     * Apakah [a] dan [c] menunjuk orang yang sama?
+     *
+     * Satu orang bisa punya dua JID (nomor telepon dan LID), dan baris
+     * chat bisa memakai salah satunya saja. Perbandingan teks biasa
+     * gagal untuk pasangan itu; Go menyimpan peta pasangannya, jadi
+     * keputusan diserahkan ke sana.
+     */
+    private fun samaOrang(b: Bridge, a: String, c: String): Boolean =
+        a == c || runCatching { b.orangSama(a, c) }.getOrDefault(false)
+
     /** Muat ulang daftar chat (dan pesan yang sedang terbuka). */
     fun segarkan(jid: String? = null) = scope.launch {
         val b = jembatan ?: return@launch
@@ -1724,7 +1735,25 @@ object Whatspett : Listener {
 
         val kini = _keadaan.value
         val jidTerbuka = kini.terbuka
-        if (jidTerbuka != null && (jid == null || jid == jidTerbuka)) {
+        // Baris chat bisa tersimpan sebagai LID, sedangkan pemberitahuan
+        // Go sudah dinormalkan ke nomor telepon orang yang sama. Dulu
+        // keduanya dibandingkan sebagai teks, jadi percakapan yang
+        // terbuka dianggap "chat lain": pesan barunya tidak dimuat dan
+        // lencana belum dibaca tertinggal sampai chat ditutup-buka.
+        if (jidTerbuka != null && (jid == null || samaOrang(b, jid, jidTerbuka))) {
+            if (jid != null) {
+                // Go tidak boleh dipanggil dari utas callback, dan
+                // panggilan ini bisa lambat: jalankan di coroutine
+                // sendiri supaya pemuatan pesan di bawah tidak menunggu.
+                _keadaan.update { st ->
+                    st.copy(
+                        chats = st.chats.map { c ->
+                            if (c.jid == jidTerbuka) c.copy(belumDibaca = 0) else c
+                        },
+                    )
+                }
+                scope.launch { runCatching { b.tandaiDibaca(jidTerbuka) } }
+            }
             muatPesan(jidTerbuka)
         }
 
@@ -1988,14 +2017,9 @@ object Whatspett : Listener {
             return
         }
         // Pesan yang masuk di percakapan yang sedang terbuka tidak
-        // boleh meninggalkan lencana belum dibaca.
-        if (jid.isNotEmpty() && jid == _keadaan.value.terbuka) {
-            _keadaan.update { s ->
-                s.copy(chats = s.chats.map { if (it.jid == jid) it.copy(belumDibaca = 0) else it })
-            }
-            val b = jembatan
-            if (b != null) scope.launch { runCatching { b.tandaiDibaca(jid) } }
-        }
+        // boleh meninggalkan lencana belum dibaca. Pencocokan JID-nya
+        // dilakukan di segarkan(), karena di sana Go boleh dipanggil
+        // (bandingkan [samaOrang]).
         // Kejadian panggilan memakai jid kosong: muat riwayat lagi
         // supaya tab Panggilan ikut berubah saat masih terbuka.
         if (jid.isEmpty()) muatPanggilan()
