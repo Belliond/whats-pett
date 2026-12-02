@@ -37,10 +37,17 @@ object Notifikasi {
     private const val RINGKASAN_ID = 1
     private const val MAKS_PESAN = 8
 
+    /** Satu baris percakapan di notifikasi, lengkap dengan waktunya. */
+    private data class BarisRiwayat(
+        val nama: String,
+        val isi: String,
+        val waktu: Long,
+    )
+
     /** Riwayat pesan per chat untuk MessagingStyle (maks [MAKS_PESAN]). */
     private data class Riwayat(
         val judul: String,
-        val pesan: MutableList<Pair<String, String>> = mutableListOf(),
+        val pesan: MutableList<BarisRiwayat> = mutableListOf(),
     )
 
     private val riwayat = ConcurrentHashMap<String, Riwayat>()
@@ -52,9 +59,18 @@ object Notifikasi {
         pref(ctx).edit().putBoolean("aktif", on).apply()
     }
 
-    /** Hapus riwayat sebuah chat (dipanggil saat chat dibuka/dibaca). */
-    fun lupakan(chat: String) {
+    /**
+     * Hapus riwayat sebuah chat DAN notifikasinya.
+     *
+     * Dipanggil saat chat dibuka atau dibaca dari notifikasi. Tanpa
+     * pembatalan di sini, notifikasi tetap menggantung di panel setelah
+     * pesannya sudah dibaca.
+     */
+    fun lupakan(ctx: Context, chat: String) {
         riwayat.remove(chat)
+        val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
+        runCatching { nm.cancel(chat.hashCode()) }
+        tampilkanRingkasan(ctx, nm)
     }
 
     fun perlihatkan(
@@ -90,7 +106,7 @@ object Notifikasi {
 
         val r = riwayat.getOrPut(chat) { Riwayat(judul) }
         synchronized(r) {
-            r.pesan.add(namaPengirim to teks)
+            r.pesan.add(BarisRiwayat(namaPengirim, teks, System.currentTimeMillis()))
             while (r.pesan.size > MAKS_PESAN) r.pesan.removeAt(0)
         }
 
@@ -109,7 +125,7 @@ object Notifikasi {
             Intent(ctx, PenerimaBalas::class.java).putExtra(EKSTRA_CHAT, chat),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val aksiBalas = NotificationCompat.Action.Builder(R.mipmap.ic_launcher, "Balas", niatBalas)
+        val aksiBalas = NotificationCompat.Action.Builder(R.drawable.ic_notifikasi, "Balas", niatBalas)
             .addRemoteInput(balas)
             .build()
 
@@ -121,22 +137,18 @@ object Notifikasi {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val aksiTandai = NotificationCompat.Action.Builder(
-            R.mipmap.ic_launcher, "Tandai dibaca", niatTandai,
+            R.drawable.ic_notifikasi, "Tandai dibaca", niatTandai,
         ).build()
 
         val gaya = NotificationCompat.MessagingStyle(Person.Builder().setName("Kamu").build())
         synchronized(r) {
-            r.pesan.forEach { (nama, isiPesan) ->
-                gaya.addMessage(
-                    isiPesan,
-                    System.currentTimeMillis(),
-                    Person.Builder().setName(nama).build(),
-                )
+            r.pesan.forEach { b ->
+                gaya.addMessage(b.isi, b.waktu, Person.Builder().setName(b.nama).build())
             }
         }
 
         val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notifikasi)
             .setContentTitle(judul)
             .setContentText(teks)
             .setStyle(gaya)
@@ -144,6 +156,7 @@ object Notifikasi {
             .setContentIntent(niatBuka)
             .setOnlyAlertOnce(false)
             .setGroup("pesan")
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .addAction(aksiBalas)
             .addAction(aksiTandai)
             .build()
@@ -163,19 +176,28 @@ object Notifikasi {
         isi.forEach { (_, r) ->
             synchronized(r) {
                 jumlah += r.pesan.size
-                val terakhir = r.pesan.lastOrNull()?.second.orEmpty()
+                val terakhir = r.pesan.lastOrNull()?.isi.orEmpty()
                 gaya.addLine("${r.judul}: $terakhir")
             }
         }
         gaya.setBigContentTitle("$jumlah pesan baru")
+        // Ringkasan harus bisa diketuk; tanpa ini mengetuknya tidak
+        // melakukan apa pun.
+        val niatBuka = PendingIntent.getActivity(
+            ctx, RINGKASAN_ID,
+            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notifikasi)
             .setContentTitle("$jumlah pesan baru")
             .setStyle(gaya)
             .setGroup("pesan")
             .setGroupSummary(true)
+            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setAutoCancel(true)
             .setOnlyAlertOnce(true)
+            .setContentIntent(niatBuka)
             .build()
         runCatching { nm.notify(RINGKASAN_ID, n) }
     }
@@ -192,7 +214,7 @@ class PenerimaBalas : BroadcastReceiver() {
             ?.getCharSequence(Notifikasi.KUNCI_BALAS)?.toString()?.trim().orEmpty()
         if (teks.isEmpty()) return
         Whatspett.balasCepat(chat, teks)
-        ctx.getSystemService(NotificationManager::class.java)?.cancel(chat.hashCode())
+        Notifikasi.lupakan(ctx, chat)
     }
 }
 
@@ -201,7 +223,6 @@ class PenerimaTandai : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val chat = intent.getStringExtra(Notifikasi.EKSTRA_CHAT) ?: return
         Whatspett.tandaiDibacaChat(chat)
-        Notifikasi.lupakan(chat)
-        ctx.getSystemService(NotificationManager::class.java)?.cancel(chat.hashCode())
+        Notifikasi.lupakan(ctx, chat)
     }
 }

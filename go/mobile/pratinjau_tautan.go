@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,7 +33,13 @@ var (
 // Gagal mengambil halaman bukan kesalahan pengiriman: pesan tetap
 // dikirim tanpa kartu (kembalian nil), persis seperti WhatsApp saat
 // tautan tidak bisa dibuka.
-func pratinjauTautan(teks string) *Pratinjau {
+//
+// `tunggu` membatasi berapa lama pengiriman boleh tertahan. Jembatan
+// Android menjalankan semua panggilan Go di satu coroutine, jadi
+// menunggu 6 detik di sini ikut menahan muat pesan dan kiriman lain.
+// Kalau hasilnya belum siap dalam batas itu, pesan dikirim tanpa
+// kartu dan hasil yang menyusul tetap disimpan untuk pesan berikutnya.
+func pratinjauTautan(teks string, tunggu time.Duration) *Pratinjau {
 	m := polaURL.FindString(teks)
 	if m == "" {
 		return nil
@@ -46,8 +53,61 @@ func pratinjauTautan(teks string) *Pratinjau {
 		}
 	}
 
-	klien := &http.Client{Timeout: 6 * time.Second}
-	resp, err := klien.Get(tautan)
+	selesai := muatPratinjau(tautan)
+	select {
+	case <-selesai:
+	case <-time.After(tunggu):
+	}
+	return pratinjauTersimpan(tautan)
+}
+
+// cachePratinjau menyimpan hasil per URL. Nilai nil berarti halaman
+// sudah dicoba dan tidak punya kartu (gagal/timeout), jadi tidak
+// dicoba ulang dan pengiriman berikutnya tidak tertahan.
+var cachePratinjau sync.Map
+
+// muatPratinjau memulai pengambilan satu URL, atau mengembalikan
+// kanal yang sudah berjalan kalau URL itu sedang diambil. Hasilnya
+// selalu diakhiri dengan menutup kanal.
+func muatPratinjau(tautan string) <-chan struct{} {
+	if _, ada := cachePratinjau.Load(tautan); ada {
+		tutup := make(chan struct{})
+		close(tutup)
+		return tutup
+	}
+	kanal := make(chan struct{})
+	asli, dimuat := sedangMuat.LoadOrStore(tautan, kanal)
+	if dimuat {
+		return asli.(chan struct{})
+	}
+	go func() {
+		defer close(kanal)
+		defer sedangMuat.Delete(tautan)
+		cachePratinjau.Store(tautan, ambilPratinjau(tautan))
+	}()
+	return kanal
+}
+
+// sedangMuat mencegah dua pengiriman ke URL yang sama mengunduh
+// halaman yang sama dua kali.
+var sedangMuat sync.Map
+
+func pratinjauTersimpan(tautan string) *Pratinjau {
+	v, ada := cachePratinjau.Load(tautan)
+	if !ada {
+		return nil
+	}
+	p, _ := v.(*Pratinjau)
+	return p
+}
+
+// klienPratinjau dipakai bersama supaya koneksi HTTP bisa dipakai
+// ulang; klien baru per pengiriman memaksa jabat tangan TCP+TLS baru.
+var klienPratinjau = &http.Client{Timeout: 6 * time.Second}
+
+// ambilPratinjau mengunduh halaman dan membaca judul/deskripsinya.
+func ambilPratinjau(tautan string) *Pratinjau {
+	resp, err := klienPratinjau.Get(tautan)
 	if err != nil {
 		return nil
 	}

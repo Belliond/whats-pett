@@ -306,7 +306,7 @@ func (b *Bridge) KirimTeks(chat string, teks string, konteksJSON string) (string
 	// halaman di sisi PENGIRIM, lalu menyertakannya di pesan. Tanpa
 	// ini pesan kita yang berisi tautan tampil sebagai teks gundul,
 	// sementara pesan masuk punya kartu.
-	pv := pratinjauTautan(teksKirim)
+	pv := pratinjauTautan(teksKirim, 900*time.Millisecond)
 
 	msg := &waE2E.Message{}
 	ci := konteksPesan(chat, k, tujuan)

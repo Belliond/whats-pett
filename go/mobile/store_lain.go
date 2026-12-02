@@ -686,20 +686,28 @@ func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
 }
 
 // pindahkanSematLama menyalin isi tabel `semat` versi lama (satu
-// sematan per percakapan) ke `semat_pesan`. Tabel lama hanya ada di
-// basis data yang dibuat sebelum sematan berganda; kalau tidak ada,
-// fungsi ini tidak melakukan apa pun.
+// sematan per percakapan) ke `semat_pesan`, SEKALI saja. Tanpa
+// penanda, sematan yang sudah dilepas pengguna akan muncul lagi
+// setiap aplikasi dibuka, karena tabel lama tidak pernah dihapus.
 func (s *Store) pindahkanSematLama() error {
+	const kunci = "semat_lama_dipindah"
+	if s.bacaSetelan(kunci, "") == "1" {
+		return nil
+	}
 	var n int
 	err := s.db.QueryRow(
 		`select count(*) from sqlite_master where type = 'table' and name = 'semat'`).Scan(&n)
-	if err != nil || n == 0 {
+	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
-		insert or ignore into semat_pesan (chat_jid, pesan_id, waktu)
-		select chat_jid, pesan_id, waktu from semat where pesan_id <> ''`)
-	return err
+	if n > 0 {
+		if _, err := s.db.Exec(`
+			insert or ignore into semat_pesan (chat_jid, pesan_id, waktu)
+			select chat_jid, pesan_id, waktu from semat where pesan_id <> ''`); err != nil {
+			return err
+		}
+	}
+	return s.tulisSetelan(kunci, "1")
 }
 
 // simpanSemat mencatat pesan yang tersemat di sebuah percakapan.

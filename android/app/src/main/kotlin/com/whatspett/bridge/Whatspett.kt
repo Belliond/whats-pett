@@ -426,6 +426,9 @@ object Whatspett : Listener {
      */
     private var konteksApp: android.content.Context? = null
 
+    /** Pencarian yang sedang berjalan; dibatalkan saat kueri berubah. */
+    private var pekerjaanCari: Job? = null
+
     /** Apakah proses ini build debug (dipakai untuk fitur berisiko). */
     private fun buildDebug(): Boolean {
         val info = konteksApp?.applicationInfo ?: return false
@@ -684,7 +687,7 @@ object Whatspett : Listener {
             )
         }
         muatPesan(jid)
-        Notifikasi.lupakan(jid)
+        konteksApp?.let { Notifikasi.lupakan(it, jid) }
         // Menandai dibaca sekaligus memberi tahu server; kalau
         // gagal (mis. offline) tidak perlu mengganggu pengguna.
         scope.launch {
@@ -1610,11 +1613,17 @@ object Whatspett : Listener {
     fun cariPesan(kueri: String) {
         val b = jembatan ?: return
         val q = kueri.trim()
+        // Setiap ketukan membatalkan pencarian sebelumnya. Tanpa ini,
+        // mengetik cepat memunculkan kueri lama di antrean jembatan
+        // dan hasil yang tampil bisa milik ketukan yang tertinggal.
+        pekerjaanCari?.cancel()
         if (q.isEmpty()) {
             _keadaan.value = _keadaan.value.copy(hasilCari = emptyList(), cariKueri = "")
             return
         }
-        scope.launch {
+        pekerjaanCari = scope.launch {
+            // Jeda singkat: tunggu sampai orang berhenti mengetik.
+            delay(220)
             val hasil = runCatching {
                 json.decodeFromString<List<Pesan>>(b.cariPesan(q, 100))
             }

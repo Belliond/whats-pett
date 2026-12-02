@@ -4659,7 +4659,8 @@ private fun Percakapan(
         // Cari pesan di dalam percakapan ini. Dulu pencarian hanya ada
         // di Beranda (lintas chat), jadi untuk menemukan satu kalimat
         // di chat yang sedang dibuka orang harus keluar dulu.
-        var cariChat by remember(jid) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+        // Memakai `cariChat` milik fungsi ini; dulu ada deklarasi kedua
+        // di sini yang membayangi, sehingga kotak cari tak pernah muncul.
         if (cariChat != null) {
             val kueri = cariChat.orEmpty()
             val hasil = remember(kueri, baris) {

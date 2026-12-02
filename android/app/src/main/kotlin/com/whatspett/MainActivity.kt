@@ -48,8 +48,9 @@ class MainActivity : ComponentActivity() {
     LayananTetap.mulai(this)
 
     // Setelan "Unduh otomatis: hanya Wi-Fi" butuh tahu jenis jaringan
-    // yang sedang dipakai. Diperbarui setiap kali jaringan berubah.
-    pasangPemantauJaringan()
+    // yang sedang dipakai. Diperbarui setiap kali jaringan berubah,
+    // dari sini dan dari LayananTetap (pasang hanya terpasang sekali).
+    Jaringan.pasang(this)
 
     // Latarnya selalu gelap, jadi ikon bilah sistem selalu terang.
     enableEdgeToEdge(
@@ -68,30 +69,7 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  /**
-   * Memantau jenis jaringan dan meneruskannya ke mesin Go, supaya
-   * setelan "Unduh otomatis: hanya Wi-Fi" bisa bekerja. Callback
-   * pertama datang langsung, jadi nilai awalnya tidak menunggu.
-   */
-  private fun pasangPemantauJaringan() {
-    val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
-    val kabar = object : android.net.ConnectivityManager.NetworkCallback() {
-      override fun onCapabilitiesChanged(
-        jaringan: android.net.Network,
-        kemampuan: android.net.NetworkCapabilities,
-      ) {
-        Whatspett.aturJaringanWifi(kemampuan.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI))
-      }
-
-      override fun onLost(jaringan: android.net.Network) {
-        Whatspett.aturJaringanWifi(false)
-      }
-    }
-    runCatching {
-      cm.registerDefaultNetworkCallback(kabar)
-    }
-  }
-
+  /** Terpasang di [onCreate]; lihat [Jaringan]. */
   /**
    * Kunci aplikasi memakai konfirmasi PIN/pola perangkat bawaan
    * Android — tanpa pustaka tambahan dan tanpa menyimpan rahasia

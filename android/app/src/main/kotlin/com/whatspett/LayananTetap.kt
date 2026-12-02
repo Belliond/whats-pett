@@ -49,6 +49,11 @@ class LayananTetap : Service() {
             Whatspett.mulai(Whatspett.dataDirAktif(applicationContext), applicationContext)
         }
 
+        // Layanan inilah yang hidup saat aplikasi ditutup; pemantau
+        // jaringan harus terpasang di sini juga supaya setelan
+        // "Unduh otomatis: Hanya Wi-Fi" tetap bekerja.
+        Jaringan.pasang(this)
+
         val kanal = "whatspett"
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
