@@ -44,9 +44,23 @@ const (
 
 // ==== Store: daftar chat aktif =====================================
 
+// autoBalasAktif mencari semua bentuk JID orang yang sama (nomor dan
+// LID). Pesan masuk sering datang sebagai LID, sedangkan sakelar di UI
+// menyimpan JID baris chat; tanpa penggabungan ini balasan otomatis
+// menyala di layar tetapi tidak pernah jalan.
 func (s *Store) autoBalasAktif(jid string) bool {
+	jids := s.jidGabungan(jid)
+	if len(jids) == 0 {
+		return false
+	}
+	args := make([]any, 0, len(jids))
+	for _, j := range jids {
+		args = append(args, j)
+	}
 	var n int
-	err := s.db.QueryRow(`select count(*) from auto_balas where chat_jid = ?`, jid).Scan(&n)
+	err := s.db.QueryRow(
+		`select count(*) from auto_balas where chat_jid in (`+tandaTanya(len(jids))+`)`,
+		args...).Scan(&n)
 	return err == nil && n > 0
 }
 
@@ -54,9 +68,22 @@ func (s *Store) aturAutoBalas(jid string, on bool) error {
 	if strings.TrimSpace(jid) == "" {
 		return errors.New("chat kosong")
 	}
-	if !on {
-		_, err := s.db.Exec(`delete from auto_balas where chat_jid = ?`, jid)
+	// Semua bentuk JID orang yang sama adalah SATU sakelar: mematikan
+	// dari baris nomor ikut mematikan baris LID, dan sebaliknya.
+	jids := s.jidGabungan(jid)
+	if len(jids) == 0 {
+		jids = []string{jid}
+	}
+	args := make([]any, 0, len(jids)+1)
+	for _, j := range jids {
+		args = append(args, j)
+	}
+	if _, err := s.db.Exec(
+		`delete from auto_balas where chat_jid in (`+tandaTanya(len(jids))+`)`, args...); err != nil {
 		return err
+	}
+	if !on {
+		return nil
 	}
 	_, err := s.db.Exec(
 		`insert into auto_balas (chat_jid, dibuat) values (?, ?)
@@ -86,12 +113,12 @@ func (s *Store) daftarAutoBalas() ([]string, error) {
 
 // SetelanAI adalah bentuk yang dibaca/ditulis Android lewat JSON.
 type SetelanAI struct {
-	URL           string `json:"url"`
-	Model         string `json:"model"`
-	Nama          string `json:"nama"`
-	Gaya          string `json:"gaya"`
-	Status        string `json:"status"`
-	KunciTerpasang bool  `json:"kunciTerpasang"`
+	URL            string `json:"url"`
+	Model          string `json:"model"`
+	Nama           string `json:"nama"`
+	Gaya           string `json:"gaya"`
+	Status         string `json:"status"`
+	KunciTerpasang bool   `json:"kunciTerpasang"`
 }
 
 func (b *Bridge) setelanAI() SetelanAI {

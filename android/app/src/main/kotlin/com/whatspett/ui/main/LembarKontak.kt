@@ -171,7 +171,11 @@ internal fun LembarInfoKontak(
                         .height((((isi.size + 2) / 3) * 92).coerceAtMost(276).dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
-                    userScrollEnabled = false,
+                    // Tinggi dikunci supaya tidak bentrok dengan gulir
+                    // lembar induk, jadi grid-nya sendiri yang digulir.
+                    // Dulu `false`: media ke-10 dan seterusnya tidak
+                    // bisa dijangkau sama sekali.
+                    userScrollEnabled = true,
                 ) {
                     items(isi, key = { it.id }) { p -> PetakMedia(p, onKetuk = { onKeMedia(p) }) }
                 }

@@ -39,6 +39,36 @@ func TestAutoBalasAktifPerChat(t *testing.T) {
 	}
 }
 
+func TestAutoBalasMenyeberangLIDdanNomor(t *testing.T) {
+	st := storeUji(t)
+	lid := "100046985023550@lid"
+	pn := "6283160798930@s.whatsapp.net"
+	if err := st.simpanPasanganLID(lid, pn, "pesan"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	// Sakelar disimpan dari baris nomor, pesan masuk datang sebagai LID.
+	if err := st.aturAutoBalas(pn, true); err != nil {
+		t.Fatal(err)
+	}
+	if !st.autoBalasAktif(lid) {
+		t.Fatal("balasan otomatis harus aktif untuk LID pasangannya")
+	}
+	// Mematikan dari LID ikut mematikan baris nomor.
+	if err := st.aturAutoBalas(lid, false); err != nil {
+		t.Fatal(err)
+	}
+	if st.autoBalasAktif(pn) {
+		t.Fatal("baris nomor seharusnya ikut mati")
+	}
+	// Menyalakan dari dua bentuk tidak menggandakan baris.
+	_ = st.aturAutoBalas(pn, true)
+	_ = st.aturAutoBalas(lid, true)
+	daftar, err := st.daftarAutoBalas()
+	if err != nil || len(daftar) != 1 {
+		t.Fatalf("daftarAutoBalas: %v (%d)", err, len(daftar))
+	}
+}
+
 func TestPromptAIMemuatStatusDanNama(t *testing.T) {
 	st := storeUji(t)
 	chat := "628111@s.whatsapp.net"

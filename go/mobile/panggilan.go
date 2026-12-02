@@ -123,7 +123,10 @@ func (b *Bridge) tanganiTawaranPanggilan(v *events.CallOffer) {
 	if err := b.store.simpanPanggilan(p); err != nil {
 		b.catatGalat("simpan panggilan: " + pesanGalat(err))
 	}
-	b.emitUpdate(p.JID)
+	// JID kosong: UI memuat ulang riwayat panggilan. Kalau memakai p.JID
+	// (percakapan), tab Panggilan tidak ikut menyegarkan dan panggilan
+	// yang masih berdering tidak muncul sampai ditutup.
+	b.emitUpdate("")
 }
 
 // tanganiPanggilanDiterima menandai panggilan yang diangkat
