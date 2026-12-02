@@ -48,6 +48,11 @@ val IkonSalin: ImageVector by lazy {
     ikon("M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z")
 }
 
+/** Balas (reply) untuk umpan balik geser pada gelembung. */
+val IkonBalas: ImageVector by lazy {
+    ikon("M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z")
+}
+
 /** Semat (push_pin) untuk spanduk pesan tersemat. */
 val IkonSemat: ImageVector by lazy {
     ikon("M14 4v5c0 1.12.37 2.16 1 3H9c.65-.86 1-1.9 1-3V4h4m3-2H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3V4h1c.55 0 1-.45 1-1s-.45-1-1-1z")

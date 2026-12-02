@@ -154,6 +154,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
@@ -5952,6 +5955,10 @@ private fun Gelembung(
         else -> W_Langit
     }
     var geser by remember(p.id) { mutableStateOf(0f) }
+    // Getaran sekali saat geseran melewati ambang balas: tanda bahwa
+    // melepas jari sekarang akan membalas pesan ini.
+    var sudahGetar by remember(p.id) { mutableStateOf(false) }
+    val haptik = LocalHapticFeedback.current
     // Sorotan sesaat setelah lompat dari kutipan: muncul langsung,
     // lalu memudar.
     val alfaSorot by animateFloatAsState(
@@ -6020,13 +6027,37 @@ private fun Gelembung(
                     onDragEnd = {
                         if (geser > 60.dp.toPx()) onBalasCepat()
                         geser = 0f
+                        sudahGetar = false
                     },
-                    onDragCancel = { geser = 0f },
-                ) { _, d -> geser = (geser + d).coerceIn(0f, 96.dp.toPx()) }
+                    onDragCancel = {
+                        geser = 0f
+                        sudahGetar = false
+                    },
+                ) { _, d ->
+                    geser = (geser + d).coerceIn(0f, 96.dp.toPx())
+                    val lewat = geser > 60.dp.toPx()
+                    if (lewat && !sudahGetar) {
+                        haptik.performHapticFeedback(HapticFeedbackType.LongPress)
+                    }
+                    sudahGetar = lewat
+                }
             },
         horizontalArrangement = if (sendiri) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.Top,
     ) {
+        // Panah balas muncul dan menguat seiring geseran, seperti
+        // WhatsApp. Tanpa ini geseran tidak memberi umpan balik apa
+        // pun sampai jari dilepas.
+        if (geser > 0f) {
+            Icon(
+                IkonBalas,
+                contentDescription = null,
+                tint = W_Langit.copy(alpha = (geser / 220f).coerceIn(0f, 1f)),
+                modifier = Modifier
+                    .padding(top = 10.dp, start = 6.dp)
+                    .size(18.dp),
+            )
+        }
         if (grup && !sendiri) {
             // Avatar hanya pada pesan pertama satu rentetan, seperti
             // WhatsApp. Pesan lanjutan tetap diberi ruang agar rata.
@@ -6663,6 +6694,11 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
     }
 
     val fraksi = if (total > 0) (pos.toFloat() / total).coerceIn(0f, 1f) else 0f
+    // Posisi pratinjau selama jari menggeser gelombang; -1 = tidak
+    // sedang menggeser. Menggeser lalu melepas langsung melompat ke
+    // posisi itu, seperti scrubbing WhatsApp.
+    var tarik by remember(p.id) { mutableStateOf(-1f) }
+    val fraksiTampil = if (tarik >= 0f) tarik else fraksi
     val detik: Long = if (total > 0) total / 1000L else p.durasi
     val sekarang = if (pos > 0) pos / 1000L else 0L
 
@@ -6716,6 +6752,22 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
                     .pointerInput(p.id, total) {
                         detectTapGestures { o -> lompatKe(o.x / size.width.toFloat()) }
                     }
+                    .pointerInput(p.id, total) {
+                        // Geser jari di gelombang = scrubbing. Dulu hanya
+                        // ketukan satu titik yang bisa melompat.
+                        detectHorizontalDragGestures(
+                            onDragStart = { o ->
+                                tarik = (o.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            },
+                            onDragEnd = {
+                                lompatKe(tarik)
+                                tarik = -1f
+                            },
+                            onDragCancel = { tarik = -1f },
+                        ) { change, _ ->
+                            tarik = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                        }
+                    }
                     .drawBehind {
                         val n = amplitudo.size
                         val jarak = size.width / n
@@ -6723,7 +6775,7 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
                         for (i in 0 until n) {
                             val x = jarak * i + jarak / 2f
                             val h = size.height * amplitudo[i]
-                            val warna = if ((i + 1f) / n <= fraksi) warnaTeks
+                            val warna = if ((i + 1f) / n <= fraksiTampil) warnaTeks
                             else warnaTeks.copy(alpha = 0.30f)
                             drawLine(
                                 color = warna,
@@ -7428,12 +7480,13 @@ private fun BingkaiMedia(
     if (ptv) {
         Column(horizontalAlignment = Alignment.End) {
             Row(verticalAlignment = Alignment.Bottom) {
+                // Video bulat mengurus ketukannya sendiri (putar/jeda);
+                // menekan lama tetap membuka menu pilih seperti media lain.
                 Box(
                     Modifier
                         .size(lebar, tinggi)
-                        .clip(CircleShape)
-                        .combinedClickable(onClick = onBukaPenuh, onLongClick = onPilih),
-                ) { isi() }
+                        .clip(CircleShape),
+                ) { VideoBulat(p.mediaBerkas, b, onPilih) }
                 if (p.teks.isEmpty()) {
                     Spacer(Modifier.width(6.dp))
                     BarisMeta(p, sendiri)
@@ -7481,8 +7534,120 @@ private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar:
 }
 
 /**
- * Pemutar video tanpa suara yang berulang sendiri, untuk GIF dan
- * video bulat yang berjalan di tempat.
+ * Video bulat (video note) seperti WhatsApp: poster dulu, ketuk untuk
+ * memutar DENGAN suara, ketuk lagi untuk jeda, dan cincin progres
+ * mengelilingi lingkarannya.
+ *
+ * Dulu video bulat diputar otomatis tanpa suara dan berulang terus
+ * (meniru GIF): boros baterai, tidak bisa dijeda, dan suaranya tidak
+ * pernah terdengar walaupun rekamannya bersuara.
+ */
+@Composable
+private fun VideoBulat(berkas: String, poster: ImageBitmap?, onPilih: () -> Unit) {
+    var pemutar by remember(berkas) { mutableStateOf<MediaPlayer?>(null) }
+    var jalan by remember(berkas) { mutableStateOf(false) }
+    var posisi by remember(berkas) { mutableIntStateOf(0) }
+    var total by remember(berkas) { mutableIntStateOf(0) }
+
+    fun putarJeda() {
+        val ada = pemutar
+        if (ada == null) {
+            val baru = MediaPlayer()
+            runCatching {
+                baru.setDataSource(berkas)
+                baru.setOnPreparedListener {
+                    total = it.duration
+                    it.start()
+                    jalan = true
+                }
+                baru.setOnCompletionListener {
+                    jalan = false
+                    posisi = 0
+                    runCatching { it.seekTo(0) }
+                }
+                baru.prepareAsync()
+            }.onFailure { runCatching { baru.release() } }
+            pemutar = baru
+            return
+        }
+        if (jalan) {
+            runCatching { ada.pause() }
+            jalan = false
+        } else {
+            runCatching { ada.start() }
+            jalan = true
+        }
+    }
+
+    DisposableEffect(berkas) {
+        onDispose {
+            runCatching { pemutar?.release() }
+            pemutar = null
+        }
+    }
+    LaunchedEffect(jalan, berkas) {
+        while (jalan) {
+            posisi = runCatching { pemutar?.currentPosition ?: 0 }.getOrDefault(0)
+            delay(80)
+        }
+    }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF22303C))
+            .combinedClickable(onClick = { putarJeda() }, onLongClick = onPilih),
+    ) {
+        if (poster != null) {
+            Image(
+                bitmap = poster,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val tebal = 4.dp.toPx()
+                    val r = size.minDimension / 2f - tebal / 2f
+                    drawCircle(Color(0x55FFFFFF), radius = r, style = Stroke(tebal))
+                    val f = if (total > 0) posisi.toFloat() / total else 0f
+                    if (f > 0f) {
+                        drawArc(
+                            color = Color.White,
+                            startAngle = -90f,
+                            sweepAngle = 360f * f,
+                            useCenter = false,
+                            topLeft = Offset(center.x - r, center.y - r),
+                            size = Size(r * 2, r * 2),
+                            style = Stroke(tebal, cap = StrokeCap.Round),
+                        )
+                    }
+                },
+        )
+        if (!jalan) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .size(44.dp)
+                    .background(Color(0x66000000), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    IkonPutar,
+                    contentDescription = "Putar video bulat",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Pemutar video tanpa suara yang berulang sendiri, untuk GIF.
  */
 @Composable
 private fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
