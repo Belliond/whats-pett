@@ -1,6 +1,8 @@
 package mobile
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -170,7 +172,7 @@ func TestJangkarRiwayatMemilihPesanLebihBaru(t *testing.T) {
 	st := storeUji(t)
 	for i, id := range []string{"m1", "m2", "m3"} {
 		_, _ = st.simpanPesan(Pesan{
-			ChatJID: "c", ID: id, Jenis: "stiker", Waktu: int64(i + 1) * 1000,
+			ChatJID: "c", ID: id, Jenis: "stiker", Waktu: int64(i+1) * 1000,
 		}, false)
 	}
 
@@ -285,5 +287,41 @@ func TestJenisMediaWhatsmeowStiker(t *testing.T) {
 	}
 	if got := jenisMediaWhatsmeow("entah"); got != "" {
 		t.Fatalf("jenis tak dikenal = %q, mau kosong", got)
+	}
+}
+
+// Suara stiker dicari lewat JID yang dikirim UI. Kalau barisnya
+// tersimpan di JID pasangan (LID), dulu hasilnya "pesan tidak
+// ditemukan"; sekarang harus ketemu dan mengembalikan berkas yang ada.
+func TestUnduhSuaraStikerJIDPasangan(t *testing.T) {
+	st := storeUji(t)
+	b := &Bridge{store: st, dataDir: t.TempDir()}
+	const lid = "1234567890@lid"
+	const pn = "628111222333@s.whatsapp.net"
+	if err := st.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	if _, err := st.simpanPesan(Pesan{
+		ChatJID: lid, ID: "m1", Jenis: "stiker", AudioMime: "audio/ogg", Waktu: 1,
+	}, false); err != nil {
+		t.Fatalf("simpanPesan: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(b.dataDir, "media"), 0o755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	nama := "m1_suara.ogg"
+	if err := os.WriteFile(filepath.Join(b.dataDir, "media", nama), []byte("audio"), 0o600); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := st.setAudioStiker(lid, "m1", "audio/ogg", nama); err != nil {
+		t.Fatalf("setAudioStiker: %v", err)
+	}
+
+	got, err := b.UnduhSuaraStiker(pn, "m1")
+	if err != nil {
+		t.Fatalf("UnduhSuaraStiker lewat JID nomor: %v", err)
+	}
+	if got != nama {
+		t.Fatalf("nama berkas = %q, mau %q", got, nama)
 	}
 }

@@ -713,24 +713,46 @@ func (s *Store) pindahkanSematLama() error {
 // simpanSemat mencatat pesan yang tersemat di sebuah percakapan.
 // WhatsApp mengizinkan sampai tiga sematan sekaligus, jadi yang
 // keempat mendorong sematan tertua keluar.
+//
+// Batas tiga itu berlaku untuk SEMUA bentuk JID satu orang. Percakapan
+// yang sama bisa tersimpan sebagai nomor dan LID; tanpa penggabungan,
+// satu pesan bisa punya dua baris sematan dan sematan lama muncul lagi
+// setelah yang baru dilepas.
 func (s *Store) simpanSemat(chat, id string) error {
+	jids := s.jidGabungan(chat)
+	if len(jids) == 0 {
+		jids = []string{chat}
+	}
+	in := tandaTanya(len(jids))
+	args := make([]any, 0, len(jids))
+	for _, j := range jids {
+		args = append(args, j)
+	}
+
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
+	// Satu pesan hanya boleh punya satu baris sematan.
+	if _, err := tx.Exec(
+		`delete from semat_pesan where pesan_id = ? and chat_jid in (`+in+`)`,
+		append([]any{id}, args...)...); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(`
 		insert into semat_pesan (chat_jid, pesan_id, waktu) values (?, ?, ?)
 		on conflict(chat_jid, pesan_id) do update set waktu = excluded.waktu`,
 		chat, id, sekar()); err != nil {
 		return err
 	}
+	// Sisakan tiga sematan terbaru lintas JID.
 	if _, err := tx.Exec(`
 		delete from semat_pesan
-		 where chat_jid = ? and pesan_id not in (
+		 where chat_jid in (`+in+`) and pesan_id not in (
 			select pesan_id from semat_pesan
-			 where chat_jid = ? order by waktu desc, rowid desc limit 3)`,
-		chat, chat); err != nil {
+			 where chat_jid in (`+in+`) order by waktu desc, rowid desc limit 3)`,
+		append(append([]any{}, args...), args...)...); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -738,13 +760,26 @@ func (s *Store) simpanSemat(chat, id string) error {
 
 // hapusSemat melepas satu sematan. id kosong melepas semuanya,
 // misalnya saat pesan induknya dihapus.
+//
+// Sematan dicari di semua bentuk JID percakapan, karena semat yang
+// dulu tersimpan di LID harus ikut lepas saat dilepas dari JID nomor.
 func (s *Store) hapusSemat(chat, id string) error {
+	jids := s.jidGabungan(chat)
+	if len(jids) == 0 {
+		jids = []string{chat}
+	}
+	in := tandaTanya(len(jids))
+	args := make([]any, 0, len(jids)+1)
+	for _, j := range jids {
+		args = append(args, j)
+	}
 	if id == "" {
-		_, err := s.db.Exec(`delete from semat_pesan where chat_jid = ?`, chat)
+		_, err := s.db.Exec(`delete from semat_pesan where chat_jid in (`+in+`)`, args...)
 		return err
 	}
 	_, err := s.db.Exec(
-		`delete from semat_pesan where chat_jid = ? and pesan_id = ?`, chat, id)
+		`delete from semat_pesan where chat_jid in (`+in+`) and pesan_id = ?`,
+		append(args, id)...)
 	return err
 }
 
@@ -764,6 +799,51 @@ func (s *Store) daftarSemat(chat string) []string {
 			return hasil
 		}
 		hasil = append(hasil, id)
+	}
+	return hasil
+}
+
+// sematLengkap adalah satu sematan beserta JID tempat pesannya benar-
+// benar tersimpan.
+type sematLengkap struct {
+	ChatJID string
+	ID      string
+}
+
+// daftarSematGabungan menggabungkan sematan dari semua bentuk JID satu
+// percakapan, terbaru dulu, tanpa duplikat, dan paling banyak tiga —
+// sama seperti WhatsApp.
+func (s *Store) daftarSematGabungan(jids []string) []sematLengkap {
+	if len(jids) == 0 {
+		return nil
+	}
+	args := make([]any, 0, len(jids))
+	for _, j := range jids {
+		args = append(args, j)
+	}
+	rows, err := s.db.Query(
+		`select chat_jid, pesan_id from semat_pesan
+		  where chat_jid in (`+tandaTanya(len(jids))+`)
+		  order by waktu desc, rowid desc`, args...)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	terlihat := map[string]bool{}
+	hasil := make([]sematLengkap, 0, 3)
+	for rows.Next() {
+		var t sematLengkap
+		if err := rows.Scan(&t.ChatJID, &t.ID); err != nil {
+			return hasil
+		}
+		if terlihat[t.ID] {
+			continue
+		}
+		terlihat[t.ID] = true
+		hasil = append(hasil, t)
+		if len(hasil) == 3 {
+			break
+		}
 	}
 	return hasil
 }

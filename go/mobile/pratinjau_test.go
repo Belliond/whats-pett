@@ -1,6 +1,10 @@
 package mobile
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
 
 // Kartu pratinjau tautan disimpan dan dibaca kembali utuh, dan
 // hilang dari tampilan saat pesannya dihapus.
@@ -48,5 +52,58 @@ func TestPratinjauKosong(t *testing.T) {
 	}
 	if pratinjauTeks(&Pratinjau{}) != nil {
 		t.Fatal("pratinjau kosong seharusnya jadi NULL")
+	}
+}
+
+// Banyak situs menulis <meta content="..." property="og:title">, bukan
+// urutan sebaliknya. Keduanya harus terbaca; dulu hanya urutan
+// property-dulu yang cocok sehingga kartunya kosong.
+func TestPratinjauMetaUrutanAtribut(t *testing.T) {
+	halaman := `<html><head>
+		<meta content="Judul Terbalik" property="og:title">
+		<meta content="Deskripsi Terbalik" property="og:description">
+	</head></html>`
+	if got := ambilMeta(polaOGJudul, halaman); got != "Judul Terbalik" {
+		t.Fatalf("judul tidak terbaca: %q", got)
+	}
+	if got := ambilMeta(polaOGDeskripsi, halaman); got != "Deskripsi Terbalik" {
+		t.Fatalf("deskripsi tidak terbaca: %q", got)
+	}
+
+	halaman = `<meta property="og:title" content="Judul Normal">`
+	if got := ambilMeta(polaOGJudul, halaman); got != "Judul Normal" {
+		t.Fatalf("urutan normal rusak: %q", got)
+	}
+}
+
+// Potongan deskripsi tidak boleh membelah emoji: hasilnya harus tetap
+// UTF-8 sah dan tidak melewati batas 200 byte.
+func TestPratinjauPotongDiBatasRune(t *testing.T) {
+	isi := `<meta property="og:description" content="` +
+		strings.Repeat("a", 199) + "🎉" + strings.Repeat("b", 50) + `">`
+	got := ambilMeta(polaOGDeskripsi, isi)
+	if !utf8.ValidString(got) {
+		t.Fatalf("teks rusak (UTF-8 tidak sah): %q", got)
+	}
+	if len(got) > 200 {
+		t.Fatalf("deskripsi belum dipotong: %d byte", len(got))
+	}
+}
+
+// Tanda baca kalimat dibuang, tetapi kurung tutup milik tautan sendiri
+// (mis. judul Wikipedia berkurung) dipertahankan.
+func TestRapikanTautan(t *testing.T) {
+	kasus := map[string]string{
+		"https://contoh.id/berita.":                   "https://contoh.id/berita",
+		"https://contoh.id/hal?x=1,":                  "https://contoh.id/hal?x=1",
+		"https://id.wikipedia.org/wiki/Budi_(film)":   "https://id.wikipedia.org/wiki/Budi_(film)",
+		"https://id.wikipedia.org/wiki/Budi_(film)).": "https://id.wikipedia.org/wiki/Budi_(film)",
+		`https://contoh.id/"`:                         "https://contoh.id/",
+		"https://contoh.id/a?b=(1)":                   "https://contoh.id/a?b=(1)",
+	}
+	for masuk, harap := range kasus {
+		if got := rapikanTautan(masuk); got != harap {
+			t.Errorf("rapikanTautan(%q) = %q, harap %q", masuk, got, harap)
+		}
 	}
 }

@@ -498,7 +498,10 @@ func (b *Bridge) UnduhSuaraStiker(chat, id string) (string, error) {
 	if chat == "" || id == "" {
 		return "", errors.New("percakapan atau pesan tidak disebutkan")
 	}
-	p, err := b.store.ambilSatuPesan(chat, id)
+	// UI mengirim JID percakapan yang tampil; barisnya bisa tersimpan di
+	// JID pasangannya (LID), seperti pada UnduhMedia.
+	jid := b.jidPesan(chat, id)
+	p, err := b.store.ambilSatuPesan(jid, id)
 	if err != nil {
 		return "", fmt.Errorf("pesan tidak ditemukan: %w", err)
 	}
@@ -511,12 +514,18 @@ func (b *Bridge) UnduhSuaraStiker(chat, id string) (string, error) {
 		}
 	}
 	b.unduhAudioStiker(p, nil)
-	p, err = b.store.ambilSatuPesan(chat, id)
+	p, err = b.store.ambilSatuPesan(jid, id)
 	if err != nil {
 		return "", fmt.Errorf("pesan tidak ditemukan: %w", err)
 	}
 	if p.AudioStiker == "" {
 		return "", errors.New("suara stiker belum bisa diunduh")
+	}
+	if _, err := os.Stat(filepath.Join(b.dataDir, "media", p.AudioStiker)); err != nil {
+		// Nama lama menunjuk berkas yang sudah tidak ada; jangan
+		// dilaporkan berhasil, nanti pemutarnya gagal membuka berkas.
+		_ = b.store.setAudioStiker(jid, id, p.AudioMime, "")
+		return "", errors.New("berkas suara stiker tidak ditemukan")
 	}
 	return p.AudioStiker, nil
 }

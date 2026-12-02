@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // polaURL menemukan tautan pertama di dalam teks biasa. Sengaja tidak
@@ -18,12 +19,26 @@ var polaURL = regexp.MustCompile(`https?://[^\s<>"]+`)
 // polaOGJudul, polaOGDeskripsi, dan kawan-kawannya membaca judul dan
 // deskripsi halaman. WhatsApp memakai keduanya sebagai isi kartu
 // pratinjau, jadi urutannya sama: Open Graph dulu, <title> cadangan.
+//
+// Urutan atribut di dalam <meta> tidak baku: sebagian situs menulis
+// property dulu baru content, sebagian sebaliknya. Keduanya harus
+// terbaca, kalau tidak kartunya kosong padahal halamannya punya judul.
 var (
-	polaOGJudul     = regexp.MustCompile(`(?is)<meta[^>]+property=["']og:title["'][^>]*content=["']([^"']*)`)
-	polaOGDeskripsi = regexp.MustCompile(`(?is)<meta[^>]+property=["']og:description["'][^>]*content=["']([^"']*)`)
+	polaOGJudul     = polaMeta("property", "og:title")
+	polaOGDeskripsi = polaMeta("property", "og:description")
 	polaJudul       = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
-	polaDeskripsi   = regexp.MustCompile(`(?is)<meta[^>]+name=["']description["'][^>]*content=["']([^"']*)`)
+	polaDeskripsi   = polaMeta("name", "description")
 )
+
+// polaMeta membuat pola yang menerima kedua urutan atribut:
+// `<meta property="og:title" content="...">` dan
+// `<meta content="..." property="og:title">`.
+func polaMeta(atribut, nilai string) *regexp.Regexp {
+	n := regexp.QuoteMeta(nilai)
+	return regexp.MustCompile(
+		`(?is)<meta[^>]*` + atribut + `=["']` + n + `["'][^>]*content=["']([^"']*)` +
+			`|<meta[^>]*content=["']([^"']*)[^>]*` + atribut + `=["']` + n + `["']`)
+}
 
 // pratinjauTautan mengambil judul dan deskripsi halaman yang ditautkan
 // di teks. Ini yang membuat pesan keluaran tampil sama seperti
@@ -44,7 +59,7 @@ func pratinjauTautan(teks string, tunggu time.Duration) *Pratinjau {
 	if m == "" {
 		return nil
 	}
-	tautan := strings.TrimRight(m, ".,;:!?)]}'\"")
+	tautan := rapikanTautan(m)
 	// Alamat gambar/berkas tidak punya kartu pratinjau.
 	rendah := strings.ToLower(strings.SplitN(tautan, "?", 2)[0])
 	for _, akhiran := range []string{".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".mp3", ".pdf", ".zip", ".apk"} {
@@ -59,6 +74,31 @@ func pratinjauTautan(teks string, tunggu time.Duration) *Pratinjau {
 	case <-time.After(tunggu):
 	}
 	return pratinjauTersimpan(tautan)
+}
+
+// rapikanTautan membuang tanda baca kalimat yang ikut tertangkap.
+//
+// Kurung tutup hanya dibuang kalau kurung bukanya tidak ikut
+// tertangkap, supaya tautan seperti
+// "https://id.wikipedia.org/wiki/Budi_(film)" tetap utuh.
+func rapikanTautan(s string) string {
+	pasangan := map[byte]byte{')': '(', ']': '[', '}': '{'}
+	for len(s) > 0 {
+		c := s[len(s)-1]
+		switch c {
+		case '.', ',', ';', ':', '!', '?', '\'', '"':
+			s = s[:len(s)-1]
+		case ')', ']', '}':
+			buka := pasangan[c]
+			if strings.Count(s, string(buka)) >= strings.Count(s, string(c)) {
+				return s
+			}
+			s = s[:len(s)-1]
+		default:
+			return s
+		}
+	}
+	return s
 }
 
 // cachePratinjau menyimpan hasil per URL. Nilai nil berarti halaman
@@ -107,7 +147,17 @@ var klienPratinjau = &http.Client{Timeout: 6 * time.Second}
 
 // ambilPratinjau mengunduh halaman dan membaca judul/deskripsinya.
 func ambilPratinjau(tautan string) *Pratinjau {
-	resp, err := klienPratinjau.Get(tautan)
+	req, err := http.NewRequest(http.MethodGet, tautan, nil)
+	if err != nil {
+		return nil
+	}
+	// Banyak situs menolak permintaan tanpa User-Agent yang wajar,
+	// jadi kartunya tidak pernah muncul walaupun halamannya normal.
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Linux; Android 14; WhatsPett) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+	req.Header.Set("Accept-Language", "id,en;q=0.8")
+
+	resp, err := klienPratinjau.Do(req)
 	if err != nil {
 		return nil
 	}
@@ -139,13 +189,26 @@ func ambilPratinjau(tautan string) *Pratinjau {
 
 func ambilMeta(pola *regexp.Regexp, isi string) string {
 	m := pola.FindStringSubmatch(isi)
-	if len(m) < 2 {
-		return ""
+	for _, g := range m[1:] {
+		nilai := strings.TrimSpace(html.UnescapeString(g))
+		nilai = strings.Join(strings.Fields(nilai), " ")
+		if nilai == "" {
+			continue
+		}
+		// Potong di batas huruf, bukan di tengah byte: memotong byte
+		// bisa membelah emoji dan membuat teksnya rusak.
+		if len(nilai) > 200 {
+			nilai = strings.TrimSpace(nilai[:batasRune(nilai, 200)])
+		}
+		return nilai
 	}
-	nilai := strings.TrimSpace(html.UnescapeString(m[1]))
-	nilai = strings.Join(strings.Fields(nilai), " ")
-	if len(nilai) > 200 {
-		nilai = nilai[:200]
+	return ""
+}
+
+// batasRune menggeser batas potong ke kiri sampai berada di awal huruf.
+func batasRune(s string, n int) int {
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
 	}
-	return nilai
+	return n
 }

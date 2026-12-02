@@ -1895,8 +1895,17 @@ func (b *Bridge) unduhDanSimpan(p Pesan, muat any) {
 // perlu dicari dulu. Dengan `muat` nil (mis. stiker dari riwayat),
 // kunci yang tersimpan di database yang dipakai.
 func (b *Bridge) unduhAudioStiker(p Pesan, muat any) {
-	if p.AudioMime == "" || p.AudioStiker != "" {
+	if p.AudioMime == "" {
 		return
+	}
+	if p.AudioStiker != "" {
+		if _, err := os.Stat(filepath.Join(b.dataDir, "media", p.AudioStiker)); err == nil {
+			return
+		}
+		// Berkasnya sudah tidak ada (mis. folder media dibersihkan):
+		// anggap belum terunduh supaya bisa diambil ulang.
+		p.AudioStiker = ""
+		_ = b.store.setAudioStiker(p.ChatJID, p.ID, p.AudioMime, "")
 	}
 	var (
 		data []byte
@@ -1912,7 +1921,11 @@ func (b *Bridge) unduhAudioStiker(p Pesan, muat any) {
 		if p.AudioMime == "" {
 			p.AudioMime = mime
 		}
-		data, err = b.klien().DownloadMediaWithPath(context.Background(),
+		c := b.klien()
+		if c == nil {
+			return
+		}
+		data, err = c.DownloadMediaWithPath(context.Background(),
 			kunci.Path, kunci.EncSHA, kunci.SHA, kunci.Kunci,
 			whatsmeow.MediaAudio, "", false)
 	}
@@ -2221,7 +2234,8 @@ func (b *Bridge) MediaChat(chat string, batas int64) (string, error) {
 	return jadian(ps)
 }
 
-func (b *Bridge) ListBerbintang(batas int64) (string, error) {	if batas <= 0 {
+func (b *Bridge) ListBerbintang(batas int64) (string, error) {
+	if batas <= 0 {
 		batas = 200
 	}
 	ps, err := b.store.berbintang(int(batas))
@@ -2434,19 +2448,18 @@ func (b *Bridge) SematkanPesan(chat string, id string, semat bool) error {
 // mengizinkan sampai tiga sematan sekaligus, jadi semuanya dikirim.
 func (b *Bridge) PesanTersemat(chat string) (string, error) {
 	// Satu orang bisa punya dua JID (nomor & LID); sematannya bisa
-	// tersimpan di salah satunya. Cari di semua bentuk.
+	// tersimpan di salah satunya. Gabungkan keduanya supaya tidak
+	// dobel dan tetap paling banyak tiga, seperti WhatsApp.
 	hasil := make([]Pesan, 0, 3)
-	for _, j := range b.store.jidGabungan(chat) {
-		for _, id := range b.store.daftarSemat(j) {
-			p, err := b.store.ambilSatuPesan(j, id)
-			if err != nil {
-				// Pesan tersemat sudah tidak ada (dihapus/ditarik):
-				// bersihkan sematannya supaya tidak menunjuk ke ruang kosong.
-				_ = b.store.hapusSemat(j, id)
-				continue
-			}
-			hasil = append(hasil, p)
+	for _, s := range b.store.daftarSematGabungan(b.store.jidGabungan(chat)) {
+		p, err := b.store.ambilSatuPesan(s.ChatJID, s.ID)
+		if err != nil {
+			// Pesan tersemat sudah tidak ada (dihapus/ditarik):
+			// bersihkan sematannya supaya tidak menunjuk ke ruang kosong.
+			_ = b.store.hapusSemat(s.ChatJID, s.ID)
+			continue
 		}
+		hasil = append(hasil, p)
 	}
 	return jadian(hasil)
 }
