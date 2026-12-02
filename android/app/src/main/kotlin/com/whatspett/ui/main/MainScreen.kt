@@ -228,6 +228,7 @@ import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -7004,6 +7005,12 @@ private val cacheGambar = object : LruCache<String, ImageBitmap>(32 * 1024 * 102
     override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4
 }
 
+// Dekode media dibatasi tiga pekerja sekaligus. Dispatchers.IO punya
+// 64 thread: saat daftar pesan digulir cepat, puluhan dekode berjalan
+// bersamaan, CPU jenuh dan thread UI ikut tersendat.
+@OptIn(ExperimentalCoroutinesApi::class)
+private val konteksGambar = Dispatchers.IO.limitedParallelism(3)
+
 /** Dekode berkas dengan pengecilan lalu simpan di cache. `maksSisi` = sisi terpanjang (px). */
 internal fun muatGambar(berkas: String, maksSisi: Int = 1080): ImageBitmap? {
     if (berkas.isEmpty()) return null
@@ -7139,6 +7146,29 @@ private fun TombolSuaraStiker(
     }
 }
 
+/**
+ * Cek murah: apakah berkasnya WebP beranimasi? Hanya membaca 30 byte
+ * pertama dari header RIFF/WEBP/VP8X (flag ANIM ada di bit 0x02 pada
+ * byte ke-20). Dibungkus runCatching supaya berkas rusak atau hilang
+ * jatuh ke jalur gambar statis, bukan melempar.
+ */
+private fun webpBeranimasi(berkas: String): Boolean = runCatching {
+    val kepala = ByteArray(30)
+    java.io.FileInputStream(berkas).use { masukan ->
+        var terisi = 0
+        while (terisi < kepala.size) {
+            val n = masukan.read(kepala, terisi, kepala.size - terisi)
+            if (n <= 0) break
+            terisi += n
+        }
+        if (terisi < 21) return@runCatching false
+    }
+    fun teks(dari: Int, panjang: Int) =
+        String(kepala, dari, panjang, Charsets.US_ASCII)
+    teks(0, 4) == "RIFF" && teks(8, 4) == "WEBP" && teks(12, 4) == "VP8X" &&
+        (kepala[20].toInt() and 0x02) != 0
+}.getOrDefault(false)
+
 @Composable
 private fun StikerMedia(berkas: String, maksLebar: Dp, maksTinggi: Dp) {
     // Stiker animasi WhatsApp berupa WebM (video) atau WebP
@@ -7160,11 +7190,19 @@ private fun StikerMedia(berkas: String, maksLebar: Dp, maksTinggi: Dp) {
         return
     }
 
+    // Jalur ImageDecoder + AndroidView mahal (dekode penuh + satu View
+    // asli per stiker), jadi hanya dipakai bila berkasnya memang WebP
+    // beranimasi. Stiker diam kembali ke GambarMedia yang ber-cache.
+    if (!webpBeranimasi(berkas)) {
+        GambarMedia(berkas, maksLebar = maksLebar, maksTinggi = maksTinggi)
+        return
+    }
+
     // WebP beranimasi butuh ImageDecoder (Android 9+). Di versi
-    // lebih lama, dan untuk WebP biasa, jalur gambar statis dipakai.
+    // lebih lama jalur gambar statis dipakai.
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
         val gambar by produceState<Drawable?>(initialValue = null, berkas) {
-            value = withContext(Dispatchers.IO) {
+            value = withContext(konteksGambar) {
                 runCatching {
                     ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(berkas)))
                 }.getOrNull()
@@ -7228,7 +7266,7 @@ private fun GambarMedia(
     maksTinggi: Dp = 300.dp,
 ) {
     val bmp by produceState<ImageBitmap?>(initialValue = null, berkas) {
-        value = withContext(Dispatchers.IO) { muatGambar(berkas, 560) }
+        value = withContext(konteksGambar) { muatGambar(berkas, 560) }
     }
     val b = bmp
     if (b != null) {
@@ -7275,7 +7313,7 @@ private fun BingkaiMedia(
     val gif = p.jenis == "gif"
     val video = p.jenis == "video" || ptv || gif
     val poster by produceState<ImageBitmap?>(initialValue = null, p.mediaBerkas, p.jenis) {
-        value = withContext(Dispatchers.IO) {
+        value = withContext(konteksGambar) {
             if (video) posterVideo(p.mediaBerkas) else muatGambar(p.mediaBerkas, 560)
         }
     }
@@ -7794,7 +7832,7 @@ private fun Lampiran(
 @Composable
 private fun StikerKecil(f: File, onClick: () -> Unit) {
     val bmp by produceState<ImageBitmap?>(initialValue = null, f.absolutePath) {
-        value = withContext(Dispatchers.IO) { muatGambar(f.absolutePath, 360) }
+        value = withContext(konteksGambar) { muatGambar(f.absolutePath, 360) }
     }
     Surface(
         onClick = onClick,
