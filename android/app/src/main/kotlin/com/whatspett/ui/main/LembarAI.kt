@@ -55,7 +55,7 @@ import com.whatspett.ui.theme.W_TeksRedup
 internal fun DialogAsistenAI(
     ai: SetelanAsistenAI,
     onTutup: () -> Unit,
-    onSimpan: (url: String, model: String, nama: String, gaya: String, status: String, kunci: String) -> Unit,
+    onSimpan: (url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String) -> Unit,
     chats: List<Chat> = emptyList(),
     balasOtomatis: Set<String> = emptySet(),
     onBalasOtomatis: (jid: String, on: Boolean) -> Unit = { _, _ -> },
@@ -65,6 +65,7 @@ internal fun DialogAsistenAI(
     var nama by remember(ai) { mutableStateOf(ai.nama) }
     var gaya by remember(ai) { mutableStateOf(ai.gaya) }
     var status by remember(ai) { mutableStateOf(ai.status) }
+    var pemilik by remember(ai) { mutableStateOf(ai.pemilik) }
     var kunci by remember(ai) { mutableStateOf("") }
 
     AlertDialog(
@@ -87,6 +88,12 @@ internal fun DialogAsistenAI(
                 IsianAI("Nama model", model, "llama3.1") { model = it }
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Nama asisten", nama, "R bot") { nama = it }
+                Spacer(Modifier.height(10.dp))
+                IsianAI(
+                    label = "Asisten memanggil kamu",
+                    nilai = pemilik,
+                    petunjuk = "kosongkan = pakai nama profil WhatsApp",
+                ) { pemilik = it }
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Gaya bicara", gaya, "santai, jawaban pendek") { gaya = it }
                 Spacer(Modifier.height(10.dp))
@@ -147,7 +154,7 @@ internal fun DialogAsistenAI(
         },
         confirmButton = {
             TextButton(onClick = {
-                onSimpan(url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim())
+                onSimpan(url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim(), pemilik.trim())
                 onTutup()
             }) { Text("Simpan") }
         },

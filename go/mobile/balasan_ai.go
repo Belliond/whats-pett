@@ -121,16 +121,18 @@ type SetelanAI struct {
 	Nama           string `json:"nama"`
 	Gaya           string `json:"gaya"`
 	Status         string `json:"status"`
+	Pemilik        string `json:"pemilik"`
 	KunciTerpasang bool   `json:"kunciTerpasang"`
 }
 
 func (b *Bridge) setelanAI() SetelanAI {
 	s := SetelanAI{
-		URL:    b.store.bacaSetelan("ai_url", aiURLBawaan),
-		Model:  b.store.bacaSetelan("ai_model", aiModelBawaan),
-		Nama:   b.store.bacaSetelan("ai_nama", aiNamaBawaan),
-		Gaya:   b.store.bacaSetelan("ai_gaya", aiGayaBawaan),
-		Status: b.store.bacaSetelan("ai_status", ""),
+		URL:     b.store.bacaSetelan("ai_url", aiURLBawaan),
+		Model:   b.store.bacaSetelan("ai_model", aiModelBawaan),
+		Nama:    b.store.bacaSetelan("ai_nama", aiNamaBawaan),
+		Gaya:    b.store.bacaSetelan("ai_gaya", aiGayaBawaan),
+		Status:  b.store.bacaSetelan("ai_status", ""),
+		Pemilik: b.store.bacaSetelan("ai_pemilik", ""),
 	}
 	s.KunciTerpasang = b.kunciAI() != ""
 	return s
@@ -157,7 +159,7 @@ func (b *Bridge) SetelanAIJSON() string {
 // SimpanSetelanAI menyimpan setelan AI dari UI. Kunci API HANYA
 // ditimpa bila dikirim tidak kosong, supaya pengguna tidak perlu
 // mengetik ulang setiap kali mengubah status.
-func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci string) error {
+func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik string) error {
 	tulis := func(k, v string) error { return b.store.tulisSetelan(k, v) }
 	for _, p := range []struct{ k, v string }{
 		{"ai_url", strings.TrimSpace(url)},
@@ -165,6 +167,7 @@ func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci string) e
 		{"ai_nama", strings.TrimSpace(nama)},
 		{"ai_gaya", strings.TrimSpace(gaya)},
 		{"ai_status", strings.TrimSpace(status)},
+		{"ai_pemilik", strings.TrimSpace(pemilik)},
 	} {
 		if err := tulis(p.k, p.v); err != nil {
 			return err
@@ -384,9 +387,13 @@ func (b *Bridge) promptAI(chat string, s SetelanAI) ([]map[string]string, error)
 	return baris, nil
 }
 
-// namaDiri mengembalikan nama pemilik akun: dari profil WhatsApp bila
-// ada, kalau tidak dari nama yang disimpan pengguna.
+// namaDiri mengembalikan nama pemilik akun untuk dipakai asisten AI:
+// nama yang diisi di setelan AI lebih dulu (bisa beda dari nama profil
+// WhatsApp), lalu PushName, lalu nama_saya.
 func (b *Bridge) namaDiri() string {
+	if n := strings.TrimSpace(b.store.bacaSetelan("ai_pemilik", "")); n != "" {
+		return n
+	}
 	if c := b.klien(); c != nil && c.Store != nil {
 		if n := strings.TrimSpace(c.Store.PushName); n != "" && n != "-" {
 			return n

@@ -2351,8 +2351,8 @@ private fun LayarSetelan(
         DialogAsistenAI(
             ai = k.ai,
             onTutup = { aturAI = false },
-            onSimpan = { url, model, nama, gaya, status, kunci ->
-                Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci)
+            onSimpan = { url, model, nama, gaya, status, kunci, pemilik ->
+                Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik)
             },
             chats = k.chats.filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") },
             balasOtomatis = k.balasOtomatis,

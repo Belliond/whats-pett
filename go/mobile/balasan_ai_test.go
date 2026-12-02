@@ -142,6 +142,25 @@ func TestPromptAITidakMengulangPerkenalan(t *testing.T) {
 	}
 }
 
+func TestPromptAIMemakaiNamaPemilikDariSetelan(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	for k, v := range map[string]string{"nama_saya": "Petrus", "ai_pemilik": "Krisna"} {
+		if err := st.tulisSetelan(k, v); err != nil {
+			t.Fatalf("tulisSetelan %s: %v", k, err)
+		}
+	}
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	sistem := pesan[0]["content"]
+	if !strings.Contains(sistem, "Krisna") || strings.Contains(sistem, "Petrus") {
+		t.Fatalf("nama pemilik tidak memakai setelan AI: %s", sistem)
+	}
+}
+
 func TestJedaAIMeniruManusia(t *testing.T) {
 	for _, teks := range []string{"", "ok", strings.Repeat("a", 600)} {
 		d := jedaMengetikAI(teks)
@@ -250,7 +269,7 @@ func TestMungkinBalasAIHanyaUntukChatAktif(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji"); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna"); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	p := Pesan{ChatJID: "c@s.whatsapp.net", Pengirim: "c@s.whatsapp.net", Teks: "halo", Jenis: "teks"}
@@ -293,7 +312,7 @@ func TestMungkinBalasAITanpaStatusTidakJalan(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "", "kunci-uji"); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "", "kunci-uji", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.AturAutoBalas("c@s.whatsapp.net", true); err != nil {

@@ -222,6 +222,7 @@ data class SetelanAsistenAI(
     val nama: String = "R bot",
     val gaya: String = "",
     val status: String = "",
+    val pemilik: String = "",
     val kunciTerpasang: Boolean = false,
 )
 
@@ -1438,10 +1439,10 @@ object Whatspett : Listener {
     }
 
     /** Menyimpan setelan asisten AI; [kunci] kosong = kunci lama dipakai. */
-    fun simpanSetelanAI(url: String, model: String, nama: String, gaya: String, status: String, kunci: String) {
+    fun simpanSetelanAI(url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String) {
         val b = jembatan ?: return
         scope.launch {
-            runCatching { b.simpanSetelanAI(url, model, nama, gaya, status, kunci) }
+            runCatching { b.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik) }
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyimpan setelan AI") }
             muatSetelanAI()
         }
