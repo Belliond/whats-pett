@@ -3308,8 +3308,41 @@ private fun TabStatus(
             }
     }
     val saya = remember(grup) { grup.filter { g -> g.daftar.any { it.dariSaya } } }
+    // Kartu milik orang lain tidak boleh memuat status sendiri.
+    // Urutannya sama dengan daftar kartu (belum dilihat dulu, lalu
+    // terbaru), supaya geser kiri di pemutar mengikuti urutan yang
+    // tampak di layar.
+    val grupOrang = remember(grup) {
+        grup.filter { g -> g.daftar.none { it.dariSaya } }
+            .sortedWith(
+                compareByDescending<GrupStatus> { it.adaBaru }
+                    .thenByDescending { it.terakhir.waktu },
+            )
+    }
+    val statusSaya = remember(k.status) { k.status.filter { it.dariSaya } }
+    // Foto profil per pengirim untuk kartu & pemutar status. Dulu
+    // Parameter foto diisi "" sehingga semua avatar status kosong.
+    val fotoOrang = remember(k.chats, k.kontak, k.fotoOrang) {
+        buildMap {
+            k.chats.forEach {
+                if (it.fotoBerkas.isNotEmpty()) {
+                    put(it.jid, it.fotoBerkas)
+                    if (it.nama.isNotBlank()) put(it.nama, it.fotoBerkas)
+                }
+            }
+            k.kontak.forEach {
+                if (it.fotoBerkas.isNotEmpty()) {
+                    put(it.jid, it.fotoBerkas)
+                    if (it.nama.isNotBlank()) put(it.nama, it.fotoBerkas)
+                }
+            }
+            k.fotoOrang.forEach { (j, f) -> if (f.isNotEmpty()) put(j, f) }
+        }
+    }
 
-    var buka by remember { mutableStateOf<GrupStatus?>(null) }
+    var buka by remember { mutableStateOf(false) }
+    var putar by remember { mutableStateOf<List<GrupStatus>>(emptyList()) }
+    var awalOrang by remember { mutableIntStateOf(0) }
     var mulai by remember { mutableIntStateOf(0) }
     var buat by remember { mutableStateOf(false) }
 
@@ -3317,20 +3350,35 @@ private fun TabStatus(
     // seperti WhatsApp. Dialog buat-status dan pemutar status tetap
     // dipegang layar ini supaya state-nya tidak ikut hilang.
     Pembaruan(
-        status = k.status,
+        status = k.status.filter { !it.dariSaya },
         saluran = k.saluran,
         galatSaluran = k.galatSaluran,
         namaSaya = k.profil?.nama?.ifEmpty { "Saya" } ?: "Saya",
         fotoSaya = k.profil?.fotoBerkas ?: "",
+        statusSaya = statusSaya,
+        fotoOrang = fotoOrang,
         onBuatStatus = {
             val s = saya.firstOrNull()
-            if (s == null) buat = true else { mulai = 0; buka = s }
+            if (s == null) buat = true else {
+                putar = listOf(s)
+                awalOrang = 0
+                mulai = 0
+                buka = true
+            }
         },
         onBukaStatus = { daftar, i ->
             val p = daftar.getOrNull(i) ?: daftar.firstOrNull()
             val jid = p?.pengirim?.ifBlank { p.chatJid }
             val g = jid?.let { j -> grup.firstOrNull { it.jid == j } }
-            if (g != null) { mulai = i; buka = g }
+            if (g != null) {
+                // Status sendiri diputar terpisah; yang lain berurutan
+                // supaya geser kiri bisa lanjut ke orang berikutnya.
+                putar = if (g.daftar.any { it.dariSaya }) listOf(g) else grupOrang
+                awalOrang = if (putar.size == 1) 0
+                    else grupOrang.indexOfFirst { it.jid == g.jid }.coerceAtLeast(0)
+                mulai = i
+                buka = true
+            }
         },
         onIkutiSaluran = onIkutiSaluran,
         onSegarkanSaluran = onMuatSaluran,
@@ -3349,13 +3397,14 @@ private fun TabStatus(
         )
     }
 
-    val g = buka
-    if (g != null) {
+    if (buka && putar.isNotEmpty()) {
         StatusPenuh(
-            orang = g,
+            semua = putar,
+            awalOrang = awalOrang,
             mulai = mulai,
             k = k,
-            onTutup = { buka = null },
+            fotoOrang = fotoOrang,
+            onTutup = { buka = false },
             onDilihat = { p -> if (!p.dibaca) onTandaiStatusDibaca(p.pengirim, p.id) },
             onBalas = onBalasStatus,
             onReaksi = onReaksiStatus,
@@ -3388,9 +3437,11 @@ private class GrupStatus(
  */
 @Composable
 private fun StatusPenuh(
-    orang: GrupStatus,
+    semua: List<GrupStatus>,
+    awalOrang: Int,
     mulai: Int,
     k: Keadaan,
+    fotoOrang: Map<String, String>,
     onTutup: () -> Unit,
     onDilihat: (Pesan) -> Unit,
     onBalas: (String, String, String) -> Unit,
@@ -3400,18 +3451,55 @@ private fun StatusPenuh(
     onTutupPenonton: () -> Unit,
     onKirimTeks: (String, String) -> Unit,
 ) {
-    if (orang.daftar.isEmpty()) {
+    if (semua.isEmpty()) {
         onTutup()
         return
     }
-    var idx by remember { mutableIntStateOf(mulai.coerceIn(0, orang.daftar.lastIndex)) }
+    var io by remember { mutableIntStateOf(awalOrang.coerceIn(0, semua.lastIndex)) }
+    var idx by remember { mutableIntStateOf(mulai.coerceIn(0, semua[io].daftar.lastIndex)) }
     var jeda by remember { mutableStateOf(false) }
     var geserY by remember { mutableStateOf(0f) }
-    var maju by remember(idx) { mutableStateOf(0f) }
+    var geserX by remember { mutableStateOf(0f) }
+    var maju by remember(io, idx) { mutableStateOf(0f) }
     var menu by remember { mutableStateOf(false) }
     var balas by remember { mutableStateOf("") }
     var penonton by remember { mutableStateOf(false) }
     var teruskan by remember { mutableStateOf(false) }
+
+    val orang = semua[io]
+    if (orang.daftar.isEmpty()) {
+        onTutup()
+        return
+    }
+    val fotoHeader = fotoOrang[orang.jid].orEmpty()
+    LaunchedEffect(orang.jid, fotoHeader) {
+        if (fotoHeader.isEmpty() && orang.jid.isNotBlank()) Whatspett.muatFotoOrang(orang.jid)
+    }
+
+    // Maju ke status berikutnya; kalau orang ini habis, pindah ke
+    // orang berikutnya — BUKAN langsung menutup pemutar. Ini yang
+    // membuat geser/tap kiri bisa menyusuri status banyak orang.
+    fun lanjut() {
+        if (idx < orang.daftar.lastIndex) {
+            idx++
+        } else if (io < semua.lastIndex) {
+            io++
+            idx = 0
+        } else {
+            onTutup()
+        }
+    }
+
+    fun kembali() {
+        if (idx > 0) {
+            idx--
+        } else if (io > 0) {
+            io--
+            idx = semua[io].daftar.lastIndex
+        } else {
+            onTutup()
+        }
+    }
 
     val ctx = LocalContext.current
     val klip = LocalClipboardManager.current
@@ -3427,15 +3515,15 @@ private fun StatusPenuh(
         (p.durasi.takeIf { it > 0 }?.times(1000f) ?: 15_000f)
     } else 5_000f
 
-    LaunchedEffect(idx) {
+    LaunchedEffect(io, idx) {
         maju = 0f
         while (maju < 1f) {
             delay(40)
             if (!jeda) maju = (maju + 40f / durasi).coerceAtMost(1f)
         }
-        if (idx < orang.daftar.lastIndex) idx++ else onTutup()
+        lanjut()
     }
-    LaunchedEffect(idx) { onDilihat(orang.daftar[idx]) }
+    LaunchedEffect(io, idx) { onDilihat(orang.daftar[idx]) }
 
     Dialog(
         onDismissRequest = onTutup,
@@ -3452,7 +3540,7 @@ private fun StatusPenuh(
                 // --- Area isi (penerima ketukan/geser) ---------------
                 Box(
                     Modifier.fillMaxWidth().weight(1f)
-                        .pointerInput(orang, idx) {
+                        .pointerInput(orang, io, idx) {
                             // Navigasi HANYA untuk ketukan singkat. Dulu
                             // onTap tetap terpicu setelah jari ditahan
                             // lalu dilepas, jadi melepas jeda langsung
@@ -3460,19 +3548,28 @@ private fun StatusPenuh(
                             // bila ini yang terakhir).
                             detectTapGestures(
                                 onPress = { pos ->
-                                    val mulai = android.os.SystemClock.elapsedRealtime()
+                                    val mulaiKetuk = android.os.SystemClock.elapsedRealtime()
                                     jeda = true
                                     tryAwaitRelease()
                                     jeda = false
-                                    if (android.os.SystemClock.elapsedRealtime() - mulai < 250) {
-                                        when {
-                                            pos.x < size.width * 0.35f ->
-                                                if (idx > 0) idx-- else onTutup()
-                                            idx < orang.daftar.lastIndex -> idx++
-                                            else -> onTutup()
-                                        }
+                                    if (android.os.SystemClock.elapsedRealtime() - mulaiKetuk < 250) {
+                                        if (pos.x < size.width * 0.35f) kembali() else lanjut()
                                     }
                                 },
+                            )
+                        }
+                        .pointerInput(orang, io, idx) {
+                            // Geser horizontal: kiri = orang/status
+                            // berikutnya, kanan = sebelumnya. Dulu
+                            // gestur ini tidak ditangani, jadi geser ke
+                            // kiri berakhir menutup pemutar.
+                            detectHorizontalDragGestures(
+                                onDragStart = { geserX = 0f },
+                                onDragEnd = {
+                                    if (geserX < -60f) lanjut() else if (geserX > 60f) kembali()
+                                    geserX = 0f
+                                },
+                                onHorizontalDrag = { _, d -> geserX += d },
                             )
                         }
                         .pointerInput(Unit) {
@@ -3518,7 +3615,12 @@ private fun StatusPenuh(
                             .padding(start = 12.dp, end = 4.dp, top = padAtas + 18.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Avatar(nama = orang.nama, jid = orang.jid, ukuran = 34.dp)
+                        Avatar(
+                            nama = orang.nama,
+                            jid = orang.jid,
+                            ukuran = 34.dp,
+                            foto = fotoHeader,
+                        )
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(

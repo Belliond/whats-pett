@@ -36,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -57,6 +58,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Saluran
+import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.main.AVATAR_ABU_GELAP
 import com.whatspett.ui.main.AVATAR_ABU_TERANG
 import com.whatspett.ui.main.AvatarSiluet
@@ -88,9 +90,15 @@ fun Pembaruan(
     onCari: () -> Unit = {},
     onMenu: () -> Unit = {},
     belumDibacaSaluran: Map<String, Int> = emptyMap(),
+    statusSaya: List<Pesan> = emptyList(),
+    fotoOrang: Map<String, String> = emptyMap(),
 ) {
     // kelompok per pengirim; yang belum dilihat tampil lebih dulu.
     val kelompok = remember(status) { kelompokkan(status) }
+    // Status sendiri tidak pernah masuk daftar "orang lain": dulu
+    // status buatan pengguna ikut tampil sebagai kartu milik orang
+    // lain karena daftar ini tidak memisahkan pengirim = diri sendiri.
+    val milikSendiri = remember(statusSaya) { statusSaya.sortedBy { it.waktu } }
     var ikut by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -127,8 +135,22 @@ fun Pembaruan(
                 item(key = "tambah") {
                     KartuTambah(namaSaya, fotoSaya, onBuatStatus)
                 }
+                if (milikSendiri.isNotEmpty()) {
+                    item(key = "saya") {
+                        val saya = Kelompok(
+                            jid = milikSendiri.last().pengirim.ifBlank { milikSendiri.last().chatJid },
+                            nama = "Status saya",
+                            // Cincin status sendiri tidak pernah hijau:
+                            // tidak ada "belum dilihat" untuk status kita.
+                            daftar = milikSendiri.map { it.copy(dibaca = true) },
+                        )
+                        KartuStatus(saya, fotoSaya.ifEmpty { fotoOrang["Status saya"].orEmpty() }) {
+                            onBukaStatus(milikSendiri, milikSendiri.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
+                        }
+                    }
+                }
                 items(kelompok, key = { it.jid }) { g ->
-                    KartuStatus(g) {
+                    KartuStatus(g, fotoOrang[g.jid] ?: fotoOrang[g.nama].orEmpty()) {
                         // Mulai dari status pertama yang belum dilihat.
                         onBukaStatus(g.daftar, g.daftar.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
                     }
@@ -253,7 +275,15 @@ private fun KartuTambah(namaSaya: String, fotoSaya: String, onKlik: () -> Unit) 
 }
 
 @Composable
-private fun KartuStatus(g: Kelompok, onKlik: () -> Unit) {
+private fun KartuStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
+    // Foto profil status dulu selalu kosong karena kolomnya diisi
+    // "" di sini. Kalau kontaknya belum punya foto tersimpan, minta
+    // unduhkan sekali — hasilnya mengalir balik lewat k.fotoOrang.
+    LaunchedEffect(g.jid, foto) {
+        if (foto.isEmpty() && g.jid.isNotBlank() && !g.jid.endsWith("@broadcast")) {
+            Whatspett.muatFotoOrang(g.jid)
+        }
+    }
     val t = g.daftar.last()
     Box(
         Modifier.width(118.dp).height(210.dp)
@@ -274,13 +304,15 @@ private fun KartuStatus(g: Kelompok, onKlik: () -> Unit) {
 
         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                // Cincin hijau: penanda "ada pembaruan" pada kartu.
+                // Cincin status: hijau kalau masih ada yang belum
+                // dilihat, putih setelah semuanya dilihat — sama
+                // seperti penanda di WhatsApp.
                 Box(
                     Modifier.size(34.dp).clip(CircleShape)
-                        .background(Color(0xFF25D366))
+                        .background(if (g.baru) Color(0xFF25D366) else Color(0xCCFFFFFF))
                         .padding(2.dp),
                 ) {
-                    Avatar(g.nama, g.jid, "", 30.dp)
+                    Avatar(g.nama, g.jid, foto, 30.dp)
                 }
             }
             Spacer(Modifier.weight(1f))
