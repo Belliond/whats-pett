@@ -113,6 +113,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
@@ -1221,6 +1222,11 @@ private fun KepalaBeranda(
                     Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = W_Teks)
                 }
                 MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Setelan") },
+                        leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
+                        onClick = { menu = false; onSetelan() },
+                    )
                     DropdownMenuItem(
                         text = { Text("Pesan dibintangi") },
                         leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
