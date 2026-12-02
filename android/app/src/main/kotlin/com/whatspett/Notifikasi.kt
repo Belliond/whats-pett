@@ -34,7 +34,10 @@ object Notifikasi {
     const val EKSTRA_NAMA = "buka_nama"
     const val EKSTRA_TANDAI = "tandai_dibaca"
 
-    private const val RINGKASAN_ID = 1
+    // Bukan 1: LayananTetap memakai startForeground(1, ...); kalau
+    // ringkasan memakai id yang sama, ia menimpa notifikasi layanan
+    // dan cancel() bisa menghapusnya dari layanan latar.
+    private const val RINGKASAN_ID = 40_001
     private const val MAKS_PESAN = 8
 
     /** Satu baris percakapan di notifikasi, lengkap dengan waktunya. */
@@ -166,7 +169,7 @@ object Notifikasi {
 
     /** Ringkasan grup notifikasi: jumlah chat dengan pesan belum dibaca. */
     private fun tampilkanRingkasan(ctx: Context, nm: NotificationManager) {
-        val isi = riwayat.entries.take(6)
+        val isi = riwayat.entries.toList()
         if (isi.isEmpty()) {
             runCatching { nm.cancel(RINGKASAN_ID) }
             return
@@ -176,6 +179,12 @@ object Notifikasi {
         isi.forEach { (_, r) ->
             synchronized(r) {
                 jumlah += r.pesan.size
+            }
+        }
+        // Maksimal 6 baris agar ringkasan tidak terpotong, tapi jumlah
+        // di judul tetap menghitung SEMUA chat, bukan hanya yang tampil.
+        isi.take(6).forEach { (_, r) ->
+            synchronized(r) {
                 val terakhir = r.pesan.lastOrNull()?.isi.orEmpty()
                 gaya.addLine("${r.judul}: $terakhir")
             }

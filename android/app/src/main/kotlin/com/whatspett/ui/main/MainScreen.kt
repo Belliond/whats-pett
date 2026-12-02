@@ -4457,7 +4457,8 @@ private fun Percakapan(
     var sudahGulir by remember(jid) { mutableStateOf(false) }
     LaunchedEffect(idTerakhir, indeksBelum) {
         if (k.pesan.isEmpty()) return@LaunchedEffect
-        if (!sudahGulir) {
+        val awal = !sudahGulir
+        if (awal) {
             sudahGulir = true
             val b = indeksBelum
             if (b != null) {
@@ -4468,6 +4469,13 @@ private fun Percakapan(
         // scrollToItem menaruh item terakhir di ATAS; untuk chat
         // panjang ia mentok di dasar. scrollBy menyusulkan supaya
         // pesan baru tidak pernah terpotong di tepi bawah.
+        //
+        // Pesan berikutnya hanya menggulir kalau pengguna memang
+        // berada di dekat dasar. Tanpa ini, pesan baru yang datang
+        // saat ia membaca riwayat di atas melemparkan layarnya ke
+        // dasar — posisi baca hilang.
+        val terlihatTerakhir = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (!awal && terlihatTerakhir < baris.lastIndex - 1) return@LaunchedEffect
         listState.scrollToItem(baris.lastIndex)
         listState.scrollBy(100_000f)
     }
