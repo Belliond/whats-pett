@@ -16,12 +16,16 @@ import android.graphics.SurfaceTexture
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.graphics.ImageDecoder
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.LruCache
 import android.view.Surface
 import android.view.TextureView
+import android.widget.ImageView
 import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
@@ -6344,7 +6348,7 @@ private fun IsiPesan(
             // Stiker: kecil dan tanpa gelembung, seperti WhatsApp.
             if (adaBerkas) {
                 Box {
-                    GambarMedia(p.mediaBerkas, maksLebar = 150.dp, maksTinggi = 150.dp)
+                    StikerMedia(p.mediaBerkas, maksLebar = 150.dp, maksTinggi = 150.dp)
                     // Stiker bersuara: WhatsApp menaruh tombol
                     // speaker kecil di pojok kanan bawah. Suara
                     // TIDAK berbunyi sendiri — pengguna yang
@@ -7031,6 +7035,87 @@ private fun TombolSuaraStiker(
             )
         }
     }
+}
+
+@Composable
+private fun StikerMedia(berkas: String, maksLebar: Dp, maksTinggi: Dp) {
+    // Stiker animasi WhatsApp berupa WebM (video) atau WebP
+    // beranimasi. BitmapFactory — yang dipakai GambarMedia — hanya
+    // mengambil frame pertama, jadi stiker bergerak tampil diam.
+    // Di sini keduanya diputar seperti di WhatsApp: berulang, tanpa
+    // suara (kecuali stiker bersuara yang punya tombol sendiri).
+    val video = berkas.endsWith(".webm", ignoreCase = true) ||
+        berkas.endsWith(".mp4", ignoreCase = true)
+    if (video) {
+        Box(
+            Modifier
+                .widthIn(max = maksLebar)
+                .heightIn(max = maksTinggi)
+                .aspectRatio(1f),
+        ) {
+            VideoBisu(berkas, Modifier.fillMaxSize())
+        }
+        return
+    }
+
+    // WebP beranimasi butuh ImageDecoder (Android 9+). Di versi
+    // lebih lama, dan untuk WebP biasa, jalur gambar statis dipakai.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        val gambar by produceState<Drawable?>(initialValue = null, berkas) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(File(berkas)))
+                }.getOrNull()
+            }
+        }
+        val d = gambar
+        if (d is AnimatedImageDrawable) {
+            DisposableEffect(d) {
+                runCatching {
+                    d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    d.start()
+                }
+                onDispose { runCatching { d.stop() } }
+            }
+            AndroidView(
+                factory = { c ->
+                    ImageView(c).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setImageDrawable(d)
+                    }
+                },
+                modifier = Modifier
+                    .widthIn(max = maksLebar)
+                    .heightIn(max = maksTinggi)
+                    .aspectRatio(
+                        if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0)
+                            d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
+                        else 1f,
+                    ),
+            )
+            return
+        }
+        if (d != null) {
+            AndroidView(
+                factory = { c ->
+                    ImageView(c).apply {
+                        scaleType = ImageView.ScaleType.FIT_CENTER
+                        setImageDrawable(d)
+                    }
+                },
+                modifier = Modifier
+                    .widthIn(max = maksLebar)
+                    .heightIn(max = maksTinggi)
+                    .aspectRatio(
+                        if (d.intrinsicWidth > 0 && d.intrinsicHeight > 0)
+                            d.intrinsicWidth.toFloat() / d.intrinsicHeight.toFloat()
+                        else 1f,
+                    ),
+            )
+            return
+        }
+    }
+    GambarMedia(berkas, maksLebar = maksLebar, maksTinggi = maksTinggi)
 }
 
 @Composable

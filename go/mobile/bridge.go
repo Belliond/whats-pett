@@ -1973,6 +1973,8 @@ func ekstensi(mime, jenis string) string {
 	// perangkat menganggapnya video.
 	case strings.Contains(mime, "audio/mp4"), strings.Contains(mime, "m4a"):
 		return "m4a"
+	case strings.Contains(mime, "webm"):
+		return "webm"
 	case strings.Contains(mime, "mp4"):
 		return "mp4"
 	case strings.Contains(mime, "3gpp"):
