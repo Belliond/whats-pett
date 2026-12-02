@@ -1,5 +1,8 @@
 package com.whatspett.ui.main
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -34,6 +37,34 @@ val WARNA_SEBUTAN_KELUAR = Color(0xFF1B7FC4)
  */
 fun formatWhatsApp(teks: String): AnnotatedString =
     formatWhatsApp(teks, emptyList(), null, WARNA_SEBUTAN_MASUK)
+
+/**
+ * Versi ber-cache dari [formatWhatsApp] untuk dipakai di dalam komposisi.
+ *
+ * Tanpa cache, setiap kali gelembung digambar ulang seluruh isinya
+ * dipindai lagi: penanda gaya, "@sebutan", lalu regex tautan atas
+ * teks hasil render. Saat menggulir cepat, gelembung digambar ulang
+ * terus-menerus, dan untuk pesan panjang pekerjaan itu yang membuat
+ * gulir tersendat. Hasilnya hanya bergantung pada isi, sebutan, dan
+ * warna, jadi aman disimpan selama itu tidak berubah.
+ */
+@Composable
+fun teksWhatsApp(
+    kunci: Any?,
+    teks: String,
+    sebutan: List<Sebutan> = emptyList(),
+    onKetukSebutan: ((Sebutan) -> Unit)? = null,
+    warnaSebutan: Color = WARNA_SEBUTAN_MASUK,
+): AnnotatedString {
+    // Listener disimpan di State supaya lambda baru dari pemanggil
+    // tidak membatalkan cache pada setiap gambar ulang.
+    val ketukKini = rememberUpdatedState(onKetukSebutan)
+    return remember(kunci, teks, sebutan, warnaSebutan, onKetukSebutan != null) {
+        val listener: ((Sebutan) -> Unit)? =
+            if (onKetukSebutan == null) null else { s -> ketukKini.value?.invoke(s) }
+        formatWhatsApp(teks, sebutan, listener, warnaSebutan)
+    }
+}
 
 /**
  * Seperti [formatWhatsApp], tetapi "@nama" milik orang yang di-tag

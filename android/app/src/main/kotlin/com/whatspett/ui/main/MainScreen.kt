@@ -6248,6 +6248,14 @@ private fun IsiPesan(
     val g = LocalGelembung.current
     val warnaTeks = if (sendiri) g.onKeluar else g.onMasuk
     val warnaSebutan = if (sendiri) WARNA_SEBUTAN_KELUAR else WARNA_SEBUTAN_MASUK
+    // Satu pemeriksaan berkas per gelembung, bukan setiap kali
+    // digambar ulang: stat disk di thread UI ikut membuat gulir
+    // tersendat saat puluhan media lewat sekaligus.
+    val adaBerkas = remember(p.id, p.mediaBerkas) {
+        p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists()
+    }
+    // Dihitung sekali per isi, bukan setiap gelembung digambar ulang.
+    val teksTampil = teksWhatsApp(p.id, p.teks, p.sebutan, onKetukSebutan, warnaSebutan)
 
     // Sekali lihat: isinya TIDAK pernah dirender di sini. Isi hanya
     // keluar lewat overlay "buka", sekali saja. Tombol buka muncul
@@ -6300,11 +6308,11 @@ private fun IsiPesan(
         // Berkas yang namanya tercatat tapi hilang dari disk (mis.
         // setelah pulihkan cadangan) diperlakukan sama dengan "belum
         // terunduh": tombol unduh muncul, bukan gambar kosong.
-        p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists() && p.jenis == "gambar" -> {
+        p.mediaBerkas.isNotEmpty() && adaBerkas && p.jenis == "gambar" -> {
             GambarMedia(p.mediaBerkas, onKlik = onBukaPenuh)
             if (p.teks.isNotEmpty() && !sembunyikanTeks) {
                 Spacer(Modifier.height(4.dp))
-                Text(formatWhatsApp(p.teks, p.sebutan, onKetukSebutan, warnaSebutan), style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
+                Text(teksTampil, style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
             }
         }
 
@@ -6325,7 +6333,7 @@ private fun IsiPesan(
 
         p.jenis == "stiker" -> {
             // Stiker: kecil dan tanpa gelembung, seperti WhatsApp.
-            if (p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists()) {
+            if (adaBerkas) {
                 GambarMedia(p.mediaBerkas, maksLebar = 150.dp, maksTinggi = 150.dp)
             } else {
                 // Berkasnya belum ada. Dulu hanya ada tulisan
@@ -6418,7 +6426,7 @@ private fun IsiPesan(
                 (pv.judul.isNotEmpty() || pv.deskripsi.isNotEmpty())
             if (!hanyaTautan) {
                 Text(
-                    formatWhatsApp(p.teks, p.sebutan, onKetukSebutan, warnaSebutan),
+                    teksWhatsApp(p.id, p.teks, p.sebutan, onKetukSebutan, warnaSebutan),
                     style = MaterialTheme.typography.bodyMedium,
                     color = warnaTeks,
                     fontStyle = if (p.ditahan || p.dihapus) FontStyle.Italic else FontStyle.Normal,
@@ -7105,7 +7113,8 @@ private fun KeteranganMedia(p: Pesan, sendiri: Boolean, warnaTeks: Color, lebar:
             .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 3.dp),
     ) {
         Text(
-            formatWhatsApp(
+            teksWhatsApp(
+                p.id,
                 p.teks,
                 p.sebutan,
                 onKetukSebutan,

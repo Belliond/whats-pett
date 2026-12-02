@@ -189,14 +189,49 @@ internal fun ukuranRapi(byte: Long): String {
 
 internal fun formatJam(ms: Long): String {
     if (ms <= 0) return ""
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+    return formatTanggal("HH:mm", Locale.getDefault(), ms)
 }
 
 /** Tanggal + jam, untuk daftar salinan cadangan. */
 internal fun formatTanggalJam(ms: Long): String {
     if (ms <= 0) return ""
-    return SimpleDateFormat("d MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date(ms))
+    return formatTanggal("d MMM yyyy HH:mm", Locale.forLanguageTag("id-ID"), ms)
 }
+
+/**
+ * Cetakan tanggal bersama.
+ *
+ * `SimpleDateFormat` mahal untuk dibuat dan tidak aman dipakai dari
+ * beberapa thread sekaligus, jadi tiap thread memegang satu salinan
+ * per pola. Dulu setiap gelembung membuat yang baru di tengah
+ * penggambaran — itulah yang membuat menggulir percakapan tersendat.
+ */
+private val cetakanTanggal = object : ThreadLocal<MutableMap<String, SimpleDateFormat>>() {
+    override fun initialValue() = HashMap<String, SimpleDateFormat>()
+}
+
+private fun formatTanggal(pola: String, lokal: Locale, ms: Long): String {
+    val peta = cetakanTanggal.get()!!
+    val kunci = pola + "|" + lokal.toLanguageTag() + "|" + lokal.country
+    val cetak = peta.getOrPut(kunci) { SimpleDateFormat(pola, lokal) }
+    return cetak.format(Date(ms))
+}
+
+/**
+ * Kalender kerja per thread, dipakai ulang lewat `timeInMillis`
+ * supaya tidak mengalokasikan objek baru untuk setiap label hari.
+ */
+private val kalenderKerja = object : ThreadLocal<Calendar>() {
+    override fun initialValue() = Calendar.getInstance()
+}
+
+/**
+ * Label hari hanya bergantung pada (hari ini, hari pesan), sehingga
+ * seribu pesan di hari yang sama cukup dihitung sekali. Tanpa ini
+ * [susunBaris] membuat dua `Calendar` dan satu format tanggal untuk
+ * SETIAP pesan setiap kali daftar disusun ulang.
+ */
+private val cacheHari = HashMap<String, String>()
 
 /** Jam untuk hari ini, "Kemarin" atau tanggal untuk hari lain. */
 internal fun waktuRapi(ms: Long): String {
@@ -207,14 +242,26 @@ internal fun waktuRapi(ms: Long): String {
 
 internal fun labelHari(ms: Long): String {
     if (ms <= 0) return ""
-    val sekarang = Calendar.getInstance()
-    val waktu = Calendar.getInstance().apply { timeInMillis = ms }
-    val beda = selisihHari(sekarang, waktu)
-    return when (beda) {
+    val kalender = kalenderKerja.get()!!
+    kalender.timeInMillis = System.currentTimeMillis()
+    val hariIni = nomorHari(kalender)
+    kalender.timeInMillis = ms
+    val hariPesan = nomorHari(kalender)
+    val beda = (hariIni - hariPesan).coerceAtLeast(0L)
+
+    val kunci = hariIni.toString() + "|" + hariPesan
+    cacheHari[kunci]?.let { return it }
+
+    val label = when (beda) {
         0L -> "Hari ini"
         1L -> "Kemarin"
-        else -> SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(ms))
+        else -> formatTanggal("d MMM yyyy", Locale.forLanguageTag("id-ID"), ms)
     }
+    // Batas kecil: satu hari biasanya cukup beberapa entri; kalau
+    // cache membesar (mis. menggulir banyak riwayat), mulai lagi.
+    if (cacheHari.size > 512) cacheHari.clear()
+    cacheHari[kunci] = label
+    return label
 }
 
 internal fun selisihHari(a: Calendar, b: Calendar): Long {
