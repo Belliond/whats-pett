@@ -21,6 +21,18 @@ import com.whatspett.bridge.Whatspett
  */
 class LayananTetap : Service() {
 
+    companion object {
+        /** Menyalakan layanan dari mana pun (Activity, penerima boot). */
+        fun mulai(ctx: android.content.Context) {
+            val niat = Intent(ctx, LayananTetap::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                ctx.startForegroundService(niat)
+            } else {
+                ctx.startService(niat)
+            }
+        }
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

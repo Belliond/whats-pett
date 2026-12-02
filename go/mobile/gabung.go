@@ -364,22 +364,38 @@ func (s *Store) ambilPesanGabungan(jid string, batas int) ([]Pesan, error) {
 }
 
 func (s *Store) ambilPesanDariJids(jids []string, batas int) ([]Pesan, error) {
+	return s.ambilPesanDariJidsSebelum(jids, batas, nil)
+}
+
+// kursorSebelum menandai pesan tertua yang sudah tampil. Pesan yang
+// lebih lama diambil dengan syarat (waktu, id) lebih kecil dari ini.
+type kursorSebelum struct {
+	Waktu int64
+	ID    string
+}
+
+func (s *Store) ambilPesanDariJidsSebelum(jids []string, batas int, sebelum *kursorSebelum) ([]Pesan, error) {
 	if len(jids) == 0 {
 		return nil, nil
 	}
-	if len(jids) == 1 {
+	if len(jids) == 1 && sebelum == nil {
 		return s.ambilPesan(jids[0], batas)
 	}
 
-	args := make([]any, 0, len(jids)+1)
+	args := make([]any, 0, len(jids)+4)
 	for _, j := range jids {
 		args = append(args, j)
+	}
+	syarat := ""
+	if sebelum != nil {
+		syarat = " and (p.waktu < ? or (p.waktu = ? and p.id < ?))"
+		args = append(args, sebelum.Waktu, sebelum.Waktu, sebelum.ID)
 	}
 	args = append(args, batas)
 
 	rows, err := s.db.Query(`select `+kolomTampil+`
 		  from pesan p
-		 where p.chat_jid in (`+tandaTanya(len(jids))+`)
+		 where p.chat_jid in (`+tandaTanya(len(jids))+`)`+syarat+`
 		 order by p.waktu desc, p.id desc limit ?`, args...)
 	if err != nil {
 		return nil, err

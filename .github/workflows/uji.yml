@@ -1,0 +1,44 @@
+# Uji otomatis: Go diuji langsung, Android butuh AAR hasil gomobile
+# (whatspett.aar tidak ikut repo, jadi dibangun dulu di job Android).
+name: Uji
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - name: Uji Go
+        working-directory: go
+        run: go test ./... -count=1
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go/go.mod
+          cache-dependency-path: go/go.sum
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Siapkan gomobile
+        run: |
+          go install golang.org/x/mobile/cmd/gomobile@latest
+          gomobile init
+      - name: Bangun AAR
+        working-directory: go
+        run: gomobile bind -target=android -androidapi 24 -o ../android/app/libs/whatspett.aar ./mobile
+      - name: Uji Kotlin
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest --no-daemon

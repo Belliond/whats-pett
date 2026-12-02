@@ -55,6 +55,9 @@ class MainScreenViewModel : ViewModel() {
 
     fun buka(jid: String, judul: String) = Whatspett.buka(jid, judul)
 
+    /** Ambil riwayat yang lebih lama saat daftar pesan digulir ke atas. */
+    fun muatPesanLama(jid: String) = Whatspett.muatPesanLama(jid)
+
     fun tutupPercakapan() = Whatspett.tutupPercakapan()
 
     fun kirim(jid: String, teks: String, balas: Pesan? = null, edit: Pesan? = null) =

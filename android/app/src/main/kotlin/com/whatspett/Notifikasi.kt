@@ -35,8 +35,11 @@ object Notifikasi {
     fun perlihatkan(ctx: Context, chat: String, judul: String, isi: String, sekaliLihat: Boolean) {
         if (!aktif(ctx)) return
         val s = Whatspett.keadaan.value
-        if (s.terbuka == chat) return
-        if (s.chats.firstOrNull { it.jid == chat }?.dibisukan == true) return
+        // Baris chat dan kejadian bisa memakai bentuk JID berbeda
+        // (LID vs nomor) untuk orang yang sama; bandingkan lewat
+        // identitas orang, bukan teks.
+        if (s.terbuka != null && Whatspett.orangSama(s.terbuka, chat)) return
+        if (s.chats.firstOrNull { Whatspett.orangSama(it.jid, chat) }?.dibisukan == true) return
 
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {

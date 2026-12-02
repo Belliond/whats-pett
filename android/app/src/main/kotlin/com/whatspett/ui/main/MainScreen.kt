@@ -131,6 +131,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -223,6 +224,7 @@ import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -333,6 +335,7 @@ fun MainScreen(
         onMuatKontak = viewModel::muatKontak,
         onMuatProfil = viewModel::muatProfil,
         onMuatFotoOrang = viewModel::muatFotoOrang,
+        onMuatLama = viewModel::muatPesanLama,
         onUnduhMedia = viewModel::unduhMedia,
         onSimpanKontak = viewModel::simpanKontak,
         onBlokir = viewModel::blokirKontak,
@@ -407,6 +410,7 @@ private fun Isi(
     onMuatKontak: () -> Unit,
     onMuatProfil: () -> Unit,
     onMuatFotoOrang: (String) -> Unit,
+    onMuatLama: (String) -> Unit,
     onSimpanKontak: (String, String) -> Unit,
     onBlokir: (String, Boolean) -> Unit,
     onSematkanKontak: (String, Boolean) -> Unit,
@@ -559,6 +563,7 @@ private fun Isi(
                     onMintaRiwayat = onMintaRiwayat,
                     onUbahNamaKontak = onUbahNamaKontak,
                     onMuatFotoOrang = onMuatFotoOrang,
+                    onMuatLama = onMuatLama,
                     onUnduhMedia = onUnduhMedia,
                     onGalat = onGalat,
                     onMuatInfoPesan = onMuatInfoPesan,
@@ -3933,6 +3938,7 @@ private fun Percakapan(
     onMintaRiwayat: (String) -> Unit,
     onUbahNamaKontak: (String, String) -> Unit,
     onMuatFotoOrang: (String) -> Unit,
+    onMuatLama: (String) -> Unit,
     onGalat: (String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
     onMuatInfoPesan: (String, String) -> Unit,
@@ -3956,6 +3962,19 @@ private fun Percakapan(
     // tersendat. derivedStateOf memisahkannya: pembacaan berubah
     // hanya ketika nilainya benar-benar berubah.
     val bisaKeBawah by remember(listState) { derivedStateOf { listState.canScrollForward } }
+    // Muat riwayat yang lebih lama saat daftar digulir sampai paling
+    // atas. Dulu hanya 300 pesan terakhir yang bisa dibaca; sekarang
+    // sisanya diambil bertahap. Penjaga di sisi mesin mencegah
+    // permintaan berulang saat posisi tetap di atas.
+    LaunchedEffect(jid, listState) {
+        var pernahGulir = false
+        snapshotFlow { listState.firstVisibleItemIndex to listState.isScrollInProgress }
+            .distinctUntilChanged()
+            .collect { (indeks, menggulir) ->
+                if (indeks > 4) pernahGulir = true
+                if (pernahGulir && indeks == 0 && menggulir) onMuatLama(jid)
+            }
+    }
     var teks by remember(jid) { mutableStateOf(draf.getString(jid, "") ?: "") }
     var balas by remember(jid) { mutableStateOf<Pesan?>(null) }
     var edit by remember(jid) { mutableStateOf<Pesan?>(null) }
@@ -6491,7 +6510,7 @@ private val cacheGambar = object : LruCache<String, ImageBitmap>(32 * 1024 * 102
 }
 
 /** Dekode berkas dengan pengecilan lalu simpan di cache. `maksSisi` = sisi terpanjang (px). */
-private fun muatGambar(berkas: String, maksSisi: Int = 1080): ImageBitmap? {
+internal fun muatGambar(berkas: String, maksSisi: Int = 1080): ImageBitmap? {
     if (berkas.isEmpty()) return null
     val kunci = "$berkas@$maksSisi"
     cacheGambar.get(kunci)?.let { return it }
@@ -7892,221 +7911,9 @@ private fun SekaliOverlay(s: SekaliTampil, onTutup: () -> Unit) {
     }
 }
 
-// ---------------- Avatar ----------------
-
-@Composable
-private fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
-    val (a, b) = avatarWarna(jid)
-
-    // Foto profil (kalau ada dan terbaca) menggantikan inisial.
-    // Kalau berkasnya hilang atau rusak, inisial tetap tampil —
-    // avatar tidak boleh jadi kotak kosong.
-    val bmp by produceState<ImageBitmap?>(initialValue = null, foto) {
-        value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) { muatGambar(foto, 200) }
-    }
-
-    Box(
-        modifier = Modifier
-            .size(ukuran)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(a, b)))
-            .border(1.dp, Color(0x40FFFFFF), CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        val gambar = bmp
-        if (gambar != null) {
-            Image(
-                bitmap = gambar,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Text(
-                inisial(nama),
-                color = Color.White,
-                style = MaterialTheme.typography.titleMedium,
-            )
-        }
-    }
-}
-
-private val PaletAvatar = listOf(
-    Color(0xFF2A4A72) to Color(0xFF5C8FC2),
-    Color(0xFF20455E) to Color(0xFF4C8AA0),
-    Color(0xFF3B3462) to Color(0xFF7166A8),
-    Color(0xFF1E4A4A) to Color(0xFF4A8F86),
-    Color(0xFF4A3352) to Color(0xFF94688C),
-    Color(0xFF2C3C60) to Color(0xFF6E88BE),
-)
-
-private fun avatarWarna(kunci: String): Pair<Color, Color> {
-    var h = 7
-    for (c in kunci) h = (h * 31 + c.code) and 0x7FFFFFFF
-    return PaletAvatar[h % PaletAvatar.size]
-}
-
-// Warna gelembung & nama per pengirim di grup. Rona dihitung dari
-// JID supaya tiap orang dapat warna yang berbeda, sementara
-// kecerahan tetap terjaga agar teks putih terbaca.
-private fun hueUntuk(kunci: String): Float {
-    var h = 11
-    for (c in kunci) h = (h * 31 + c.code) and 0x7FFFFFFF
-    return (h % 360).toFloat()
-}
-
-private fun warnaGelembung(kunci: String): Color =
-    Color.hsv(hueUntuk(kunci), 0.30f, 0.28f).copy(alpha = 0.90f)
-
-private fun warnaNama(kunci: String): Color =
-    Color.hsv(hueUntuk(kunci), 0.42f, 1f)
-
-private fun inisial(nama: String): String {
-    val teks = nama.trim()
-    if (teks.isEmpty()) return "?"
-    val kata = teks.split(" ").filter { it.isNotEmpty() }
-    return if (kata.size >= 2) {
-        "${kata[0].first().uppercaseChar()}${kata[1].first().uppercaseChar()}"
-    } else {
-        teks.take(2).uppercase()
-    }
-}
-
 // ---------------- Pembantu ----------------
 
-private fun nomorRapi(jid: String): String = jid.substringBefore('@').substringBefore(':')
-
-/**
- * Buang akhiran perangkat (":97") dari sebuah JID, bagian @server tetap.
- *
- * Pesan grup membawa pengirim berperangkat ("269084063187040:97@lid"),
- * sedangkan kutipan balasan menyimpan bentuk tanpa akhiran
- * ("269084063187040@lid"). Untuk mencocokkan nama/foto keduanya harus
- * disamakan — cukup buang akhiran perangkatnya.
- */
-private fun tanpaPerangkat(jid: String): String {
-    val at = jid.indexOf('@')
-    if (at <= 0) return jid
-    val titikDua = jid.lastIndexOf(':', at)
-    return if (titikDua <= 0) jid else jid.removeRange(titikDua, at)
-}
-
-/**
- * Judul percakapan yang jujur untuk JID tanpa nama.
- *
- * Saluran dan grup yang namanya tidak bisa diambil tetap butuh
- * sebutan yang bisa dibaca. Menampilkan angka JID mentah membuat
- * pengguna mengira aplikasi rusak, padahal datanya memang tidak
- * tersedia; label di bawah menyebut jenisnya dengan jelas.
- */
-private fun judulChat(jid: String, nama: String): String {
-    if (nama.isNotBlank()) return nama
-    return when {
-        jid.endsWith("@newsletter") -> "Saluran tanpa nama"
-        jid.endsWith("@g.us") -> "Grup tanpa nama"
-        jid == "status@broadcast" -> "Status"
-        jid.endsWith("@broadcast") -> "Siaran"
-        else -> nomorRapi(jid)
-    }
-}
-
-/** Koordinat dalam bentuk yang enak dibaca, mis. "-6.2000, 106.8167". */
-private fun formatKoordinat(lintang: Double, bujur: Double): String =
-    String.format(Locale.US, "%.4f, %.4f", lintang, bujur)
-
-/** Label gelembung sekali lihat — tanpa pernah menampilkan isinya. */
-private fun labelSekali(p: Pesan): String = when {
-    p.sekaliDibuka -> "Pesan sekali lihat — sudah dibuka"
-    !p.sekaliIsi -> "Pesan sekali lihat — isi tidak bisa diambil"
-    p.jenis == "gambar" -> "Foto sekali lihat"
-    p.jenis == "video" -> "Video sekali lihat"
-    p.jenis == "audio" -> "Pesan suara sekali lihat"
-    else -> "Pesan sekali lihat"
-}
-
-private fun labelJenis(jenis: String): String = when (jenis) {
-    "gambar" -> "Gambar"
-    "video" -> "Video"
-    "ptv" -> "Video bulat"
-    "gif" -> "GIF"
-    "audio" -> "Suara"
-    "dokumen" -> "Dokumen"
-    "stiker" -> "Stiker"
-    "kontak" -> "Kontak"
-    "lokasi" -> "Lokasi"
-    "teks" -> "Teks"
-    "tak-terbaca" -> "Pesan belum terbaca"
-    else -> "Media"
-}
-
-private fun ukuranRapi(byte: Long): String {
-    if (byte <= 0) return ""
-    val kb = byte / 1024.0
-    return when {
-        kb < 1024 -> "${kb.roundToInt()} KB"
-        else -> String.format(Locale.forLanguageTag("id-ID"), "%.1f MB", kb / 1024)
-    }
-}
-
-private fun formatJam(ms: Long): String {
-    if (ms <= 0) return ""
-    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
-}
-
-/** Tanggal + jam, untuk daftar salinan cadangan. */
-private fun formatTanggalJam(ms: Long): String {
-    if (ms <= 0) return ""
-    return SimpleDateFormat("d MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date(ms))
-}
-
-/** Jam untuk hari ini, "Kemarin" atau tanggal untuk hari lain. */
-private fun waktuRapi(ms: Long): String {
-    if (ms <= 0) return ""
-    val hari = labelHari(ms)
-    return if (hari == "Hari ini") formatJam(ms) else hari
-}
-
-private fun labelHari(ms: Long): String {
-    if (ms <= 0) return ""
-    val sekarang = Calendar.getInstance()
-    val waktu = Calendar.getInstance().apply { timeInMillis = ms }
-    val beda = selisihHari(sekarang, waktu)
-    return when (beda) {
-        0L -> "Hari ini"
-        1L -> "Kemarin"
-        else -> SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(ms))
-    }
-}
-
-private fun selisihHari(a: Calendar, b: Calendar): Long {
-    // Menghitung selisih dari tanggal sipil, bukan dari selisih
-    // tengah malam dalam milidetik. Di zona waktu dengan pergantian
-    // waktu musim, satu hari bisa 23 atau 25 jam, sehingga pembagian
-    // tetap membuat "Kemarin" tampil sebagai "Hari ini".
-    return (nomorHari(a) - nomorHari(b)).coerceAtLeast(0L)
-}
-
-/**
- * Nomor hari yang naik tepat satu setiap pergantian tanggal.
- *
- * Memakai algoritma hari-sipil. Rumus lama (tahun*372 + bulan*31 +
- * tanggal) meleset di awal bulan setelah bulan 28/30 hari: mis.
- * 28 Feb -> 1 Mar berselisih 4, sehingga "Kemarin" tampil sebagai
- * tanggal. Algoritma ini hanya melihat tanggal, jadi DST juga tidak
- * berpengaruh.
- */
-internal fun nomorHari(c: Calendar): Long {
-    val y = c.get(Calendar.YEAR)
-    val m = c.get(Calendar.MONTH) + 1
-    val d = c.get(Calendar.DAY_OF_MONTH)
-    val yy = if (m <= 2) y - 1 else y
-    val era = (if (yy >= 0) yy else yy - 399) / 400
-    val yoe = yy - era * 400
-    val mp = (m + 9) % 12
-    val doy = (153 * mp + 2) / 5 + d - 1
-    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
-    return era * 146097L + doe
-}
+// ---------------- Pembantu (lihat Pembantu.kt) ----------------
 
 /** Gambar QR dari string memakai ZXing. */
 private fun buatQr(teks: String, sisi: Int = 700): ImageBitmap? {

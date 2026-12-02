@@ -380,7 +380,30 @@ data class Keadaan(
 object Whatspett : Listener {
 
     private val json = Json { ignoreUnknownKeys = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Satu-satunya penulis keadaan aplikasi.
+     *
+     * `Keadaan` disalin lalu ditulis ulang di banyak tempat (`.value =
+     * .value.copy(...)`), dan pemanggil balik dari Go datang dari
+     * beberapa thread sekaligus. Dua penulisan bersamaan bisa saling
+     * menimpa — pesan yang baru dimuat bisa kembali ke isi lama, atau
+     * pesan galat hilang. `limitedParallelism(1)` membuat semua tugas
+     * di scope ini berjalan berurutan, sehingga tidak ada lagi
+     * baca-ubah-tulis yang bertumpuk. Karena itu pula pemanggil balik
+     * dari Go hanya menyerahkan pekerjaannya ke scope ini, tidak
+     * menulis keadaan langsung.
+     */
+    private val scope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+    /**
+     * Unduhan foto profil chat. Dipisah dari [scope] supaya ratusan
+     * unduhan lambat tidak menahan pengiriman pesan dan pemuatan
+     * percakapan. Hasilnya tetap ditulis lewat [scope] lewat antrean
+     * yang sama (lihat pemakaian di segarkan()).
+     */
+    private val scopeFoto = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private var jembatan: Bridge? = null
 
@@ -393,6 +416,12 @@ object Whatspett : Listener {
      * cache, baru jalurnya diberikan ke Go.
      */
     private var konteksApp: android.content.Context? = null
+
+    /** Apakah proses ini build debug (dipakai untuk fitur berisiko). */
+    private fun buildDebug(): Boolean {
+        val info = konteksApp?.applicationInfo ?: return false
+        return info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    }
 
     /**
      * Percakapan yang fotonya sudah dicoba diunduh. Tanpa penanda
@@ -528,6 +557,10 @@ object Whatspett : Listener {
             // status online lawan bicara, kita harus menyatakan
             // diri online.
             runCatching { b.setOnline(true) }
+            // Server HTTP untuk laptop (127.0.0.1:8770) tanpa
+            // autentikasi: siapa pun di perangkat ini bisa membaca
+            // percakapan lewatnya. Hanya build debug yang membukanya.
+            if (buildDebug()) runCatching { b.mulaiServerLokal(true) }
             segarkan()
             muatStatus()
             mulaiJadwal()
@@ -1697,8 +1730,23 @@ object Whatspett : Listener {
      * gagal untuk pasangan itu; Go menyimpan peta pasangannya, jadi
      * keputusan diserahkan ke sana.
      */
-    private fun samaOrang(b: Bridge, a: String, c: String): Boolean =
-        a == c || runCatching { b.orangSama(a, c) }.getOrDefault(false)
+    fun orangSama(a: String, c: String): Boolean {
+        if (a == c) return true
+        if (a.isEmpty() || c.isEmpty()) return false
+        val b = jembatan ?: return false
+        return runCatching { b.orangSama(a, c) }.getOrDefault(false)
+    }
+
+    /**
+     * JID baris daftar chat yang mewakili [jid]. Baris chat memakai
+     * satu bentuk JID saja; kejadian dari Go (mengetik, kehadiran,
+     * pesan baru) bisa datang dengan bentuk yang lain.
+     */
+    fun jidBaris(jid: String): String {
+        val chats = _keadaan.value.chats
+        chats.firstOrNull { it.jid == jid }?.let { return it.jid }
+        return chats.firstOrNull { orangSama(it.jid, jid) }?.jid ?: jid
+    }
 
     /** Muat ulang daftar chat (dan pesan yang sedang terbuka). */
     fun segarkan(jid: String? = null) = scope.launch {
@@ -1740,7 +1788,7 @@ object Whatspett : Listener {
         // keduanya dibandingkan sebagai teks, jadi percakapan yang
         // terbuka dianggap "chat lain": pesan barunya tidak dimuat dan
         // lencana belum dibaca tertinggal sampai chat ditutup-buka.
-        if (jidTerbuka != null && (jid == null || samaOrang(b, jid, jidTerbuka))) {
+        if (jidTerbuka != null && (jid == null || orangSama(jid, jidTerbuka))) {
             if (jid != null) {
                 // Go tidak boleh dipanggil dari utas callback, dan
                 // panggilan ini bisa lambat: jalankan di coroutine
@@ -1758,22 +1806,25 @@ object Whatspett : Listener {
         }
 
         // Foto profil diunduh menyusul, satu per satu, hanya untuk
-        // chat yang belum punya. Daftar chat sudah tampil lebih
-        // dulu, jadi tidak ada yang menunggu unduhan.
+        // chat yang belum punya. Unduhannya berjalan di [scopeFoto]
+        // supaya tidak menahan antrean kerja utama; penulisan hasilnya
+        // tetap kembali ke [scope].
         for (c in cs) {
             if (c.fotoBerkas.isNotEmpty()) continue
             if (!fotoDicoba.add(c.jid)) continue
             val bb = jembatan ?: break
-            val berkas = runCatching { bb.muatFotoChat(c.jid) }.getOrNull()
-            if (berkas.isNullOrEmpty()) continue
-            // Tempelkan hasilnya langsung ke daftar yang sedang
-            // tampil, tanpa menyegarkan ulang seluruh daftar.
-            _keadaan.update { s ->
-                s.copy(
-                    chats = s.chats.map {
-                        if (it.jid == c.jid) it.copy(fotoBerkas = bb.mediaPath(berkas)) else it
-                    },
-                )
+            scopeFoto.launch {
+                val berkas = runCatching { bb.muatFotoChat(c.jid) }.getOrNull()
+                if (berkas.isNullOrEmpty()) return@launch
+                scope.launch {
+                    _keadaan.update { s ->
+                        s.copy(
+                            chats = s.chats.map {
+                                if (it.jid == c.jid) it.copy(fotoBerkas = bb.mediaPath(berkas)) else it
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -1836,10 +1887,48 @@ object Whatspett : Listener {
             if (s.terbuka != jid) s
             else s.copy(pesan = sudah, memuatPesan = false)
         }
+        riwayatHabis.remove(jid)
         // Spanduk sematan ikut disegarkan di sini supaya [onUpdate]
         // (yang memanggil muatPesan) juga memperbarui sematan baru
         // dari perangkat lain.
         muatSemat(jid)
+    }
+
+    /** JID yang riwayat lamanya sudah habis dimuat. */
+    private val riwayatHabis = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+
+    /**
+     * Memuat potongan riwayat yang lebih lama dari pesan tertua yang
+     * sudah tampil, dipanggil saat daftar pesan digulir ke paling atas.
+     */
+    fun muatPesanLama(jid: String) = scope.launch {
+        val b = jembatan ?: return@launch
+        val kini = _keadaan.value
+        if (kini.terbuka != jid || kini.memuatPesan) return@launch
+        // Kurang dari satu halaman penuh berarti sudah tidak ada sisa.
+        if (kini.pesan.size < 300 || jid in riwayatHabis) return@launch
+        val tertua = kini.pesan.minWithOrNull(
+            compareBy<Pesan>({ it.waktu }, { it.id })
+        ) ?: return@launch
+        val hasil = runCatching {
+            json.decodeFromString<List<Pesan>>(
+                b.listMessagesSebelum(jid, 100, tertua.waktu, tertua.id)
+            )
+        }.getOrNull() ?: return@launch
+        if (hasil.isEmpty()) {
+            riwayatHabis.add(jid)
+            return@launch
+        }
+        val sudah = jalanMedia(hasil)
+        _keadaan.update { s ->
+            if (s.terbuka != jid) s
+            else {
+                // Dibuang yang sudah ada supaya pesan tidak berlipat
+                // bila ada pesan baru masuk saat potongan ini dimuat.
+                val ada = s.pesan.mapTo(HashSet()) { it.id }
+                s.copy(pesan = sudah.filter { it.id !in ada } + s.pesan)
+            }
+        }
     }
 
     /** Memuat pesan yang tersemat di percakapan, bila ada. */
@@ -1969,23 +2058,31 @@ object Whatspett : Listener {
 
     // ---------------- Listener dari Go ----------------
 
+    // Semua callback datang dari thread Go. Pekerjaannya diserahkan ke
+    // [scope] (satu antrean) supaya penulisan keadaan tidak bertumpuk
+    // dengan pemuatan dari coroutine UI.
+
     override fun onQR(code: String) {
-        _keadaan.value = _keadaan.value.copy(qr = code)
+        scope.launch { _keadaan.update { it.copy(qr = code) } }
     }
 
     override fun onConnected(jid: String) {
-        _keadaan.value = _keadaan.value.copy(
-            tersambung = true,
-            tertaut = true,
-            qr = null,
-            saya = jid.ifEmpty { _keadaan.value.saya },
-        )
-        val b = jembatan
-        if (b != null) scope.launch { runCatching { b.setOnline(true) } }
-        segarkan()
-        muatProfil()
-        muatStatus()
-        muatPanggilan()
+        scope.launch {
+            _keadaan.update { s ->
+                s.copy(
+                    tersambung = true,
+                    tertaut = true,
+                    qr = null,
+                    saya = jid.ifEmpty { s.saya },
+                )
+            }
+            val b = jembatan
+            if (b != null) runCatching { b.setOnline(true) }
+            segarkan()
+            muatProfil()
+            muatStatus()
+            muatPanggilan()
+        }
     }
 
     override fun onDisconnected(reason: String) {
@@ -1993,7 +2090,7 @@ object Whatspett : Listener {
         // sambungannya putus; UI menampilkan "menyambung…" lewat
         // flag tersambung. Yang mengakhiri sesi hanya onError
         // untuk penolakan server (lihat di bawah).
-        _keadaan.value = _keadaan.value.copy(tersambung = false)
+        scope.launch { _keadaan.update { it.copy(tersambung = false) } }
     }
 
     override fun onError(msg: String) {
@@ -2003,11 +2100,15 @@ object Whatspett : Listener {
         // pengguna mengira berhasil — padahal tiap percobaan baru
         // menambah hitungan di akun yang sedang ditolak.
         val ditolak = msg.contains("516") || msg.contains("ditolak server")
-        _keadaan.value = _keadaan.value.copy(
-            galat = msg,
-            tersambung = if (ditolak) false else _keadaan.value.tersambung,
-            tertaut = if (ditolak) false else _keadaan.value.tertaut,
-        )
+        scope.launch {
+            _keadaan.update { s ->
+                s.copy(
+                    galat = msg,
+                    tersambung = if (ditolak) false else s.tersambung,
+                    tertaut = if (ditolak) false else s.tertaut,
+                )
+            }
+        }
     }
 
     override fun onUpdate(jid: String) {
@@ -2019,7 +2120,7 @@ object Whatspett : Listener {
         // Pesan yang masuk di percakapan yang sedang terbuka tidak
         // boleh meninggalkan lencana belum dibaca. Pencocokan JID-nya
         // dilakukan di segarkan(), karena di sana Go boleh dipanggil
-        // (bandingkan [samaOrang]).
+        // (bandingkan [orangSama]).
         // Kejadian panggilan memakai jid kosong: muat riwayat lagi
         // supaya tab Panggilan ikut berubah saat masih terbuka.
         if (jid.isEmpty()) muatPanggilan()
@@ -2027,40 +2128,49 @@ object Whatspett : Listener {
     }
 
     override fun onKetik(jid: String, pengirim: String, sedang: Boolean) {
-        ketikJobs.remove(jid)?.cancel()
-        if (!sedang) {
-            hapusKetik(jid)
-            return
-        }
-        // Go sudah mengirim NAMA kalau orangnya dikenal, dan JID
-        // mentah kalau belum. JID saja yang perlu dirapikan.
-        val nama = when {
-            pengirim.isEmpty() -> ""
-            pengirim.contains('@') -> pengirim.substringBefore('@').substringBefore(':')
-            else -> pengirim
-        }
-        _keadaan.value = _keadaan.value.let { s ->
-            val baru = s.ketik + (jid to nama)
-            if (baru != s.ketik) s.copy(ketik = baru) else s
-        }
-        // WhatsApp tidak selalu mengirim "berhenti mengetik". Bersihkan
-        // sendiri setelah 8 detik tanpa pembaruan.
-        ketikJobs[jid] = scope.launch {
-            delay(8000)
-            hapusKetik(jid)
-            ketikJobs.remove(jid)
+        scope.launch {
+            // Kunci indikator memakai JID baris chat, bukan JID mentah
+            // dari Go: satu orang bisa datang sebagai LID sementara
+            // barisnya tersimpan sebagai nomor (atau sebaliknya).
+            val kunci = jidBaris(jid)
+            ketikJobs.remove(kunci)?.cancel()
+            if (!sedang) {
+                hapusKetik(kunci)
+                return@launch
+            }
+            // Go sudah mengirim NAMA kalau orangnya dikenal, dan JID
+            // mentah kalau belum. JID saja yang perlu dirapikan.
+            val nama = when {
+                pengirim.isEmpty() -> ""
+                pengirim.contains('@') -> pengirim.substringBefore('@').substringBefore(':')
+                else -> pengirim
+            }
+            _keadaan.update { s ->
+                val baru = s.ketik + (kunci to nama)
+                if (baru != s.ketik) s.copy(ketik = baru) else s
+            }
+            // WhatsApp tidak selalu mengirim "berhenti mengetik".
+            // Bersihkan sendiri setelah 8 detik tanpa pembaruan.
+            ketikJobs[kunci] = scope.launch {
+                delay(8000)
+                hapusKetik(kunci)
+                ketikJobs.remove(kunci)
+            }
         }
     }
 
     private fun hapusKetik(jid: String) {
-        val s = _keadaan.value
-        if (jid in s.ketik) _keadaan.value = s.copy(ketik = s.ketik - jid)
+        _keadaan.update { s -> if (jid in s.ketik) s.copy(ketik = s.ketik - jid) else s }
     }
 
     override fun onKehadiran(jid: String, online: Boolean) {
-        val s = _keadaan.value
-        val baru = if (online) s.online + jid else s.online - jid
-        if (baru != s.online) _keadaan.value = s.copy(online = baru)
+        scope.launch {
+            val kunci = jidBaris(jid)
+            _keadaan.update { s ->
+                val baru = if (online) s.online + kunci else s.online - kunci
+                if (baru != s.online) s.copy(online = baru) else s
+            }
+        }
     }
 
     override fun onPesanBaru(
@@ -2071,18 +2181,24 @@ object Whatspett : Listener {
         sekaliLihat: Boolean,
     ) {
         val ctx = konteksApp ?: return
-        val grup = chat.endsWith("@g.us")
-        val judul: String
-        val isi: String
-        if (grup) {
-            judul = _keadaan.value.chats.firstOrNull { it.jid == chat }?.nama
-                ?.ifEmpty { null } ?: "Grup"
-            isi = if (nama.isNotEmpty()) "$nama: $teks" else teks
-        } else {
-            judul = nama.ifEmpty { nomorSingkat(chat) }
-            isi = teks
+        scope.launch {
+            // Samakan dengan JID baris chat supaya pemeriksaan "chat ini
+            // sedang terbuka / dibisukan" di Notifikasi tidak meleset
+            // saat Go mengirim bentuk JID yang lain (LID vs nomor).
+            val baris = jidBaris(chat)
+            val grup = baris.endsWith("@g.us")
+            val judul: String
+            val isi: String
+            if (grup) {
+                judul = _keadaan.value.chats.firstOrNull { it.jid == baris }?.nama
+                    ?.ifEmpty { null } ?: "Grup"
+                isi = if (nama.isNotEmpty()) "$nama: $teks" else teks
+            } else {
+                judul = nama.ifEmpty { nomorSingkat(baris) }
+                isi = teks
+            }
+            Notifikasi.perlihatkan(ctx, baris, judul, isi, sekaliLihat)
         }
-        Notifikasi.perlihatkan(ctx, chat, judul, isi, sekaliLihat)
     }
 
     private fun nomorSingkat(jid: String): String =

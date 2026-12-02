@@ -44,9 +44,7 @@ class MainActivity : ComponentActivity() {
 
     // Layanan latar: QR tetap berputar saat WhatsApp dibuka untuk
     // memindai, dan pesan tetap diterima saat aplikasi ditinggalkan.
-    val layanan = Intent(this, LayananTetap::class.java)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(layanan)
-    else startService(layanan)
+    LayananTetap.mulai(this)
 
     // Latarnya selalu gelap, jadi ikon bilah sistem selalu terang.
     enableEdgeToEdge(

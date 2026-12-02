@@ -1,0 +1,248 @@
+package com.whatspett.ui.main
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.whatspett.bridge.Pesan
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
+import kotlin.math.roundToInt
+
+// ---------------- Avatar ----------------
+
+@Composable
+internal fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
+    val (a, b) = avatarWarna(jid)
+
+    // Foto profil (kalau ada dan terbaca) menggantikan inisial.
+    // Kalau berkasnya hilang atau rusak, inisial tetap tampil —
+    // avatar tidak boleh jadi kotak kosong.
+    val bmp by produceState<ImageBitmap?>(initialValue = null, foto) {
+        value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) { muatGambar(foto, 200) }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(ukuran)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(a, b)))
+            .border(1.dp, Color(0x40FFFFFF), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        val gambar = bmp
+        if (gambar != null) {
+            Image(
+                bitmap = gambar,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                inisial(nama),
+                color = Color.White,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        }
+    }
+}
+
+internal val PaletAvatar = listOf(
+    Color(0xFF2A4A72) to Color(0xFF5C8FC2),
+    Color(0xFF20455E) to Color(0xFF4C8AA0),
+    Color(0xFF3B3462) to Color(0xFF7166A8),
+    Color(0xFF1E4A4A) to Color(0xFF4A8F86),
+    Color(0xFF4A3352) to Color(0xFF94688C),
+    Color(0xFF2C3C60) to Color(0xFF6E88BE),
+)
+
+internal fun avatarWarna(kunci: String): Pair<Color, Color> {
+    var h = 7
+    for (c in kunci) h = (h * 31 + c.code) and 0x7FFFFFFF
+    return PaletAvatar[h % PaletAvatar.size]
+}
+
+// Warna gelembung & nama per pengirim di grup. Rona dihitung dari
+// JID supaya tiap orang dapat warna yang berbeda, sementara
+// kecerahan tetap terjaga agar teks putih terbaca.
+internal fun hueUntuk(kunci: String): Float {
+    var h = 11
+    for (c in kunci) h = (h * 31 + c.code) and 0x7FFFFFFF
+    return (h % 360).toFloat()
+}
+
+internal fun warnaGelembung(kunci: String): Color =
+    Color.hsv(hueUntuk(kunci), 0.30f, 0.28f).copy(alpha = 0.90f)
+
+internal fun warnaNama(kunci: String): Color =
+    Color.hsv(hueUntuk(kunci), 0.42f, 1f)
+
+internal fun inisial(nama: String): String {
+    val teks = nama.trim()
+    if (teks.isEmpty()) return "?"
+    val kata = teks.split(" ").filter { it.isNotEmpty() }
+    return if (kata.size >= 2) {
+        "${kata[0].first().uppercaseChar()}${kata[1].first().uppercaseChar()}"
+    } else {
+        teks.take(2).uppercase()
+    }
+}
+
+// ---------------- Pembantu ----------------
+
+internal fun nomorRapi(jid: String): String = jid.substringBefore('@').substringBefore(':')
+
+/**
+ * Buang akhiran perangkat (":97") dari sebuah JID, bagian @server tetap.
+ *
+ * Pesan grup membawa pengirim berperangkat ("1234567890:97@lid"),
+ * sedangkan kutipan balasan menyimpan bentuk tanpa akhiran
+ * ("1234567890@lid"). Untuk mencocokkan nama/foto keduanya harus
+ * disamakan — cukup buang akhiran perangkatnya.
+ */
+internal fun tanpaPerangkat(jid: String): String {
+    val at = jid.indexOf('@')
+    if (at <= 0) return jid
+    val titikDua = jid.lastIndexOf(':', at)
+    return if (titikDua <= 0) jid else jid.removeRange(titikDua, at)
+}
+
+/**
+ * Judul percakapan yang jujur untuk JID tanpa nama.
+ *
+ * Saluran dan grup yang namanya tidak bisa diambil tetap butuh
+ * sebutan yang bisa dibaca. Menampilkan angka JID mentah membuat
+ * pengguna mengira aplikasi rusak, padahal datanya memang tidak
+ * tersedia; label di bawah menyebut jenisnya dengan jelas.
+ */
+internal fun judulChat(jid: String, nama: String): String {
+    if (nama.isNotBlank()) return nama
+    return when {
+        jid.endsWith("@newsletter") -> "Saluran tanpa nama"
+        jid.endsWith("@g.us") -> "Grup tanpa nama"
+        jid == "status@broadcast" -> "Status"
+        jid.endsWith("@broadcast") -> "Siaran"
+        else -> nomorRapi(jid)
+    }
+}
+
+/** Koordinat dalam bentuk yang enak dibaca, mis. "-6.2000, 106.8167". */
+internal fun formatKoordinat(lintang: Double, bujur: Double): String =
+    String.format(Locale.US, "%.4f, %.4f", lintang, bujur)
+
+/** Label gelembung sekali lihat — tanpa pernah menampilkan isinya. */
+internal fun labelSekali(p: Pesan): String = when {
+    p.sekaliDibuka -> "Pesan sekali lihat — sudah dibuka"
+    !p.sekaliIsi -> "Pesan sekali lihat — isi tidak bisa diambil"
+    p.jenis == "gambar" -> "Foto sekali lihat"
+    p.jenis == "video" -> "Video sekali lihat"
+    p.jenis == "audio" -> "Pesan suara sekali lihat"
+    else -> "Pesan sekali lihat"
+}
+
+internal fun labelJenis(jenis: String): String = when (jenis) {
+    "gambar" -> "Gambar"
+    "video" -> "Video"
+    "ptv" -> "Video bulat"
+    "gif" -> "GIF"
+    "audio" -> "Suara"
+    "dokumen" -> "Dokumen"
+    "stiker" -> "Stiker"
+    "kontak" -> "Kontak"
+    "lokasi" -> "Lokasi"
+    "teks" -> "Teks"
+    "tak-terbaca" -> "Pesan belum terbaca"
+    else -> "Media"
+}
+
+internal fun ukuranRapi(byte: Long): String {
+    if (byte <= 0) return ""
+    val kb = byte / 1024.0
+    return when {
+        kb < 1024 -> "${kb.roundToInt()} KB"
+        else -> String.format(Locale.forLanguageTag("id-ID"), "%.1f MB", kb / 1024)
+    }
+}
+
+internal fun formatJam(ms: Long): String {
+    if (ms <= 0) return ""
+    return SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(ms))
+}
+
+/** Tanggal + jam, untuk daftar salinan cadangan. */
+internal fun formatTanggalJam(ms: Long): String {
+    if (ms <= 0) return ""
+    return SimpleDateFormat("d MMM yyyy HH:mm", Locale.forLanguageTag("id-ID")).format(Date(ms))
+}
+
+/** Jam untuk hari ini, "Kemarin" atau tanggal untuk hari lain. */
+internal fun waktuRapi(ms: Long): String {
+    if (ms <= 0) return ""
+    val hari = labelHari(ms)
+    return if (hari == "Hari ini") formatJam(ms) else hari
+}
+
+internal fun labelHari(ms: Long): String {
+    if (ms <= 0) return ""
+    val sekarang = Calendar.getInstance()
+    val waktu = Calendar.getInstance().apply { timeInMillis = ms }
+    val beda = selisihHari(sekarang, waktu)
+    return when (beda) {
+        0L -> "Hari ini"
+        1L -> "Kemarin"
+        else -> SimpleDateFormat("d MMM yyyy", Locale.forLanguageTag("id-ID")).format(Date(ms))
+    }
+}
+
+internal fun selisihHari(a: Calendar, b: Calendar): Long {
+    // Menghitung selisih dari tanggal sipil, bukan dari selisih
+    // tengah malam dalam milidetik. Di zona waktu dengan pergantian
+    // waktu musim, satu hari bisa 23 atau 25 jam, sehingga pembagian
+    // tetap membuat "Kemarin" tampil sebagai "Hari ini".
+    return (nomorHari(a) - nomorHari(b)).coerceAtLeast(0L)
+}
+
+/**
+ * Nomor hari yang naik tepat satu setiap pergantian tanggal.
+ *
+ * Memakai algoritma hari-sipil. Rumus lama (tahun*372 + bulan*31 +
+ * tanggal) meleset di awal bulan setelah bulan 28/30 hari: mis.
+ * 28 Feb -> 1 Mar berselisih 4, sehingga "Kemarin" tampil sebagai
+ * tanggal. Algoritma ini hanya melihat tanggal, jadi DST juga tidak
+ * berpengaruh.
+ */
+internal fun nomorHari(c: Calendar): Long {
+    val y = c.get(Calendar.YEAR)
+    val m = c.get(Calendar.MONTH) + 1
+    val d = c.get(Calendar.DAY_OF_MONTH)
+    val yy = if (m <= 2) y - 1 else y
+    val era = (if (yy >= 0) yy else yy - 399) / 400
+    val yoe = yy - era * 400
+    val mp = (m + 9) % 12
+    val doy = (153 * mp + 2) / 5 + d - 1
+    val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+    return era * 146097L + doe
+}

@@ -273,8 +273,32 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 	// medianya ikut dibuang supaya penyimpanan tidak menumpuk.
 	go b.bersihkanStatusLama()
 
-	b.mulaiServerQR()
+	// Server HTTP untuk laptop TIDAK dinyalakan di sini. Rutenya bisa
+	// membaca seluruh percakapan dan mengirim pesan atas nama pengguna,
+	// jadi hanya build debug yang membukanya lewat MulaiServerLokal.
 	return b, nil
+}
+
+// MulaiServerLokal menyalakan atau mematikan server HTTP kecil untuk
+// laptop (lihat qrsrv.go dan api.go).
+//
+// Server ini tidak punya autentikasi: siapa pun di perangkat yang sama
+// bisa membaca percakapan dan mengirim pesan lewat 127.0.0.1:8770.
+// Karena itu ia hanya dipanggil dari build debug; build rilis tidak
+// pernah membukanya.
+func (b *Bridge) MulaiServerLokal(nyala bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if nyala {
+		if b.server == nil && !b.stopped {
+			b.mulaiServerQR()
+		}
+		return
+	}
+	if b.server != nil {
+		_ = b.server.Close()
+		b.server = nil
+	}
 }
 
 // pasangIdentitasAndroid memasang identitas "perangkat kelas HP" yang
@@ -2023,6 +2047,30 @@ func (b *Bridge) ListMessages(chat string, batas int64) (string, error) {
 	// push name yang menempel di pesan. Tanpa ini, gelembung grup
 	// menampilkan "Budi S." padahal info grup menampilkan
 	// "Budi Santoso" (lihat nama_pengirim.go).
+	ps = b.store.segarkanNamaPengirim(ps)
+	return jadian(ps)
+}
+
+// ListMessagesSebelum mengambil pesan yang LEBIH LAMA dari pesan tertua
+// yang sudah tampil, untuk memuat riwayat secara bertahap saat pengguna
+// menggulir ke atas. Kursor `sebelumWaktu`/`sebelumID` adalah pesan
+// tertua di layar; keduanya kosong berarti sama dengan ListMessages.
+func (b *Bridge) ListMessagesSebelum(chat string, batas int64, sebelumWaktu int64, sebelumID string) (string, error) {
+	if batas <= 0 {
+		batas = 100
+	}
+	jids := b.store.jidGabungan(chat)
+	var kursor *kursorSebelum
+	if sebelumWaktu > 0 || sebelumID != "" {
+		kursor = &kursorSebelum{Waktu: sebelumWaktu, ID: sebelumID}
+	}
+	ps, err := b.store.ambilPesanDariJidsSebelum(jids, int(batas), kursor)
+	if err != nil {
+		return "", err
+	}
+	if ps, err = b.store.lengkapiPesanGabungan(jids, ps); err != nil {
+		return "", err
+	}
 	ps = b.store.segarkanNamaPengirim(ps)
 	return jadian(ps)
 }

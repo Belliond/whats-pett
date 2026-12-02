@@ -4,6 +4,25 @@ plugins {
   alias(libs.plugins.kotlin.serialization)
 }
 
+// Nomor versi diambil dari riwayat git: satu commit = satu versi.
+// Sebelumnya versionCode tetap 1 selamanya, jadi dua APK berbeda tidak
+// bisa dibedakan dan Android menolak "memperbarui" dengan nomor sama.
+// Kalau git tidak ada (mis. menyalin folder), pakai nilai cadangan.
+//
+// Memakai providers.exec, bukan ProcessBuilder: Gradle menolak proses
+// eksternal yang dijalankan langsung saat konfigurasi bila configuration
+// cache aktif (build gagal di bagian cache, bukan di kompilasi).
+val versiGit: Pair<Int, String> = run {
+  val jumlah = runCatching {
+    providers.exec {
+      commandLine("git", "rev-list", "--count", "HEAD")
+      workingDir = rootDir
+      isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim().toIntOrNull()
+  }.getOrNull()
+  if (jumlah != null && jumlah > 0) jumlah to "1.$jumlah" else 1 to "1.0"
+}
+
 android {
   namespace = "com.whatspett"
   compileSdk = 36
@@ -11,8 +30,8 @@ android {
     applicationId = "com.whatspett.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = versiGit.first
+    versionName = versiGit.second
   }
 
   // Kunci rilis WhatsPett. Ini aplikasi pribadi; tanpa kunci ini
