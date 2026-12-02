@@ -688,7 +688,18 @@ func (s *Store) daftarChat() ([]Chat, error) {
 		       coalesce(c.disematkan, 0), coalesce(c.belum_dibaca, 0),
 		       coalesce(c.foto_berkas, ''), coalesce(c.tentang, ''),
 		       (select count(*) from anggota_grup a where a.chat_jid = c.jid),
-		       coalesce(c.nama_kustom, '')
+		       coalesce(c.nama_kustom, ''),
+		       coalesce((
+		           select case
+		                    when p.dari_saya = 1 then 'Kamu'
+		                    when coalesce(p.pengirim_nama, '') <> '' then p.pengirim_nama
+		                    when c.jid not like '%@g.us'
+		                         then coalesce(nullif(coalesce(c.nama_kustom, ''), ''), c.nama, '')
+		                    else '' end
+		             from pesan p
+		            where p.chat_jid = c.jid
+		            order by p.waktu desc, p.rowid desc
+		            limit 1), '')
 		  from chat c
 		 order by c.disematkan desc, c.terakhir_waktu desc`)
 	if err != nil {
@@ -700,10 +711,17 @@ func (s *Store) daftarChat() ([]Chat, error) {
 	for rows.Next() {
 		var c Chat
 		var diarsip, dibisukan, disematkan int
+		var pengirim string
 		if err := rows.Scan(&c.JID, &c.Nama, &c.Terakhir, &c.Waktu,
 			&diarsip, &dibisukan, &disematkan, &c.BelumDibaca,
-			&c.FotoBerkas, &c.Tentang, &c.Anggota, &c.NamaKustom); err != nil {
+			&c.FotoBerkas, &c.Tentang, &c.Anggota, &c.NamaKustom,
+			&pengirim); err != nil {
 			return nil, err
+		}
+		// Daftar chat menampilkan "Pengirim: cuplikan", sama seperti
+		// WhatsApp untuk grup. Chat pribadi memakai nama lawan bicara.
+		if c.Terakhir != "" && pengirim != "" {
+			c.Terakhir = pengirim + ": " + c.Terakhir
 		}
 		c.Diarsip = diarsip == 1
 		c.Dibisukan = dibisukan == 1

@@ -844,3 +844,39 @@ func TestCuplikanIkutBerubahSetelahPesanTerbaruDibuang(t *testing.T) {
 		t.Fatalf("waktu chat berubah jadi %d, urutan tidak boleh mundur", cs[0].Waktu)
 	}
 }
+
+// Daftar chat menampilkan nama pengirim sebelum cuplikan: nama
+// pengirim grup, "Kamu" untuk pesan sendiri, dan nama lawan bicara
+// pada chat pribadi.
+func TestCuplikanDaftarChatAdaNamaPengirim(t *testing.T) {
+	b := bridgeUji(t)
+	grup := "120363000000000001@g.us"
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: grup, ID: "m1", Pengirim: "6281@s.whatsapp.net",
+		Nama: "Budi", Waktu: 1_000, Jenis: "teks", Teks: "halo",
+	}})
+	pribadi := jid("6282").String()
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: pribadi, ID: "m2", Pengirim: pribadi,
+		Nama: "Dewi", Waktu: 1_000, Jenis: "teks", Teks: "hai",
+	}})
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: pribadi, ID: "m3", Pengirim: b.MyJID(),
+		DariSaya: true, Waktu: 2_000, Jenis: "teks", Teks: "ya",
+	}})
+
+	cs, err := b.store.daftarChat()
+	if err != nil {
+		t.Fatalf("daftarChat: %v", err)
+	}
+	cuplikan := map[string]string{}
+	for _, c := range cs {
+		cuplikan[c.JID] = c.Terakhir
+	}
+	if got := cuplikan[grup]; got != "Budi: halo" {
+		t.Fatalf("cuplikan grup = %q, mau %q", got, "Budi: halo")
+	}
+	if got := cuplikan[pribadi]; got != "Kamu: ya" {
+		t.Fatalf("cuplikan pribadi = %q, mau %q", got, "Kamu: ya")
+	}
+}

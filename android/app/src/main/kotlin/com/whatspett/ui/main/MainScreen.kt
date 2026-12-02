@@ -5462,7 +5462,7 @@ private fun SpandukSemat(p: Pesan, onKetuk: () -> Unit, onLepas: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            Icons.Filled.Lock,
+            IkonSemat,
             contentDescription = null,
             tint = W_Langit,
             modifier = Modifier.size(18.dp),
@@ -6090,7 +6090,7 @@ private fun Gelembung(
                         },
                     )
                 ) {
-                    if (tampilkanNama && p.nama.isNotEmpty()) {
+        if (grup && tampilkanNama && p.nama.isNotEmpty()) {
                         Text(
                             p.nama,
                             style = MaterialTheme.typography.labelMedium,
