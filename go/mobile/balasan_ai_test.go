@@ -142,6 +142,21 @@ func TestPromptAITidakMengulangPerkenalan(t *testing.T) {
 	}
 }
 
+func TestJedaAIMeniruManusia(t *testing.T) {
+	for _, teks := range []string{"", "ok", strings.Repeat("a", 600)} {
+		d := jedaMengetikAI(teks)
+		if d < 5*time.Second || d > 45*time.Second {
+			t.Fatalf("jeda mengetik untuk %d karakter = %v, di luar 5..45 dtk", len(teks), d)
+		}
+	}
+	for i := 0; i < 50; i++ {
+		d := jedaAcakAI(jedaMinAI, jedaMaksAI)
+		if d < jedaMinAI || d > jedaMaksAI {
+			t.Fatalf("jeda antar balasan %v di luar %v..%v", d, jedaMinAI, jedaMaksAI)
+		}
+	}
+}
+
 func TestPanggilAIMemakaiEndpointChatCompletions(t *testing.T) {
 	var diterima map[string]any
 	var otorisasi string

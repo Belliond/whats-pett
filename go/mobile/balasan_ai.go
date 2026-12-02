@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"os"
 	"strings"
@@ -31,11 +32,13 @@ const (
 
 	// jedaBalasAI adalah jarak minimum antar dua balasan otomatis di
 	// satu chat. Tanpa jeda ini, obrolan cepat menghasilkan puluhan
-	// panggilan API dan terlihat seperti bot spam.
-	jedaBalasAI = 12 * time.Second
+	// panggilan API dan terlihat seperti bot spam. Rentangnya diacak
+	// supaya polanya tidak seperti mesin (mengurangi risiko ban).
+	jedaMinAI  = 15 * time.Second
+	jedaMaksAI = 90 * time.Second
 
 	// batasHarianAI membatasi jumlah balasan per chat per hari.
-	batasHarianAI = 60
+	batasHarianAI = 40
 
 	// konteksPesanAI adalah jumlah pesan terakhir yang dikirim ke
 	// model sebagai konteks percakapan.
@@ -228,7 +231,7 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 		b.aiMu.Unlock()
 		return
 	}
-	if t, ada := b.aiTerakhir[chat]; ada && time.Since(t) < jedaBalasAI {
+	if t, ada := b.aiTerakhir[chat]; ada && time.Since(t) < jedaAcakAI(jedaMinAI, jedaMaksAI) {
 		b.aiMu.Unlock()
 		return
 	}
@@ -282,8 +285,29 @@ func (b *Bridge) balasanDenganAI(chat string) error {
 	if len([]rune(teks)) > 1200 {
 		teks = string([]rune(teks)[:1200])
 	}
+	// Tunda seperti manusia mengetik. Balasan instan adalah pola bot
+	// yang paling gampang dikenali, jadi jangan kirim langsung.
+	time.Sleep(jedaMengetikAI(teks))
 	_, err = b.KirimTeks(chat, teks, "")
 	return err
+}
+
+// jedaAcakAI mengembalikan durasi acak dalam [min, maks].
+func jedaAcakAI(min, maks time.Duration) time.Duration {
+	if maks <= min {
+		return min
+	}
+	return min + time.Duration(rand.Int63n(int64(maks-min)))
+}
+
+// jedaMengetikAI meniru waktu manusia mengetik jawaban: jeda dasar
+// acak ditambah kira-kira satu detik per 7 karakter, dipotong 45 detik.
+func jedaMengetikAI(teks string) time.Duration {
+	d := jedaAcakAI(5*time.Second, 11*time.Second) + time.Duration(len([]rune(teks)))*140*time.Millisecond
+	if d > 45*time.Second {
+		d = 45 * time.Second
+	}
+	return d
 }
 
 // promptAI menyusun daftar pesan (role/content) untuk model:
