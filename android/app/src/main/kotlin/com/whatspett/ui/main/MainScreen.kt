@@ -41,6 +41,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -128,6 +130,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -161,6 +164,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -4294,6 +4298,9 @@ private fun Percakapan(
     var terpilih by remember { mutableStateOf(setOf<String>()) }
     var teruskanBanyak by remember { mutableStateOf(false) }
     var merekam by remember { mutableStateOf(false) }
+    // Rekaman mikrofon yang dikunci dengan geser ke atas: jari boleh
+    // dilepas, rekaman tetap jalan sampai ditekan kirim/batal.
+    var suaraTerkunci by remember { mutableStateOf(false) }
     var perekam by remember { mutableStateOf<MediaRecorder?>(null) }
     var berkasSuara by remember { mutableStateOf<File?>(null) }
     var lanjutRekam by remember { mutableStateOf(false) }
@@ -4457,6 +4464,7 @@ private fun Percakapan(
         val r = perekam
         perekam = null
         merekam = false
+        suaraTerkunci = false
         val f = berkasSuara
         berkasSuara = null
         // stop() MELEMPAR kalau rekaman terlalu pendek atau berkasnya
@@ -5003,11 +5011,18 @@ private fun Percakapan(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "Merekam pesan suara…",
+                    if (suaraTerkunci) {
+                        "Rekaman terkunci — ketuk Kirim untuk mengakhiri"
+                    } else {
+                        "Merekam pesan suara… geser ke atas untuk kunci, ke kiri untuk batal"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = W_Bahaya,
                     modifier = Modifier.weight(1f),
                 )
+                if (suaraTerkunci) {
+                    TextButton(onClick = { hentikanRekam(true) }) { Text("Kirim") }
+                }
                 TextButton(onClick = { hentikanRekam(false) }) { Text("Batal") }
             }
         }
@@ -5130,6 +5145,18 @@ private fun Percakapan(
             onKameraBulat = { rekamBulat = true },
             onEmoji = { emojiTerbuka = true },
             onSuara = { if (merekam) hentikanRekam(true) else mulaiRekam() },
+            onSuaraTahan = {
+                // Tahan mikrofon = langsung merekam. Kalau rekaman bebas
+                // (ketuk sekali) sudah jalan, biarkan saja.
+                if (perekam == null) mulaiRekam()
+            },
+            // Lepas setelah menahan = kirim. Ketukan singkat tidak
+            // sampai sini (lihat gestur di Komposer): rekaman lanjut
+            // mode bebas seperti sebelumnya.
+            onSuaraLepas = { if (perekam != null) hentikanRekam(true) },
+            onSuaraBatal = { if (perekam != null || merekam) hentikanRekam(false) },
+            onSuaraKunci = { suaraTerkunci = true },
+            terkunci = suaraTerkunci,
             merekam = merekam,
             bacaSaja = jid.endsWith("@newsletter"),
         )
@@ -7799,6 +7826,13 @@ private fun Komposer(
     onKameraBulat: () -> Unit,
     onEmoji: () -> Unit,
     onSuara: () -> Unit,
+    // Gestur mikrofon: tahan = rekam, lepas = kirim, geser atas = kunci,
+    // geser kiri = batal.
+    onSuaraTahan: () -> Unit = onSuara,
+    onSuaraLepas: () -> Unit = {},
+    onSuaraBatal: () -> Unit = {},
+    onSuaraKunci: () -> Unit = {},
+    terkunci: Boolean = false,
     merekam: Boolean,
     // Saluran (newsletter) satu arah: tidak ada yang bisa dibalas.
     bacaSaja: Boolean = false,
@@ -7875,15 +7909,24 @@ private fun Komposer(
         }
 
         // Lampiran & kamera langsung. Kamera: ketuk = foto/video,
-        // tahan = rekam video bulat (PTV) langsung.
+        // tahan atau geser ke atas = rekam video bulat (PTV).
         IkonBulat(IkonKlip, "Lampiran", onLampiran)
-        IkonBulat(IkonKamera, "Kamera (tahan: video bulat)", onKamera, onKameraBulat)
+        IkonKamera(onKamera = onKamera, onKameraBulat = onKameraBulat)
 
         // Tombol bulat: kirim kalau ada isi, mikrofon kalau kosong,
-        // berhenti kalau sedang merekam.
+        // berhenti/kirim kalau sedang merekam.
         val adaIsi = nilai.isNotBlank()
+        val getar = LocalHapticFeedback.current
+        val batasKunci = with(LocalDensity.current) { 64.dp.toPx() }
+        val batasBatal = with(LocalDensity.current) { 96.dp.toPx() }
+        // Geser hanya untuk mikrofon yang belum merekam: tahan = rekam,
+        // geser ke atas = kunci rekaman, geser ke kiri = batal,
+        // tahan lalu lepas = kirim.
+        val gesturSuara = !adaIsi
+        // Nilai terbaru untuk gestur yang hidup melewati recomposition.
+        val sedangRekam by rememberUpdatedState(merekam)
+        val dasar = Modifier.size(46.dp)
         Surface(
-            onClick = if (adaIsi) onKirim else onSuara,
             color = when {
                 merekam -> W_Bahaya
                 adaIsi -> W_Langit
@@ -7897,16 +7940,64 @@ private fun Komposer(
             shape = CircleShape,
             border = BorderStroke(1.dp, W_KacaTepi),
             shadowElevation = if (adaIsi || merekam) 6.dp else 0.dp,
-            modifier = Modifier.size(46.dp),
+            modifier = if (gesturSuara) {
+                dasar.pointerInput(Unit) {
+                    awaitEachGesture {
+                        val turun = awaitFirstDown(requireUnconsumed = false)
+                        turun.consume()
+                        // Rekaman bebas sudah jalan: ketukan mengakhirinya.
+                        if (sedangRekam) {
+                            onSuara()
+                            return@awaitEachGesture
+                        }
+                        val mulai = System.currentTimeMillis()
+                        onSuaraTahan()
+                        var keAtas = 0f
+                        var keKiri = 0f
+                        var kunci = false
+                        var batal = false
+                        while (true) {
+                            val peristiwa = awaitPointerEvent()
+                            val ubah = peristiwa.changes.firstOrNull { it.id == turun.id } ?: break
+                            if (!ubah.pressed) break
+                            keAtas -= ubah.positionChange().y
+                            keKiri -= ubah.positionChange().x
+                            if (!kunci && keAtas > batasKunci) {
+                                kunci = true
+                                getar.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSuaraKunci()
+                            }
+                            if (!batal && keKiri > batasBatal) {
+                                batal = true
+                                getar.performHapticFeedback(HapticFeedbackType.LongPress)
+                            }
+                            ubah.consume()
+                        }
+                        val ketuk = System.currentTimeMillis() - mulai < 400
+                        when {
+                            batal -> onSuaraBatal()
+                            // Kunci: rekaman diteruskan lewat tombol Kirim.
+                            kunci -> Unit
+                            // Ketuk singkat: lanjut mode rekam bebas.
+                            ketuk -> Unit
+                            else -> onSuaraLepas()
+                        }
+                    }
+                }
+            } else {
+                dasar.clickable { if (adaIsi) onKirim() else onSuara() }
+            },
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     when {
+                        terkunci -> Icons.AutoMirrored.Filled.Send
                         merekam -> Icons.Filled.Close
                         adaIsi -> Icons.AutoMirrored.Filled.Send
                         else -> IkonMik
                     },
                     contentDescription = when {
+                        terkunci -> "Kirim pesan suara"
                         merekam -> "Hentikan rekaman"
                         adaIsi -> "Kirim pesan"
                         else -> "Pesan suara"
@@ -7914,6 +8005,58 @@ private fun Komposer(
                     modifier = Modifier.size(21.dp),
                 )
             }
+        }
+    }
+}
+
+/** Tombol kamera: ketuk = kamera cepat, tahan/geser ke atas = video bulat. */
+@Composable
+private fun IkonKamera(
+    onKamera: () -> Unit,
+    onKameraBulat: () -> Unit,
+) {
+    val getar = LocalHapticFeedback.current
+    val batas = with(LocalDensity.current) { 56.dp.toPx() }
+    var siap by remember { mutableStateOf(false) }
+    Surface(
+        color = if (siap) W_Langit else W_KacaNaik,
+        contentColor = if (siap) W_LangitTua else W_Teks,
+        shape = CircleShape,
+        border = BorderStroke(1.dp, W_KacaTepi),
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val turun = awaitFirstDown(requireUnconsumed = false)
+                    turun.consume()
+                    val mulai = System.currentTimeMillis()
+                    var keAtas = 0f
+                    var bulat = false
+                    while (true) {
+                        val peristiwa = awaitPointerEvent()
+                        val ubah = peristiwa.changes.firstOrNull { it.id == turun.id } ?: break
+                        if (!ubah.pressed) break
+                        keAtas -= ubah.positionChange().y
+                        if (!bulat && keAtas > batas) {
+                            bulat = true
+                            siap = true
+                            getar.performHapticFeedback(HapticFeedbackType.LongPress)
+                        }
+                        ubah.consume()
+                    }
+                    siap = false
+                    val tahan = System.currentTimeMillis() - mulai > 400
+                    if (bulat || (tahan && keAtas > batas / 2)) onKameraBulat() else onKamera()
+                }
+            },
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                IkonKamera,
+                contentDescription = "Kamera (geser ke atas: video bulat)",
+                modifier = Modifier.size(21.dp),
+            )
         }
     }
 }
