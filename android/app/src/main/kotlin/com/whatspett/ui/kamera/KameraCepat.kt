@@ -1,6 +1,7 @@
 package com.whatspett.ui.kamera
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
@@ -246,6 +247,9 @@ fun KameraCepat(
         )
     }
 
+    // Izin mikrofon diperiksa tepat di atas pemanggilan; lint tidak
+    // mengenali helper punyaIzin(), jadi peringatannya dibungkam.
+    @SuppressLint("MissingPermission")
     fun mulaiRekam() {
         if (rekaman.value != null) return
         val f = File(context.cacheDir, "video_${System.currentTimeMillis()}.mp4")

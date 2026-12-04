@@ -138,9 +138,38 @@ func (b *Bridge) setelanAI() SetelanAI {
 	return s
 }
 
-// kunciAI mengembalikan kunci API: yang disimpan pengguna di aplikasi
-// lebih dulu, lalu variabel lingkungan HARBOR_API_TOKEN.
+// SetKunciAI memasang kunci API di memori. Kotlin memanggil ini
+// setelah mendekripsi kunci dari Android Keystore saat aplikasi
+// dibuka; kunci tidak pernah ditulis polos ke basis data.
+func (b *Bridge) SetKunciAI(kunci string) {
+	b.kunciMu.Lock()
+	b.kunciMem = strings.TrimSpace(kunci)
+	b.kunciMu.Unlock()
+}
+
+// KunciAITersimpan mengembalikan kunci lama yang terlanjur tersimpan
+// polos di tabel `setelan` (sebelum enkripsi Keystore). Dipakai untuk
+// migrasi sekali saat aplikasi dibuka.
+func (b *Bridge) KunciAITersimpan() string {
+	return b.store.bacaSetelan("ai_kunci", "")
+}
+
+// HapusKunciAITersimpan membuang kunci polos lama dari basis data
+// setelah berhasil dipindahkan ke penyimpanan terenkripsi.
+func (b *Bridge) HapusKunciAITersimpan() error {
+	return b.store.tulisSetelan("ai_kunci", "")
+}
+
+// kunciAI mengembalikan kunci API: kunci di memori (dari Keystore)
+// lebih dulu, lalu kunci lama di basis data, lalu variabel lingkungan
+// HARBOR_API_TOKEN.
 func (b *Bridge) kunciAI() string {
+	b.kunciMu.Lock()
+	mem := b.kunciMem
+	b.kunciMu.Unlock()
+	if mem != "" {
+		return mem
+	}
 	if k := b.store.bacaSetelan("ai_kunci", ""); k != "" {
 		return k
 	}
@@ -174,7 +203,13 @@ func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik 
 		}
 	}
 	if strings.TrimSpace(kunci) != "" {
-		return tulis("ai_kunci", strings.TrimSpace(kunci))
+		// Simpan hanya di memori. Salinan permanen dienkripsi oleh
+		// Android Keystore di sisi Kotlin; basis data tidak boleh
+		// lagi memuat kunci API dalam bentuk polos.
+		b.SetKunciAI(kunci)
+		if err := b.store.tulisSetelan("ai_kunci", ""); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -19,6 +19,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,9 +42,22 @@ func (b *Bridge) mulaiServerQR() {
 	// Endpoint fitur baru (lihat api.go).
 	b.daftarkanAPI(mux)
 
-	srv := &http.Server{Addr: alamatQR, Handler: mux}
+	// Semua rute wajib membawa token (lihat token.go): loopback
+	// bisa dihubungi aplikasi lain di perangkat yang sama.
+	if b.tokenServer() == "" {
+		b.catatGalat("server lokal tidak dinyalakan: token gagal dibuat")
+		return
+	}
+
+	srv := &http.Server{Addr: alamatQR, Handler: b.jagaToken(mux)}
 	b.server = srv
-	go func() { _ = srv.ListenAndServe() }()
+	go func() {
+		// Port bisa dipakai proses lain; dulu galat ini hilang tanpa
+		// jejak sehingga halaman lokal tampak "mati" tanpa sebab.
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			b.catatGalat("server lokal gagal: " + err.Error())
+		}
+	}()
 }
 
 func (b *Bridge) handleHalaman(w http.ResponseWriter, _ *http.Request) {

@@ -466,11 +466,30 @@ object Whatspett : Listener {
     /** Pencarian yang sedang berjalan; dibatalkan saat kueri berubah. */
     private var pekerjaanCari: Job? = null
 
-    /** Apakah proses ini build debug (dipakai untuk fitur berisiko). */
-    private fun buildDebug(): Boolean {
-        val info = konteksApp?.applicationInfo ?: return false
-        return info.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0
+    /**
+     * Memindahkan kunci API AI dari basis data polos ke Keystore.
+     *
+     * Urutan penting: baca kunci lama SEBELUM menghapusnya. Kalau
+     * Keystore belum punya salinan, kunci lama disimpan dulu; kalau
+     * sudah ada, salinan Keystore yang menang dan kunci polos dibuang.
+     */
+    private fun migrasiKunciAI(b: Bridge) {
+        val ctx = konteksApp ?: return
+        var kunci = runCatching { Rahasia.baca(ctx, Rahasia.KUNCI_AI) }.getOrDefault("")
+        val lama = runCatching { b.kunciAITersimpan() }.getOrDefault("")
+        if (lama.isNotEmpty()) {
+            if (kunci.isEmpty()) {
+                if (Rahasia.simpan(ctx, Rahasia.KUNCI_AI, lama)) kunci = lama
+            }
+            // Apa pun hasilnya, kunci polos tidak boleh tertinggal
+            // (kalau gagal disimpan, pengguna cukup mengisi ulang).
+            runCatching { b.hapusKunciAITersimpan() }
+        }
+        if (kunci.isNotEmpty()) runCatching { b.setKunciAI(kunci) }
     }
+
+    /** Token server lokal untuk halaman QR di laptop. */
+    fun tokenServer(): String = runCatching { jembatan?.tokenServer() }.getOrNull().orEmpty()
 
     /**
      * Percakapan yang fotonya sudah dicoba diunduh. Tanpa penanda
@@ -594,6 +613,10 @@ object Whatspett : Listener {
         try {
             val b = Mobile.start(dataDir, this@Whatspett)
             jembatan = b
+            // Kunci API asisten hidup di Keystore, bukan di basis data.
+            // Pindahkan dulu (termasuk kunci lama yang masih polos)
+            // sebelum fitur AI dipakai.
+            migrasiKunciAI(b)
             _keadaan.value = _keadaan.value.copy(
                 jalan = true,
                 // Sama seperti /status: sesi basi (ID ada tapi
@@ -606,10 +629,11 @@ object Whatspett : Listener {
             // status online lawan bicara, kita harus menyatakan
             // diri online.
             runCatching { b.setOnline(true) }
-            // Server HTTP untuk laptop (127.0.0.1:8770) tanpa
-            // autentikasi: siapa pun di perangkat ini bisa membaca
-            // percakapan lewatnya. Hanya build debug yang membukanya.
-            if (buildDebug()) runCatching { b.mulaiServerLokal(true) }
+            // Server HTTP untuk laptop (127.0.0.1:8770). Setiap
+            // permintaan wajib membawa token per-instal (Setelan →
+            // Token server lokal), karena loopback juga bisa
+            // dihubungi aplikasi lain di perangkat ini.
+            runCatching { b.mulaiServerLokal(true) }
             segarkan()
             muatStatus()
             mulaiJadwal()
@@ -1445,8 +1469,29 @@ object Whatspett : Listener {
     /** Menyimpan setelan asisten AI; [kunci] kosong = kunci lama dipakai. */
     fun simpanSetelanAI(url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String) {
         val b = jembatan ?: return
+        val ctx = konteksApp
+        val kunciBaru = kunci.trim()
         scope.launch {
-            runCatching { b.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik) }
+            // Enkripsi Keystore bisa puluhan milidetik; jangan di
+            // thread utama. Kalau gagal, jangan diam-diam menyimpan
+            // kunci polos di basis data.
+            if (kunciBaru.isNotEmpty() && ctx != null &&
+                !Rahasia.simpan(ctx, Rahasia.KUNCI_AI, kunciBaru)
+            ) {
+                _keadaan.value = _keadaan.value.copy(
+                    galat = "Kunci API tidak bisa disimpan aman di perangkat ini",
+                )
+                return@launch
+            }
+            runCatching {
+                if (kunciBaru.isNotEmpty()) b.setKunciAI(kunciBaru)
+                // ctx null hanya pada pemanggilan sebelum mesin siap;
+                // saat itu Go yang memegang kunci di memori.
+                b.simpanSetelanAI(
+                    url, model, nama, gaya, status,
+                    if (ctx == null) kunciBaru else "", pemilik,
+                )
+            }
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyimpan setelan AI") }
             muatSetelanAI()
         }

@@ -1,6 +1,7 @@
 package com.whatspett.ui.kamera
 
 import android.Manifest
+import android.annotation.SuppressLint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -147,6 +148,9 @@ fun PerekamBulat(
         }
     }
 
+    // izinAudio diperiksa tepat di atas pemanggilan; lint tidak
+    // mengenali variabel hasil permintaan izin.
+    @SuppressLint("MissingPermission")
     fun mulai() {
         if (rekaman.value != null || !siap) return
         val f = File(context.cacheDir, "bulat_${System.currentTimeMillis()}.mp4")

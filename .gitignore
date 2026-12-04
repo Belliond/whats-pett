@@ -41,6 +41,9 @@ app-debug.apk
 *.pid
 alat/uji-baileys/
 **/auth/creds.json
+# Sesi WhatsApp Web hasil transplant — setara kata sandi.
+wa-session.json
+**/wa-session*.json
 
 # Desain & tangkapan layar berisi percakapan pribadi
 design/

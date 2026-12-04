@@ -63,6 +63,12 @@ menyambungnya lewat USB:
 .\alat\qr-live.ps1               # buka http://localhost:8770 di peramban
 ```
 
+Halaman itu meminta **token server** sekali (menunya di aplikasi:
+**⋮ → Token server lokal → Salin**). Token acak per-instal ini wajib
+karena loopback `127.0.0.1` juga bisa dihubungi aplikasi lain di HP;
+tanpa token, siapa pun di perangkat bisa membaca seluruh percakapan.
+Mau langsung masuk? `.\alat\qr-live.ps1 -Token <token>`.
+
 Lalu di HP: WhatsApp → **Perangkat tertaut** → **Tautkan perangkat** →
 pindai QR di layar laptop. Halaman itu memutar QR otomatis; begitu
 tertaut, ia menampilkan status "Tertaut" dan nomornya.
@@ -319,8 +325,9 @@ Dua pengaman sekarang dipasang (`go/mobile/cadangan.go`):
 Cadangan bisa diperiksa/dibuat manual:
 
 ```powershell
-curl.exe -s --noproxy "*" http://127.0.0.1:8770/api/cadangan          # daftar
-curl.exe -s --noproxy "*" -X POST http://127.0.0.1:8770/api/cadangan  # buat sekarang
+$T = "<token dari Setelan>"
+curl.exe -s --noproxy "*" -H "X-Token: $T" http://127.0.0.1:8770/api/cadangan          # daftar
+curl.exe -s --noproxy "*" -H "X-Token: $T" -X POST http://127.0.0.1:8770/api/cadangan  # buat sekarang
 ```
 
 Kalau sesi transplant juga hilang, tanam ulang `wa-session.json` lewat
@@ -360,8 +367,9 @@ atau diubah. Uji di `gabung_test.go` mengunci janji ini.
 Memeriksa hasilnya:
 
 ```powershell
-curl.exe -s --noproxy "*" http://127.0.0.1:8770/api/chats
-curl.exe -s --noproxy "*" http://127.0.0.1:8770/diagnosa   # lihat jumlahPasangan
+$T = "<token dari Setelan>"
+curl.exe -s --noproxy "*" -H "X-Token: $T" http://127.0.0.1:8770/api/chats
+curl.exe -s --noproxy "*" -H "X-Token: $T" http://127.0.0.1:8770/diagnosa   # lihat jumlahPasangan
 ```
 
 Kalau `jumlahPasangan` naik sementara `jumlahChat` turun, penggabungan bekerja.
@@ -796,6 +804,22 @@ teks biasa tidak berubah.
 - `android/.../ui/main/MainScreen.kt` — `BentukGelembung` (parameter
   `ekor`, sudut 8dp), `Gelembung` (perhitungan `bentuk`)
 
+## Keamanan data di perangkat
+
+- **Token server lokal.** Semua rute `127.0.0.1:8770` (termasuk `/` dan
+  `/qr.png`) wajib membawa token acak yang dibuat sekali per instal dan
+  disimpan di `server.token` (0600). Tanpa token, aplikasi lain di HP
+  tidak bisa membaca percakapan lewat loopback.
+- **Kunci API asisten AI tidak disimpan polos.** Salinan permanennya
+  dienkripsi AES-GCM dengan kunci Android Keystore
+  (`android/.../bridge/Rahasia.kt`); Go hanya memegangnya di memori.
+  Kunci lama yang terlanjur ada di tabel `setelan` dipindahkan dan
+  dihapus saat aplikasi dibuka, jadi cadangan basis data tidak lagi
+  memuatnya.
+- **Basis data WhatsApp** (whatsmeow) tetap SQLite biasa di penyimpanan
+  privat aplikasi, dengan `allowBackup=false`. Sesi WhatsApp di dalamnya
+  setara kredensial — jangan menyalin folder data ke tempat lain.
+
 ## Belum (tahap berikutnya)
 
 - [x] Notifikasi latar saat aplikasi ditutup — `LayananTetap.kt`
@@ -908,6 +932,13 @@ percobaan sia-sia.
 
 ### Endpoint server QR (`127.0.0.1:8770`)
 
+Semua endpoint (termasuk `/` dan `/qr.png`) wajib membawa token server.
+Halaman lokal memintanya sekali lewat formulir lalu menyimpannya sebagai
+cookie; alat/curl memakai header `X-Token: <token>` atau `?t=<token>`.
+Token diambil dari aplikasi: **⋮ → Token server lokal**. Tanpa token,
+server membalas `401` — ini yang mencegah aplikasi lain di perangkat
+membaca percakapan lewat loopback.
+
 | Endpoint | Guna |
 |---|---|
 | `GET /` | halaman QR + panel kode taut |
@@ -920,9 +951,10 @@ percobaan sia-sia.
 
 ### Endpoint fitur (`/api/*`)
 
-Semua hanya mendengar di `127.0.0.1`. Dipakai untuk memeriksa aplikasi rilis
-dari laptop, karena `run-as` gagal pada APK release dan logcat tidak
-menampilkan apa pun dari Go.
+Semua hanya mendengar di `127.0.0.1` dan wajib membawa token server
+(header `X-Token: <token>`; lihat bagian endpoint QR). Dipakai untuk
+memeriksa aplikasi rilis dari laptop, karena `run-as` gagal pada APK
+release dan logcat tidak menampilkan apa pun dari Go.
 
 | Endpoint | Guna |
 |---|---|

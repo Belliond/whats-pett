@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
@@ -23,6 +25,21 @@ val versiGit: Pair<Int, String> = run {
   if (jumlah != null && jumlah > 0) jumlah to "1.$jumlah" else 1 to "1.0"
 }
 
+// Kata sandi keystore TIDAK ditulis di repo publik. Isi di
+// android/local.properties (whatspett.storePassword=... dan
+// whatspett.keyPassword=...) atau variabel lingkungan
+// WHATSPETT_STOREPASSWORD / WHATSPETT_KEYPASSWORD. Nilai bawaan
+// dipertahankan supaya build di mesin pemilik tetap jalan tanpa
+// konfigurasi tambahan (berkas keystore-nya sendiri tidak ikut repo).
+val propertiLokal = Properties().apply {
+  val f = rootProject.file("local.properties")
+  if (f.exists()) f.inputStream().use { load(it) }
+}
+fun rahasiaBuild(nama: String, bawaan: String): String =
+  System.getenv("WHATSPETT_${nama.uppercase()}")
+    ?: propertiLokal.getProperty("whatspett.$nama")
+    ?: bawaan
+
 android {
   namespace = "com.whatspett"
   compileSdk = 36
@@ -39,15 +56,18 @@ android {
   signingConfigs {
     create("rilis") {
       storeFile = file("whatspett.keystore")
-      storePassword = "whatspett"
+      storePassword = rahasiaBuild("storePassword", "whatspett")
       keyAlias = "whatspett"
-      keyPassword = "whatspett"
+      keyPassword = rahasiaBuild("keyPassword", "whatspett")
     }
   }
 
   buildTypes {
     release {
-      isMinifyEnabled = false
+      // Kode aplikasi dan jembatan gomobile tetap utuh (lihat
+      // proguard-rules.pro); yang menyusut hanya pustaka pendukung.
+      isMinifyEnabled = true
+      isShrinkResources = true
       signingConfig = signingConfigs.getByName("rilis")
       // Hanya arm64: itu arsitektur hampir semua HP sekarang,
       // dan inilah yang membuat APK rilis jauh lebih kecil.

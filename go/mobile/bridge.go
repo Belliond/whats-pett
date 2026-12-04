@@ -106,6 +106,13 @@ type Bridge struct {
 	passkey   string
 	server    *http.Server
 
+	// token melindungi server lokal: aplikasi lain di perangkat yang
+	// sama juga bisa menghubungi 127.0.0.1:8770. Tanpa token, siapa
+	// pun bisa membaca percakapan dan mengirim pesan atas nama
+	// pengguna. Lihat token.go.
+	tokenMu sync.Mutex
+	token   string
+
 	// Jejak kejadian terakhir, dibaca lewat /status. Go tidak
 	// menulis ke logcat, jadi tanpa ini kegagalan sambungan
 	// tidak terlihat sama sekali.
@@ -141,6 +148,14 @@ type Bridge struct {
 	aiTerakhir map[string]time.Time
 	aiJumlah   map[string]int
 	aiHari     string
+
+	// kunci API asisten AI hidup di memori. Salinan permanennya
+	// disimpan TERENKRIPSI oleh Android Keystore di sisi Kotlin
+	// (Rahasia.kt), jadi basis data dan cadangan tidak lagi memuat
+	// kunci polos. Nilai lama di tabel `setelan` tetap dibaca dan
+	// dipindahkan saat aplikasi dibuka.
+	kunciMu  sync.Mutex
+	kunciMem string
 }
 
 // klien mengembalikan klien yang sedang aktif. Jangan simpan
@@ -295,17 +310,18 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 
 	// Server HTTP untuk laptop TIDAK dinyalakan di sini. Rutenya bisa
 	// membaca seluruh percakapan dan mengirim pesan atas nama pengguna,
-	// jadi hanya build debug yang membukanya lewat MulaiServerLokal.
+	// jadi aplikasi yang menyalakannya secara sadar (lihat
+	// MulaiServerLokal). Sejak ada token per-instal (token.go), build
+	// rilis boleh menyalakannya untuk alur QR di laptop.
 	return b, nil
 }
 
 // MulaiServerLokal menyalakan atau mematikan server HTTP kecil untuk
 // laptop (lihat qrsrv.go dan api.go).
 //
-// Server ini tidak punya autentikasi: siapa pun di perangkat yang sama
-// bisa membaca percakapan dan mengirim pesan lewat 127.0.0.1:8770.
-// Karena itu ia hanya dipanggil dari build debug; build rilis tidak
-// pernah membukanya.
+// Server ini hanya mendengar di 127.0.0.1 dan setiap permintaan wajib
+// membawa token acak per-instal (token.go), karena loopback bisa
+// dihubungi aplikasi lain di perangkat yang sama.
 func (b *Bridge) MulaiServerLokal(nyala bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
