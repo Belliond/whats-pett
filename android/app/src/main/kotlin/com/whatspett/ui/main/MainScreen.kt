@@ -3657,6 +3657,12 @@ private fun StatusPenuh(
     }
     var io by remember { mutableIntStateOf(awalOrang.coerceIn(0, semua.lastIndex)) }
     var idx by remember { mutableIntStateOf(mulai.coerceIn(0, semua[io].daftar.lastIndex)) }
+    // Identitas yang sedang ditonton. Daftar status bisa berubah saat
+    // pemutar terbuka (status baru masuk, dihapus, atau kedaluwarsa),
+    // jadi indeks angka saja tidak cukup — posisi dicari ulang lewat
+    // jid orang dan id status supaya tidak meloncat ke orang lain.
+    var jidAktif by remember { mutableStateOf(semua[io].jid) }
+    var idAktif by remember { mutableStateOf(semua[io].daftar[idx].id) }
     var jeda by remember { mutableStateOf(false) }
     var geserY by remember { mutableStateOf(0f) }
     var geserX by remember { mutableStateOf(0f) }
@@ -3666,11 +3672,23 @@ private fun StatusPenuh(
     var penonton by remember { mutableStateOf(false) }
     var teruskan by remember { mutableStateOf(false) }
 
+    val ioBaru = semua.indexOfFirst { it.jid == jidAktif }
+    if (ioBaru < 0) {
+        onTutup()
+        return
+    }
+    if (ioBaru != io) io = ioBaru
     val orang = semua[io]
     if (orang.daftar.isEmpty()) {
         onTutup()
         return
     }
+    val idxBaru = orang.daftar.indexOfFirst { it.id == idAktif }
+    if (idxBaru < 0) {
+        onTutup()
+        return
+    }
+    if (idxBaru != idx) idx = idxBaru
     val fotoHeader = fotoOrang[orang.jid].orEmpty()
     LaunchedEffect(orang.jid, fotoHeader) {
         if (fotoHeader.isEmpty() && orang.jid.isNotBlank()) Whatspett.muatFotoOrang(orang.jid)
@@ -3682,9 +3700,12 @@ private fun StatusPenuh(
     fun lanjut() {
         if (idx < orang.daftar.lastIndex) {
             idx++
+            idAktif = orang.daftar[idx].id
         } else if (io < semua.lastIndex) {
             io++
+            jidAktif = semua[io].jid
             idx = 0
+            idAktif = semua[io].daftar.first().id
         } else {
             onTutup()
         }
@@ -3693,9 +3714,12 @@ private fun StatusPenuh(
     fun kembali() {
         if (idx > 0) {
             idx--
+            idAktif = orang.daftar[idx].id
         } else if (io > 0) {
             io--
+            jidAktif = semua[io].jid
             idx = semua[io].daftar.lastIndex
+            idAktif = semua[io].daftar[idx].id
         } else {
             onTutup()
         }
@@ -3724,7 +3748,7 @@ private fun StatusPenuh(
         }
         lanjut()
     }
-    LaunchedEffect(io, idx) { onDilihat(orang.daftar[idx]) }
+    LaunchedEffect(orang.jid, p.id) { onDilihat(p) }
 
     Dialog(
         onDismissRequest = onTutup,

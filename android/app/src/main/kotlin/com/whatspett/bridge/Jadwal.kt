@@ -24,6 +24,10 @@ object Jadwal {
         // lalu dilepas setelah tiga percobaan supaya tidak berputar
         // selamanya.
         val percobaan: Int = 0,
+        // Penanda unik. Dua pesan yang isinya persis sama (teks sama ke
+        // chat sama di detik yang sama) harus tetap bisa dibedakan,
+        // kalau tidak menghapus yang satu menghapus keduanya.
+        val id: String = java.util.UUID.randomUUID().toString(),
     )
 
     private val json = Json { ignoreUnknownKeys = true }
@@ -50,8 +54,8 @@ object Jadwal {
         simpan(ctx, ubah(muat(ctx)))
     }
 
-    fun hapus(ctx: Context, chat: String, waktu: Long) =
-        ubah(ctx) { daftar -> daftar.filterNot { it.chat == chat && it.waktu == waktu } }
+    fun hapus(ctx: Context, id: String) =
+        ubah(ctx) { daftar -> daftar.filterNot { it.id == id } }
 
     private fun pref(ctx: Context) = ctx.getSharedPreferences("jadwal", Context.MODE_PRIVATE)
 }

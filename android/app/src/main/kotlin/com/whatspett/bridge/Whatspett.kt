@@ -648,22 +648,26 @@ object Whatspett : Listener {
         if (jatuh.isEmpty()) return
         // Batas percobaan: setelah tiga kali gagal, pesan dilepas dan
         // dilaporkan, bukan dibiarkan berputar tiap 30 detik.
-        val selesai = mutableSetOf<Jadwal.Pesan>()
-        val ulang = mutableSetOf<Jadwal.Pesan>()
+        val selesai = mutableSetOf<String>()
+        val ulang = mutableSetOf<String>()
         var adaGagal = false
         for (j in jatuh) {
-            val hasil = runCatching { b.kirimTeks(j.chat, j.teks, "") }
+            // Pengiriman berjalan di scopeKirim, BUKAN scope serial: b.kirimTeks
+            // menunggu jaringan sampai dua menit (kirim.go konteksKirim), dan
+            // jika dijalankan di scope yang sama dengan pembaruan antarmuka,
+            // seluruh antrean antarmuka ikut membeku selama itu.
+            val hasil = runCatching { withContext(Dispatchers.IO) { b.kirimTeks(j.chat, j.teks, "") } }
             when {
-                hasil.isSuccess -> selesai += j
+                hasil.isSuccess -> selesai += j.id
                 j.percobaan + 1 >= 3 -> {
-                    selesai += j
+                    selesai += j.id
                     adaGagal = true
                 }
                 // Gagal sementara (jaringan putus, sesi belum siap):
                 // tetap disimpan dan dicoba lagi pada pemeriksaan
                 // berikutnya. Dulu pesan yang gagal ikut terhapus,
                 // jadi hilang tanpa jejak.
-                else -> ulang += j
+                else -> ulang += j.id
             }
         }
         // Tulis berdasarkan daftar TERBARU: jadwal yang ditambahkan
@@ -671,8 +675,8 @@ object Whatspett : Listener {
         Jadwal.ubah(ctx) { sekarang ->
             sekarang.mapNotNull { p ->
                 when {
-                    p in selesai -> null
-                    p in ulang -> p.copy(percobaan = p.percobaan + 1)
+                    p.id in selesai -> null
+                    p.id in ulang -> p.copy(percobaan = p.percobaan + 1)
                     else -> p
                 }
             }
@@ -694,9 +698,9 @@ object Whatspett : Listener {
         return Jadwal.muat(ctx)
     }
 
-    fun batalkanJadwal(chat: String, waktu: Long) {
+    fun batalkanJadwal(id: String) {
         val ctx = konteksApp ?: return
-        Jadwal.hapus(ctx, chat, waktu)
+        Jadwal.hapus(ctx, id)
     }
 
     // ---------------- Cadangan (pemulihan manual) ----------------

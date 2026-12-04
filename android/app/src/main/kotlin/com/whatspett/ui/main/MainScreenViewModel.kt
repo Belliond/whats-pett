@@ -50,7 +50,7 @@ class MainScreenViewModel : ViewModel() {
 
     fun daftarJadwal() = Whatspett.daftarJadwal()
 
-    fun batalkanJadwal(chat: String, waktu: Long) = Whatspett.batalkanJadwal(chat, waktu)
+    fun batalkanJadwal(id: String) = Whatspett.batalkanJadwal(id)
 
     // ---------------- Siaran ----------------
 

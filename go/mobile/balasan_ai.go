@@ -224,17 +224,22 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 		return
 	}
 
+	// Kuota dan jeda dikunci per ORANG, bukan per JID mentah: pesan yang
+	// sama orang bisa datang sebagai nomor atau LID, dan dua kunci
+	// terpisah memberi jatah harian dua kali lipat.
+	kunci := b.store.orangDariJID(chat)
+
 	b.aiMu.Lock()
 	if b.aiJalan == nil {
 		b.aiJalan = map[string]bool{}
 		b.aiTerakhir = map[string]time.Time{}
 		b.aiJumlah = map[string]int{}
 	}
-	if b.aiJalan[chat] {
+	if b.aiJalan[kunci] {
 		b.aiMu.Unlock()
 		return
 	}
-	if t, ada := b.aiTerakhir[chat]; ada && time.Since(t) < jedaAcakAI(jedaMinAI, jedaMaksAI) {
+	if t, ada := b.aiTerakhir[kunci]; ada && time.Since(t) < jedaAcakAI(jedaMinAI, jedaMaksAI) {
 		b.aiMu.Unlock()
 		return
 	}
@@ -243,25 +248,30 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 		b.aiHari = hari
 		b.aiJumlah = map[string]int{}
 	}
-	if b.aiJumlah[chat] >= batasHarianAI {
+	if b.aiJumlah[kunci] >= batasHarianAI {
 		b.aiMu.Unlock()
 		b.catat(fmt.Sprintf("balasan AI dilewati: batas harian %d tercapai untuk %s", batasHarianAI, chat))
 		return
 	}
-	b.aiJalan[chat] = true
-	b.aiTerakhir[chat] = time.Now()
-	b.aiJumlah[chat]++
+	b.aiJalan[kunci] = true
+	b.aiTerakhir[kunci] = time.Now()
 	b.aiMu.Unlock()
 
 	go func() {
 		defer func() {
 			b.aiMu.Lock()
-			delete(b.aiJalan, chat)
+			delete(b.aiJalan, kunci)
 			b.aiMu.Unlock()
 		}()
 		if err := b.balasanDenganAI(chat); err != nil {
 			b.catatGalat("balasan AI gagal untuk " + chat + ": " + err.Error())
+			return
 		}
+		// Kuota dihitung SETELAH balasan benar-benar terkirim: kegagalan
+		// API atau jaringan tidak boleh memakan jatah harian.
+		b.aiMu.Lock()
+		b.aiJumlah[kunci]++
+		b.aiMu.Unlock()
 	}()
 }
 
@@ -324,7 +334,10 @@ func (b *Bridge) promptAI(chat string, s SetelanAI) ([]map[string]string, error)
 	namaSaya := b.namaDiri()
 	grup := strings.HasSuffix(chat, "@g.us")
 
-	riwayat, err := b.store.ambilPesan(chat, konteksPesanAI)
+	// Riwayat WAJIB dibaca gabungan (nomor + LID + perangkat): pesan satu
+	// orang bisa tersimpan di bawah dua JID, dan percakapan setengah
+	// terbaca membuat model kehilangan konteks lalu mengulang perkenalan.
+	riwayat, err := b.store.ambilPesanGabungan(chat, konteksPesanAI)
 	if err != nil {
 		return nil, err
 	}
