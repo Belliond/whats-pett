@@ -3,6 +3,7 @@
 package com.whatspett.ui.main
 
 import android.content.ContentValues
+import android.content.ClipData
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -173,7 +174,8 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -2180,12 +2182,12 @@ private fun LayarSetelan(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (!k.profil?.fotoBerkas.isNullOrBlank()) {
-                                    val bmp = remember(k.profil?.fotoBerkas) {
-                                        muatGambar(k.profil?.fotoBerkas ?: "", 256)
+                                    val bmp = remember(k.profil.fotoBerkas) {
+                                        muatGambar(k.profil.fotoBerkas, 256)
                                     }
                                     if (bmp != null) {
                                         Image(
-                                            bitmap = bmp!!,
+                                            bitmap = bmp,
                                             contentDescription = "Foto profil",
                                             modifier = Modifier.fillMaxSize(),
                                             contentScale = ContentScale.Crop,
@@ -3700,7 +3702,8 @@ private fun StatusPenuh(
     }
 
     val ctx = LocalContext.current
-    val klip = LocalClipboardManager.current
+    val klip = LocalClipboard.current
+    val skopKlip = rememberCoroutineScope()
     // Dialog selalu melaporkan inset nol, jadi tinggi bilah sistem
     // dibaca langsung dari platform supaya kontrol tidak tertimpa
     // jam maupun tombol navigasi.
@@ -3855,7 +3858,11 @@ private fun StatusPenuh(
                                         text = { Text("Salin teks") },
                                         onClick = {
                                             menu = false
-                                            klip.setText(AnnotatedString(p.teks))
+                                            skopKlip.launch {
+                                                klip.setClipEntry(
+                                                    ClipEntry(ClipData.newPlainText("Teks", p.teks))
+                                                )
+                                            }
                                             Toast.makeText(ctx, "Teks disalin", Toast.LENGTH_SHORT).show()
                                         },
                                     )
@@ -4642,7 +4649,14 @@ private fun Percakapan(
             val f = File(ctx.cacheDir, "suara_${System.currentTimeMillis()}." + if (ogg) "ogg" else "m4a")
             var dibuat: MediaRecorder? = null
             val r = runCatching {
-                MediaRecorder().apply {
+                // Konstruktor tanpa konteks usang sejak API 31.
+                val rekaman = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    MediaRecorder(ctx)
+                } else {
+                    @Suppress("DEPRECATION")
+                    MediaRecorder()
+                }
+                rekaman.apply {
                     dibuat = this
                     setAudioSource(MediaRecorder.AudioSource.MIC)
                     if (ogg) {
@@ -7096,7 +7110,7 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
                 val benih = (p.id.hashCode() and 0x7fffffff) % 360
                 List(30) { i ->
                     val s = sin(Math.toRadians((i * 22 + benih).toDouble())) +
-                        sin(Math.toRadians((i * 9.0 + benih * 1.7).toDouble())) * 0.6
+                        sin(Math.toRadians((i * 9.0 + benih * 1.7))) * 0.6
                     (0.30 + 0.55 * abs(s)).toFloat().coerceIn(0.18f, 1f)
                 }
             }

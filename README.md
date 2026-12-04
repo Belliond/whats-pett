@@ -14,8 +14,8 @@ di dalam APK** — tidak butuh Termux, tidak butuh Node.
 
 ## Pasang
 
-Salin `WhatsPett.apk` (44,7 MB) ke HP, ketuk, izinkan "instal dari sumber
-tidak dikenal". **Hanya arm64** (semua HP Android modern).
+Salin `WhatsPett.apk` (±57 MB, build arm64 terkini) ke HP, ketuk, izinkan
+"instal dari sumber tidak dikenal". **Hanya arm64** (semua HP Android modern).
 
 ## Struktur
 
@@ -243,6 +243,26 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 **Komunitas:** hanya-baca. whatsmeow bisa membaca grup induk dan subgrupnya
 (`GetSubGroups`), tetapi belum bisa membuat atau mengelola komunitas. Menu
 utama → **Komunitas** menampilkan struktur itu.
+
+## Risiko yang perlu diketahui sebelum memakai
+
+Aplikasi ini **bukan klien resmi** dan tidak berafiliasi dengan WhatsApp.
+
+- **Ketentuan layanan.** Menautkan perangkat lewat pustaka pihak ketiga
+  (whatsmeow) dan menyimpan isi pesan di luar aplikasi resmi melanggar
+  Ketentuan Layanan WhatsApp. Akun **bisa dibatasi atau diblokir permanen**
+  tanpa pemberitahuan. Nomor yang Anda pakai menanggung risiko itu.
+- **Pesan yang ditarik tetap tersimpan.** Pesan yang ditarik pengirim
+  (delete-for-everyone) masih bisa dibaca di aplikasi ini karena isi aslinya
+  disimpan di kolom cadangan. Melihatnya tanpa memberi tahu lawan bicara
+  adalah pilihan Anda, bukan fitur netral.
+- **Media sekali lihat.** Foto/video view-once dapat dibuka berulang kali.
+- **Salinan lokal.** Semua pesan, media, dan kontak tersimpan di basis data
+  aplikasi pada HP ini (tanpa enkripsi tambahan dari aplikasi). Aktifkan
+  kunci layar HP; berkas cadangan yang diekspor berisi data yang sama.
+- **Repo publik.** Kode sumbernya terbuka, jadi siapa pun bisa membangun
+  versi yang dimodifikasi. Jangan menyimpan berkas sesi (`auth/creds.json`,
+  `*.keystore`) di repo — lihat `AGENTS.md`.
 
 ## Batas jujur (bukan bug aplikasi ini)
 
@@ -778,10 +798,16 @@ teks biasa tidak berubah.
 
 ## Belum (tahap berikutnya)
 
-- [ ] Notifikasi latar (foreground service) saat app ditutup
-- [ ] UI bisa diubah-ubah sendiri (tema/ukuran) — struktur Compose sudah siap
-- [ ] APK universal (arm32/x86) kalau diperlukan
-- [ ] Saluran, setelah whatsmeow memperbaiki penguraian "argo"
+- [x] Notifikasi latar saat aplikasi ditutup — `LayananTetap.kt`
+  (foreground service yang menyalakan mesin Go) + `Notifikasi.kt`
+  (kanal "Pesan baru", ringkasan, ketukan membuka chat)
+- [ ] UI bisa diubah-ubah sendiri (tema/ukuran) — belum ada pemilih
+  tema; warna masih tetap dari `ui/theme/Color.kt`
+- [ ] APK universal (arm32/x86) — `abiFilters` masih `arm64-v8a` saja
+- [~] Saluran — daftar, ikuti tautan, dan baca pesan sudah jalan; yang
+  belum adalah penguraian balasan "argo" (masih rusak di whatsmeow),
+  jadi metadata kanal bisa kosong. Lihat `Whatspett.kt` → `muatSaluran`
+  untuk pesan galat yang ditampilkan ke pengguna
 
 ## Kalau tautan ditolak: `stream:error 516`
 
