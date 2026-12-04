@@ -1,0 +1,89 @@
+package mobile
+
+// Penonton status: memastikan tanda terima "dibaca" untuk status KITA
+// benar-benar tercatat, baik yang datang lewat status@broadcast maupun
+// lewat JID penonton, dan tampil terbaru lebih dulu.
+
+import (
+	"encoding/json"
+	"testing"
+	"time"
+
+	"go.mau.fi/whatsmeow/types"
+	"go.mau.fi/whatsmeow/types/events"
+)
+
+func TestPenontonStatusDariTandaTerima(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "me@s.whatsapp.net", DariSaya: true,
+		Jenis: "teks", Teks: "hai", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus: %v", err)
+	}
+
+	b := &Bridge{store: st}
+	lid := types.NewJID("1111", types.HiddenUserServer)
+	pn := types.NewJID("2222", types.DefaultUserServer)
+
+	// Jalur status@broadcast, seperti grouped receipt sungguhan.
+	b.tanganiTandaTerima(&events.Receipt{
+		MessageSource: types.MessageSource{Chat: types.StatusBroadcastJID, Sender: lid},
+		Type:          types.ReceiptTypeRead,
+		MessageIDs:    []types.MessageID{"s1"},
+	})
+	// Dua laporan dalam milidetik yang sama akan seri; beri jarak
+	// supaya urutan terbaru-dulu benar-benar bisa diperiksa.
+	time.Sleep(5 * time.Millisecond)
+	// Jalur JID penonton.
+	b.tanganiTandaTerima(&events.Receipt{
+		MessageSource: types.MessageSource{Chat: pn, Sender: pn},
+		Type:          types.ReceiptTypePlayed,
+		MessageIDs:    []types.MessageID{"s1"},
+	})
+
+	keluar, err := b.PenontonStatus("s1")
+	if err != nil {
+		t.Fatalf("PenontonStatus: %v", err)
+	}
+	var ts []TandaTerima
+	if err := json.Unmarshal([]byte(keluar), &ts); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(ts) != 2 {
+		t.Fatalf("penonton = %d, mau 2: %s", len(ts), keluar)
+	}
+	if ts[0].JID != pn.String() {
+		t.Fatalf("urutan salah, terbaru seharusnya %s: %+v", pn, ts)
+	}
+	for _, x := range ts {
+		if x.Status != 3 {
+			t.Fatalf("status penonton = %d, mau 3", x.Status)
+		}
+	}
+}
+
+// Status orang lain tidak boleh punya daftar penonton.
+func TestPenontonStatusMilikOrangLainKosong(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s2", Pengirim: "dia@s.whatsapp.net", Jenis: "teks",
+		Teks: "hai", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus: %v", err)
+	}
+	b := &Bridge{store: st}
+	lid := types.NewJID("3333", types.HiddenUserServer)
+	b.tanganiTandaTerima(&events.Receipt{
+		MessageSource: types.MessageSource{Chat: types.StatusBroadcastJID, Sender: lid},
+		Type:          types.ReceiptTypeRead,
+		MessageIDs:    []types.MessageID{"s2"},
+	})
+	keluar, err := b.PenontonStatus("s2")
+	if err != nil {
+		t.Fatalf("PenontonStatus: %v", err)
+	}
+	if keluar != "[]" {
+		t.Fatalf("status orang lain dapat penonton: %s", keluar)
+	}
+}

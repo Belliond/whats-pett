@@ -18,6 +18,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -244,10 +245,43 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if ts == nil {
-		ts = []TandaTerima{}
+	// Penonton status hampir selalu datang sebagai LID, sedangkan
+	// namanya menempel di JID nomor (atau sebaliknya). Tanpa
+	// penelusuran ini daftar "Dilihat oleh" hanya berisi angka.
+	hasil := make([]TandaTerima, 0, len(ts))
+	ada := make(map[string]bool, len(ts))
+	dicari := 0
+	for _, t := range ts {
+		if t.Nama == "" && dicari < 12 {
+			t.Nama = b.namaTerbaik(t.JID)
+			dicari++
+		}
+		// Satu orang bisa melapor dari dua perangkat/JID; tampilkan
+		// sekali saja seperti WhatsApp.
+		kunci := strings.ToLower(t.Nama)
+		if kunci == "" {
+			kunci = kunciKontak(t.JID)
+		}
+		if ada[kunci] {
+			continue
+		}
+		ada[kunci] = true
+		hasil = append(hasil, t)
 	}
-	return jadian(ts)
+	// WhatsApp menampilkan penonton terbaru di atas; daftar dari
+	// penyimpanan urut lama->baru, jadi balik di sini saja (bukan di
+	// query bersama yang juga dipakai "dibaca oleh" grup).
+	slices.SortStableFunc(hasil, func(a, b TandaTerima) int {
+		switch {
+		case a.Waktu > b.Waktu:
+			return -1
+		case a.Waktu < b.Waktu:
+			return 1
+		default:
+			return 0
+		}
+	})
+	return jadian(hasil)
 }
 
 func (b *Bridge) HapusStatus(id string) error {

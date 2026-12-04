@@ -218,6 +218,11 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 	// pesannya dikenali dari ID-nya. Dulu hanya chat == status@broadcast
 	// yang diterima, sehingga daftar penonton selalu kosong (0) walau
 	// statusnya sudah ditonton banyak orang.
+	if chat == chatStatus {
+		// Jejak ringkas di /status: tanpa ini tidak ada cara melihat
+		// apakah server benar-benar mengirim tanda terima penonton.
+		b.catat("status: " + string(v.Type) + " dari " + v.Sender.String())
+	}
 	if v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed {
 		penonton := v.Sender.String()
 		if penonton == "" || penonton == chatStatus {
@@ -230,6 +235,7 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 						chatStatus, string(id), penonton, 3,
 					); err == nil {
 						berubah = true
+						b.catat("penonton: " + penonton)
 					}
 				}
 			}
