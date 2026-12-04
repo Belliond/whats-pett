@@ -679,7 +679,10 @@ func (s *Store) simpanTandaTerima(chat, id, jid string, status int) error {
 func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
 	rows, err := s.db.Query(`
 		select t.jid, coalesce(nullif(g.nama, ''), nullif(k.nama, ''), ''),
-		       t.status, t.waktu, coalesce(t.kali, 0)
+		       t.status, t.waktu,
+		       -- Baris lama (sebelum kolom kali ada) bernilai 0 walau
+		       -- sudah berstatus dibaca. Hitung minimal sekali baca.
+		       max(coalesce(t.kali, 0), case when t.status >= 3 then 1 else 0 end)
 		  from tanda_terima t
 		  left join nama_pengirim g on g.jid = t.jid
 		  left join kontak k on k.jid = t.jid

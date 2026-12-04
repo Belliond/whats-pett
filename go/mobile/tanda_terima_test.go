@@ -78,4 +78,19 @@ func TestKaliPenontonStatus(t *testing.T) {
 	if kali["b"] != 0 {
 		t.Fatalf("laporan terkirim tidak boleh dihitung, dapat %d", kali["b"])
 	}
+
+	// Baris lama: kolom kali ditambahkan belakangan sehingga penonton
+	// yang sudah "dibaca" bisa bernilai 0. Minimal tampil 1×.
+	if _, err := st.db.Exec(`update tanda_terima set kali = 0 where jid = 'a'`); err != nil {
+		t.Fatalf("reset kali: %v", err)
+	}
+	terima, err = st.daftarTandaTerima(chatStatus, "s1")
+	if err != nil {
+		t.Fatalf("daftarTandaTerima: %v", err)
+	}
+	for _, tt := range terima {
+		if tt.JID == "a" && tt.Kali != 1 {
+			t.Fatalf("baris lama berstatus dibaca minimal 1×, dapat %d", tt.Kali)
+		}
+	}
 }

@@ -138,6 +138,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableFloatStateOf
@@ -1509,6 +1510,36 @@ private val IkonSekali: ImageVector = ImageVector.Builder(
     }
 }.build()
 
+/** Ikon "Arsipkan": kotak berpenutup dengan panah masuk (seperti WhatsApp). */
+private val IkonArsip: ImageVector = ImageVector.Builder(
+    name = "Arsip",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    // Penutup.
+    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
+        moveTo(3.5f, 4.5f)
+        lineTo(20.5f, 4.5f)
+    }
+    // Badan kotak (mulut terbuka di atas).
+    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
+        moveTo(5f, 7.5f)
+        lineTo(5f, 19f)
+        lineTo(19f, 19f)
+        lineTo(19f, 7.5f)
+    }
+    // Panah masuk.
+    path(stroke = SolidColor(Color.Black), strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Round) {
+        moveTo(12f, 8f)
+        lineTo(12f, 14.5f)
+        moveTo(9f, 11.5f)
+        lineTo(12f, 14.5f)
+        lineTo(15f, 11.5f)
+    }
+}.build()
+
 /** Ikon gelembung chat (tidak ada di material-icons-core). */
 private val IkonChat: ImageVector = ImageVector.Builder(
     name = "Chat",
@@ -1891,7 +1922,7 @@ private fun DaftarChat(
                             terpilih = emptySet()
                         },
                     ) {
-                        Icon(Icons.Filled.CheckCircle, contentDescription = "Arsipkan", tint = W_Langit)
+                        Icon(IkonArsip, contentDescription = "Arsipkan", tint = W_Langit)
                     }
                     IconButton(
                         enabled = terpilih.isNotEmpty(),
@@ -2008,8 +2039,16 @@ private fun DaftarChat(
                                 tint = W_TeksRedup,
                                 modifier = Modifier.size(20.dp),
                             )
-                            Spacer(Modifier.width(12.dp))
+                        } else {
+                            // Ikon kotak arsip, seperti baris "Archived" WhatsApp.
+                            Icon(
+                                IkonArsip,
+                                contentDescription = null,
+                                tint = W_TeksRedup,
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
+                        Spacer(Modifier.width(12.dp))
                         Text(
                             "Diarsipkan",
                             style = MaterialTheme.typography.bodyMedium,
@@ -2094,7 +2133,6 @@ private fun DaftarChat(
                             terpilih = if (j in terpilih) terpilih - j else terpilih + j
                         },
                         onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
-                        onArsip = { onArsip(j, it) },
                         terkunci = j in terkunci,
                         belumLokal = j in belumLokal,
                         label = labels[j].orEmpty(),
@@ -2554,13 +2592,9 @@ private fun BarisChat(
     terkunci: Boolean = false,
     belumLokal: Boolean = false,
     label: String = "",
-    // Tekan lama membuka menu ini. Dulu tekan lama langsung masuk mode
-    // pilih dan tidak ada "Arsipkan", jadi pengguna tidak menemukannya.
-    onArsip: (Boolean) -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     val bentuk = RoundedCornerShape(20.dp)
-    var menu by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Surface(
@@ -2579,7 +2613,7 @@ private fun BarisChat(
                 .clip(bentuk)
                 .combinedClickable(
                     onClick = { if (pilihAktif) onPilih() else onBuka(c.jid, judul) },
-                    onLongClick = { if (pilihAktif) onPilih() else menu = true },
+                    onLongClick = { if (pilihAktif) onPilih() else onMulaiPilih() },
                 ),
         ) {
             Row(
@@ -2681,8 +2715,16 @@ private fun BarisChat(
                     when {
                         c.belumDibaca > 0 -> Lencana(c.belumDibaca)
                         belumLokal -> Lencana(1)
-                        c.diarsip || c.dibisukan -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (c.diarsip) Penanda("arsip")
+                        c.diarsip || c.dibisukan -> Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            if (c.diarsip) Icon(
+                                IkonArsip,
+                                contentDescription = "Diarsipkan",
+                                tint = W_TeksRedup,
+                                modifier = Modifier.size(14.dp),
+                            )
                             if (c.dibisukan) Penanda("bisu")
                         }
                         else -> Spacer(Modifier.height(16.dp))
@@ -2691,19 +2733,7 @@ private fun BarisChat(
             }
         }
 
-        // Menu tekan-lama. "Arsipkan" selalu ada di sini supaya mudah
-        // ditemukan; "Pilih" membuka mode pilih (hapus, bisukan, dst).
-        MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(
-                text = { Text(if (c.diarsip) "Keluarkan dari arsip" else "Arsipkan") },
-                onClick = { menu = false; onArsip(!c.diarsip) },
-            )
-            DropdownMenuItem(
-                text = { Text("Pilih") },
-                onClick = { menu = false; onMulaiPilih() },
-            )
         }
-    }
 }
 
 /** Lencana jumlah pesan belum dibaca. */
@@ -5563,13 +5593,22 @@ private class BentukGelembung(
             return Outline.Generic(p)
         }
 
-        // Ekor melengkung seperti keris: badan bersudut membulat, lalu
-        // dari tepi dalam (sedikit di bawah tepi atas) satu lengkung
-        // CEKUNG mengerucut ke titik tajam di pojok atas. Dua lengkung
-        // berlawanan arah (cembung di badan, cekung di ekor) membuatnya
-        // tampak seperti bilah melengkung — bukan bonggol seperti batu.
-        val tl = with(density) { 11.dp.toPx() }.coerceAtMost(w * 0.32f)
-        val th = with(density) { 17.dp.toPx() }.coerceAtMost(h * 0.5f)
+        // Ekor seperti WhatsApp: sisi luar tegak di tepi (x = 0) dari
+        // atas sampai ujung, lalu ujung runcing di BAWAH ekor (bukan di
+        // pojok atas), dan sisi dalam melengkung CEKUNG naik ke tepi
+        // badan. Inilah yang membuatnya tampak seperti "keris": bilah
+        // tipis menukik, bukan bonggol segitiga seperti batu.
+        //
+        //   ╭──────────────
+        //   │╲                ← sisi luar tegak
+        //   │ ╲___            ← lengkung cekung (sisi dalam)
+        //   │     ╲
+        //   │      •          ← ujung
+        val tl = with(density) { 8.dp.toPx() }.coerceAtMost(w * 0.3f)
+        val th = with(density) { 13.dp.toPx() }.coerceAtMost(h * 0.45f)
+        // Titik tempat sisi dalam ekor bertemu tepi badan; dekat tepi
+        // atas supaya ekor tetap tipis (bukan segitiga gemuk).
+        val tj = with(density) { 2.dp.toPx() }.coerceAtMost(th * 0.4f)
         val rr = r.coerceAtMost(minOf((w - tl) / 2f, h / 2f)).coerceAtLeast(1f)
 
         // Semua koordinat x dilewatkan lewat sini supaya bentuk keluar
@@ -5577,19 +5616,25 @@ private class BentukGelembung(
         fun x(v: Float) = if (masuk) v else w - v
 
         val p = Path()
-        p.moveTo(x(tl), 0f)
+        // Mulai dari ujung ekor.
+        p.moveTo(x(0f), th)
+        // Sisi luar: tegak ke atas.
+        p.lineTo(x(0f), 0f)
+        // Tepi atas badan.
         p.lineTo(x(w - rr), 0f)
         p.quadraticTo(x(w), 0f, x(w), rr)
         p.lineTo(x(w), h - rr)
         p.quadraticTo(x(w), h, x(w - rr), h)
         p.lineTo(x(tl + rr), h)
         p.quadraticTo(x(tl), h, x(tl), h - rr)
-        // Naik di tepi dalam sampai pangkal ekor.
-        p.lineTo(x(tl), th)
-        // Lengkung cekung: dari pangkal ekor mengerucut ke titik tajam
-        // di pojok atas (x(0), 0). Titik kendali dekat sisi luar
-        // menghasilkan lengkungan seperti keris.
-        p.quadraticTo(x(tl * 0.08f), th * 0.86f, x(0f), 0f)
+        // Tepi kiri badan naik sampai pangkal ekor.
+        p.lineTo(x(tl), tj)
+        // Sisi dalam ekor: cekung, menukik ke ujung di bawah.
+        p.cubicTo(
+            x(tl * 0.82f), th * 0.18f,
+            x(tl * 0.46f), th * 0.66f,
+            x(0f), th,
+        )
         p.close()
         return Outline.Generic(p)
     }
@@ -5701,12 +5746,12 @@ private fun Gelembung(
     // Ekor mengikuti awal rentetan: hanya pesan pertama dari satu
     // pengirim (dalam 5 menit) yang berekor, sama seperti WhatsApp.
     // Berfungsi untuk pesan masuk (ekor ke avatar) maupun pesan kita.
-    val bentuk = remember(sendiri, awalRentetan) {
-        BentukGelembung(masuk = !sendiri, ekor = awalRentetan)
+    // Media (foto/video/GIF) TIDAK berekor, seperti WhatsApp: ekor akan
+    // memotong pojok bingkai. Hanya gelembung teks yang berekor.
+    val ekorIni = awalRentetan && !tanpaGelembung && !tampilMedia
+    val bentuk = remember(sendiri, ekorIni) {
+        BentukGelembung(masuk = !sendiri, ekor = ekorIni)
     }
-    // Gelembung ini memakai ekor? Dipakai untuk memberi ruang di sisi
-    // ekor supaya isinya tidak terpotong bentuknya.
-    val ekorIni = awalRentetan && !tanpaGelembung
 
     Row(
         modifier = Modifier
@@ -6602,6 +6647,23 @@ private fun LencanaSekali(modifier: Modifier = Modifier) {
     }
 }
 
+/** Lencana "pesan ditarik pengirim", kembar dengan [LencanaSekali]. */
+@Composable
+private fun LencanaDitarik() {
+    Surface(
+        color = Color(0x99000000),
+        shape = CircleShape,
+        modifier = Modifier.size(24.dp),
+    ) {
+        Icon(
+            Icons.Filled.Delete,
+            contentDescription = "Pesan dihapus",
+            tint = Color.White,
+            modifier = Modifier.padding(4.dp),
+        )
+    }
+}
+
 @Composable
 private fun PenandaKhusus(label: String, ikon: ImageVector, warna: Color) {
     // Pesan ditarik/dihapus cukup ditandai ikonnya (kotak sampah),
@@ -7224,10 +7286,16 @@ private fun BingkaiMedia(
                 )
             }
         }
-        if (p.sekaliLihat) {
-            // Lencana sekali lihat di pojok, seperti WhatsApp; isi tetap
-            // tampil seperti media biasa.
-            LencanaSekali(Modifier.align(Alignment.TopEnd).padding(6.dp))
+        // Lencana "sekali lihat" dan "ditarik pengirim" berdampingan di
+        // pojok kanan atas, dengan gaya & warna yang sama.
+        if (p.sekaliLihat || p.ditahan) {
+            Row(
+                Modifier.align(Alignment.TopEnd).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (p.ditahan) LencanaDitarik()
+                if (p.sekaliLihat) LencanaSekali()
+            }
         }
         if (video && p.durasi > 0) {
             Text(
@@ -7251,25 +7319,6 @@ private fun BingkaiMedia(
                     .background(Color(0x66000000), CircleShape)
                     .padding(6.dp),
             )
-        }
-        // Penanda "ditarik pengirim" sebagai lapisan di dalam bingkai:
-        // cukup ikon kotak sampah, tanpa tulisan.
-        if (p.ditahan) {
-            Box(
-                Modifier.matchParentSize().background(
-                    Brush.verticalGradient(
-                        0f to Color(0x8C000000),
-                        0.42f to Color.Transparent,
-                    )
-                ),
-            ) {
-                Icon(
-                    Icons.Filled.Delete,
-                    contentDescription = "Pesan dihapus",
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(16.dp),
-                    tint = Color.White,
-                )
-            }
         }
         // Jam + centang ditumpuk di dasar bingkai kalau tidak ada
         // keterangan. Pada video bulat jam ditaruh di luar lingkaran
@@ -7519,6 +7568,13 @@ private fun VideoBulat(berkas: String, poster: ImageBitmap?, onPilih: () -> Unit
  */
 @Composable
 internal fun VideoBisu(berkas: String, modifier: Modifier = Modifier) {
+    // key(berkas): saat status berganti di slot yang sama, pemutar harus
+    // dibuat ulang untuk berkas baru. Tanpa ini GIF memutar berkas lama.
+    key(berkas) { VideoBisuSatu(berkas, modifier) }
+}
+
+@Composable
+private fun VideoBisuSatu(berkas: String, modifier: Modifier) {
     var pemutar by remember(berkas) { mutableStateOf<MediaPlayer?>(null) }
     // Surface harus disimpan dan dilepas sendiri. Dulu ia dibuat
     // tanpa pegangan, jadi tidak pernah di-release: satu permukaan
@@ -8039,16 +8095,22 @@ private fun DialogNama(awal: String, onTutup: () -> Unit, onSimpan: (String) -> 
 @Composable
 internal fun PemutarVideo(berkas: String, modifier: Modifier = Modifier) {
     var pemutar by remember(berkas) { mutableStateOf<VideoView?>(null) }
-    AndroidView(
-        factory = { c ->
-            VideoView(c).apply {
-                setVideoPath(berkas)
-                setOnPreparedListener { it.isLooping = true; start() }
-                pemutar = this
-            }
-        },
-        modifier = modifier,
-    )
+    // key(berkas): komposisi yang sama dipakai ulang saat status berganti
+    // (satu pemutar untuk halaman yang sama). Tanpa key, VideoView tetap
+    // memutar berkas LAMA — gambar/video status tampak "nyangkut" walau
+    // sudah dimajukan.
+    key(berkas) {
+        AndroidView(
+            factory = { c ->
+                VideoView(c).apply {
+                    setVideoPath(berkas)
+                    setOnPreparedListener { it.isLooping = true; start() }
+                    pemutar = this
+                }
+            },
+            modifier = modifier,
+        )
+    }
     DisposableEffect(berkas) {
         onDispose {
             runCatching { pemutar?.stopPlayback() }

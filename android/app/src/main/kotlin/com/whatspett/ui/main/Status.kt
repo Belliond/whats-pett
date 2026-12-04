@@ -598,8 +598,17 @@ internal fun StatusPenuh(
     LaunchedEffect(orang.jid, fotoHeader) {
         if (fotoHeader.isEmpty() && orang.jid.isNotBlank()) Whatspett.muatFotoOrang(orang.jid)
     }
+    // Halaman yang statusnya sedang dilacak `indeksStatus`. Saat pager
+    // pindah KARENA GESERAN TANGAN, status mulai dari yang pertama;
+    // perpindahan yang kita atur sendiri (lanjut/kembali) menyetel ini
+    // lebih dulu supaya "kembali ke orang sebelumnya" tetap mendarat di
+    // status TERAKHIRnya.
+    var halamanIdx by remember { mutableIntStateOf(pager.currentPage) }
     LaunchedEffect(io) {
-        indeksStatus = if (io == pager.currentPage) indeksStatus else 0
+        if (halamanIdx != io) {
+            halamanIdx = io
+            indeksStatus = 0
+        }
     }
 
     // Korutin untuk animasi pindah halaman. Dideklarasikan SEBELUM
@@ -617,6 +626,7 @@ internal fun StatusPenuh(
         } else if (n.halaman < n.jumlahHalaman - 1) {
             arah = 1
             indeksStatus = 0
+            halamanIdx = n.halaman + 1
             skop.launch { pager.animateScrollToPage(n.halaman + 1) }
         } else {
             onTutup()
@@ -632,6 +642,7 @@ internal fun StatusPenuh(
             arah = -1
             val tujuan = n.halaman - 1
             indeksStatus = beku[tujuan].daftar.lastIndex
+            halamanIdx = tujuan
             skop.launch { pager.animateScrollToPage(tujuan) }
         } else {
             onTutup()
@@ -702,7 +713,58 @@ internal fun StatusPenuh(
                     val o = beku[halaman]
                     val iS = if (halaman == io) idx else 0
                     val s = o.daftar[iS.coerceIn(0, o.daftar.lastIndex)]
-                    Box(Modifier.fillMaxSize()) {
+                    // Gestur tinggal DI DALAM halaman. Dulu kotak penerima
+                    // ketukan adalah SAUDARA pager yang menutupi seluruh
+                    // layar; karena Compose hanya mengirim sentuhan ke
+                    // saudara teratas, pager tidak pernah menerima geseran
+                    // mendatar — hanya usap vertikal yang bekerja.
+                    // Sebagai anak pager, gestur mendatar yang tidak
+                    // dikonsumsi di sini diteruskan ke pager.
+                    Box(
+                        Modifier.fillMaxSize()
+                            .pointerInput(s.id) {
+                                if (halaman != io) return@pointerInput
+                                detectTapGestures(
+                                    onPress = {
+                                        val mulaiKetuk = android.os.SystemClock.elapsedRealtime()
+                                        jeda = true
+                                        val dilepas = tryAwaitRelease()
+                                        jeda = false
+                                        // Hanya ketukan singkat yang berpindah;
+                                        // usap (yang dikonsumsi detektor lain)
+                                        // tidak ikut melompat.
+                                        if (dilepas &&
+                                            android.os.SystemClock.elapsedRealtime() - mulaiKetuk < 700
+                                        ) {
+                                            if (it.x < size.width * 0.35f) kembali() else lanjut()
+                                        }
+                                    },
+                                )
+                            }
+                            .pointerInput(s.id) {
+                                if (halaman != io) return@pointerInput
+                                // Hanya usap vertikal: buka penonton / tutup.
+                                // Mendatar dibiarkan ke HorizontalPager.
+                                detectVerticalDragGestures(
+                                    onDragEnd = {
+                                        if (geserY < -180f && s.dariSaya) {
+                                            onMuatPenonton(s.id)
+                                            penonton = true
+                                        } else if (geserY > 220f) {
+                                            onTutup()
+                                        }
+                                        geserY = 0f
+                                    },
+                                    onVerticalDrag = { _, d ->
+                                        geserY = if (geserY < 0f || d < 0f) {
+                                            (geserY + d).coerceAtMost(0f)
+                                        } else {
+                                            (geserY + d).coerceAtLeast(0f)
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
                         LatarStatus(s, aktif = halaman == io)
 
                         // Bilah progres tersegmen.
@@ -946,59 +1008,6 @@ internal fun StatusPenuh(
                     }
                 }
             }
-
-            // --- Penerima ketukan & geser (di atas isi, di bawah bilah) ---
-            Box(
-                Modifier.fillMaxSize()
-                    .padding(top = padAtas + 62.dp, bottom = if (milikSaya) 64.dp else padBawah + 64.dp)
-                    .pointerInput(io) {
-                        detectTapGestures(
-                            onPress = {
-                                val mulaiKetuk = android.os.SystemClock.elapsedRealtime()
-                                jeda = true
-                                val dilepas = tryAwaitRelease()
-                                jeda = false
-                                // Hanya ketukan singkat yang berpindah.
-                                // Dulu pelepasan setelah tahan ikut
-                                // melompat ke status berikutnya.
-                                if (dilepas &&
-                                    android.os.SystemClock.elapsedRealtime() - mulaiKetuk < 700
-                                ) {
-                                    if (it.x < size.width * 0.35f) kembali() else lanjut()
-                                }
-                            },
-                        )
-                    }
-                    .pointerInput(io) {
-                        // Hanya usap VERTIKAL yang ditangani di sini
-                        // (buka penonton / tutup). Usap mendatar
-                        // SENGAJA tidak diambil supaya HorizontalPager
-                        // di bawahnya yang menerima dan menggeser orang
-                        // dengan animasi. Dulu ada detectHorizontalDrag
-                        // di sini; ia mengonsumsi geseran mendatar
-                        // sehingga pager tidak pernah bergerak.
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                // Usap ke atas pada status sendiri =
-                                // buka penonton, seperti WhatsApp.
-                                if (geserY < -180f && p.dariSaya) {
-                                    onMuatPenonton(p.id)
-                                    penonton = true
-                                } else if (geserY > 220f) {
-                                    onTutup()
-                                }
-                                geserY = 0f
-                            },
-                            onVerticalDrag = { _, d ->
-                                geserY = if (geserY < 0f || d < 0f) {
-                                    (geserY + d).coerceAtMost(0f)
-                                } else {
-                                    (geserY + d).coerceAtLeast(0f)
-                                }
-                            },
-                        )
-                    },
-            )
         }
     }
 
