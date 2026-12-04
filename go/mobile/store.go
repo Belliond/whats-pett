@@ -1411,17 +1411,20 @@ func (s *Store) simpanReaksi(chat, id, pengirim, emoji string) error {
 const kolomTampil = `
 	p.chat_jid,
 	p.id, p.pengirim, coalesce(p.pengirim_nama, ''), p.dari_saya, p.waktu,
+	-- Pesan DITAHAN diperiksa lebih dulu daripada sekali-lihat: status
+	-- sekali lihat yang lalu ditarik pengirim tetap harus tampil sebagai
+	-- media (gambar/video) beserta lencana, bukan kotak "sekali lihat".
 	case
-		when p.sekali_lihat = 1 then
-			case when p.sekali_isi = 0 and p.ditahan = 0 then 'sekali-lihat-gagal'
-			     else p.jenis end
 		when p.ditahan = 1 then coalesce(p.cadangan_jenis, p.jenis)
+		when p.sekali_lihat = 1 then
+			case when p.sekali_isi = 0 then 'sekali-lihat-gagal'
+			     else p.jenis end
 		else p.jenis end as jenis,
 	case
-		when p.sekali_lihat = 1 then
-			case when p.sekali_isi = 0 and p.ditahan = 0 then '[sekali lihat — isi tidak bisa diambil]'
-			     else coalesce(p.teks, '') end
 		when p.ditahan = 1 then coalesce(p.cadangan_teks, '')
+		when p.sekali_lihat = 1 then
+			case when p.sekali_isi = 0 then '[sekali lihat — isi tidak bisa diambil]'
+			     else coalesce(p.teks, '') end
 		when p.dihapus = 1 then '[pesan ini telah dihapus]'
 		else coalesce(p.teks, '') end as teks,
 	coalesce(p.balas_id, ''), coalesce(p.balas_pengirim, ''), coalesce(p.balas_teks, ''),

@@ -1287,10 +1287,11 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 	}
 
 	// Lagu pada status (WhatsApp membolehkan status bersuara). Metadata
-	// ikut di ExtendedTextMessage maupun ImageMessage.
-	if lagu := laguPesan(m); lagu != nil {
-		out.pesan.Lagu = lagu.GetTitle()
-		out.pesan.LaguArtis = lagu.GetAuthor()
+	// bisa datang lewat MusicMetadata (EmbeddedMusic) maupun
+	// ContextInfo.StatusAttributions; laguPesan membaca keduanya.
+	if judul, artis := laguPesan(m); judul != "" || artis != "" {
+		out.pesan.Lagu = judul
+		out.pesan.LaguArtis = artis
 	}
 
 	switch {
@@ -1421,43 +1422,48 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 	return out
 }
 
-// mediaViewOnce melaporkan penanda "sekali lihat" yang menempel di
-// media itu sendiri. Perangkat tertaut kadang menerima view-once
-// TANPA pembungkus ViewOnceMessage — hanya dengan `viewOnce=true`
-// di dalam ImageMessage/VideoMessage/AudioMessage. Whatsmeow hanya
-// mengisi Info.IsViewOnce dari pembungkus, jadi tanpa pemeriksaan
-// ini pesannya tersimpan sebagai media biasa.
-func laguPesan(m *waE2E.Message) *waStatusAttributions.StatusAttribution_Music {
+// laguPesan mengembalikan judul & artis lagu yang dipakai pembuat
+// status, kosong bila tidak ada. WhatsApp menaruhnya di dua tempat
+// menurut versi klien:
+//   - `ExtendedTextMessage.MusicMetadata` / `LinkPreviewMetadata.
+//     MusicMetadata` (EmbeddedMusic) — bentuk baru;
+//   - `ContextInfo.StatusAttributions[].Music` — bentuk lama.
+//
+// Keduanya dibaca supaya judul lagu tidak hilang di salah satu klien.
+func laguPesan(m *waE2E.Message) (string, string) {
 	if e := m.GetExtendedTextMessage(); e != nil {
-		if c := e.GetContextInfo(); c != nil {
-			for _, at := range c.GetStatusAttributions() {
-				if mus := at.GetMusic(); mus != nil {
-					if mus.GetTitle() != "" || mus.GetAuthor() != "" {
-						return mus
-					}
-				}
+		if mus := e.GetMusicMetadata(); mus != nil &&
+			(mus.GetTitle() != "" || mus.GetAuthor() != "") {
+			return mus.GetTitle(), mus.GetAuthor()
+		}
+		if lp := e.GetLinkPreviewMetadata(); lp != nil {
+			if mus := lp.GetMusicMetadata(); mus != nil &&
+				(mus.GetTitle() != "" || mus.GetAuthor() != "") {
+				return mus.GetTitle(), mus.GetAuthor()
 			}
 		}
 	}
-	if im := m.GetImageMessage(); im != nil {
-		if c := im.GetContextInfo(); c != nil {
-			for _, at := range c.GetStatusAttributions() {
-				if mus := at.GetMusic(); mus != nil {
-					if mus.GetTitle() != "" || mus.GetAuthor() != "" {
-						return mus
-					}
-				}
-			}
-		}
+	if mus := atribusiMusik(m); mus != nil {
+		return mus.GetTitle(), mus.GetAuthor()
 	}
-	if vm := m.GetVideoMessage(); vm != nil {
-		if c := vm.GetContextInfo(); c != nil {
-			for _, at := range c.GetStatusAttributions() {
-				if mus := at.GetMusic(); mus != nil {
-					if mus.GetTitle() != "" || mus.GetAuthor() != "" {
-						return mus
-					}
-				}
+	return "", ""
+}
+
+// atribusiMusik membaca lagu dari ContextInfo.StatusAttributions
+// pada teks, gambar, atau video status.
+func atribusiMusik(m *waE2E.Message) *waStatusAttributions.StatusAttribution_Music {
+	for _, c := range []*waE2E.ContextInfo{
+		m.GetExtendedTextMessage().GetContextInfo(),
+		m.GetImageMessage().GetContextInfo(),
+		m.GetVideoMessage().GetContextInfo(),
+	} {
+		if c == nil {
+			continue
+		}
+		for _, at := range c.GetStatusAttributions() {
+			if mus := at.GetMusic(); mus != nil &&
+				(mus.GetTitle() != "" || mus.GetAuthor() != "") {
+				return mus
 			}
 		}
 	}

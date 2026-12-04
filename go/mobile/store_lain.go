@@ -654,19 +654,20 @@ func (s *Store) pesanMilikSaya(chat, id string) bool {
 // simpanTandaTerima mencatat/menaikkan status baca satu peserta.
 // Status hanya boleh naik: laporan "dibaca" bisa datang berulang.
 //
-// `kali` dinaikkan HANYA ketika status naik (dari belum dibaca menjadi
-// dibaca). WhatsApp mengirim laporan "dibaca" berulang untuk status yang
-// sama setiap kali orangnya membukanya lagi, jadi jumlah laporan
-// "dibaca" = berapa kali status itu dilihat. Penghitung sengaja tidak
-// memakai `waktu` supaya test grup yang lama (banyak receipt berjarak
-// rapat) tidak berubah perilakunya: satu kali dibaca tetap satu.
+// `kali` dinaikkan SETIAP laporan "dibaca" (status >= 3): WhatsApp
+// mengirim satu laporan tiap kali orang yang sama membuka status, jadi
+// jumlah laporan = berapa kali status itu dilihat. Laporan "terkirim"
+// (status < 3) tidak menambah hitungan.
+//
+// PENTING: satu kejadian baca hanya boleh sampai ke sini SEKALI. Status
+// diproses satu jalur saja di kejadian.go; dua jalur untuk laporan yang
+// sama membuat hitungannya dobel.
 func (s *Store) simpanTandaTerima(chat, id, jid string, status int) error {
 	_, err := s.db.Exec(`
 		insert into tanda_terima (chat_jid, pesan_id, jid, status, waktu, kali)
 		values (?, ?, ?, ?, ?, case when ? >= 3 then 1 else 0 end)
 		on conflict(chat_jid, pesan_id, jid) do update set
-			kali   = tanda_terima.kali + case when excluded.status >= 3
-			                                  and tanda_terima.status < 3 then 1 else 0 end,
+			kali   = tanda_terima.kali + case when excluded.status >= 3 then 1 else 0 end,
 			status = max(tanda_terima.status, excluded.status),
 			waktu  = excluded.waktu`,
 		chat, id, jid, status, sekar(), status)

@@ -135,9 +135,10 @@ fun PanelEkspresi(
             .fillMaxWidth()
             .height(300.dp)
             .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
-            // Kaca, bukan bidang pekat: wallpaper tetap terlihat samar
-            // supaya panel menyatu dengan sisa aplikasi.
-            .background(W_Padat.copy(alpha = 0.92f)),
+            // Latar dibuat tembus pandang (kaca): warna & tingkat
+            // transparansi disetel oleh pembungkus Surface di layar chat,
+            // jadi jangan dipekatkan lagi di sini.
+            .background(Color.Transparent),
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(W_KacaTepi))
 

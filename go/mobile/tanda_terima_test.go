@@ -49,3 +49,33 @@ func TestTandaTerimaPesanSendiri(t *testing.T) {
 		t.Fatalf("status b harus tetap 3: %+v", terima[1])
 	}
 }
+
+// Penonton status: tiap laporan "dibaca" menambah `kali`, laporan
+// "terkirim" tidak. "dilihat N×" bergantung pada ini.
+func TestKaliPenontonStatus(t *testing.T) {
+	st := storeUji(t)
+
+	for i := 0; i < 3; i++ {
+		if err := st.simpanTandaTerima(chatStatus, "s1", "a", 3); err != nil {
+			t.Fatalf("simpanTandaTerima a: %v", err)
+		}
+	}
+	if err := st.simpanTandaTerima(chatStatus, "s1", "b", 2); err != nil {
+		t.Fatalf("simpanTandaTerima b: %v", err)
+	}
+
+	terima, err := st.daftarTandaTerima(chatStatus, "s1")
+	if err != nil {
+		t.Fatalf("daftarTandaTerima: %v", err)
+	}
+	kali := map[string]int{}
+	for _, t := range terima {
+		kali[t.JID] = t.Kali
+	}
+	if kali["a"] != 3 {
+		t.Fatalf("a seharusnya dilihat 3×, dapat %d", kali["a"])
+	}
+	if kali["b"] != 0 {
+		t.Fatalf("laporan terkirim tidak boleh dihitung, dapat %d", kali["b"])
+	}
+}

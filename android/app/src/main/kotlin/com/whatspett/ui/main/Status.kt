@@ -47,7 +47,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -175,7 +174,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
@@ -224,6 +222,7 @@ import com.whatspett.bridge.Pratinjau
 import com.whatspett.bridge.Saluran
 import com.whatspett.bridge.Sebutan
 import com.whatspett.bridge.SekaliTampil
+import com.whatspett.bridge.TandaTerima
 import com.whatspett.ui.chat.PanelEkspresi
 import com.whatspett.ui.kamera.KameraCepat
 import com.whatspett.ui.kamera.PerekamBulat
@@ -571,7 +570,6 @@ internal fun StatusPenuh(
     var arah by remember { mutableIntStateOf(1) }
     var jeda by remember { mutableStateOf(false) }
     var geserY by remember { mutableStateOf(0f) }
-    var geserX by remember { mutableStateOf(0f) }
     var progres by remember { mutableStateOf(0f) }
     var menu by remember { mutableStateOf(false) }
     var balas by remember { mutableStateOf("") }
@@ -695,14 +693,17 @@ internal fun StatusPenuh(
                 HorizontalPager(
                     state = pager,
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    beyondViewportPageCount = 1,
+                    // 0: halaman tetangga TIDAK disusun lebih dulu.
+                    // Sebelumnya 1, jadi video halaman sebelah ikut
+                    // diputar dan suaranya menimpa video yang aktif.
+                    beyondViewportPageCount = 0,
                     userScrollEnabled = true,
                 ) { halaman ->
                     val o = beku[halaman]
                     val iS = if (halaman == io) idx else 0
                     val s = o.daftar[iS.coerceIn(0, o.daftar.lastIndex)]
                     Box(Modifier.fillMaxSize()) {
-                        LatarStatus(s)
+                        LatarStatus(s, aktif = halaman == io)
 
                         // Bilah progres tersegmen.
                         Row(
@@ -849,17 +850,22 @@ internal fun StatusPenuh(
                             }
                         }
 
-                        // Keterangan media: di tengah layar, seperti
-                        // WhatsApp menaruh caption status.
+                        // Keterangan media: di TENGAH-BAWAH (bukan di
+                        // tengah layar), di atas bilah balasan / tombol
+                        // mata, seperti WhatsApp.
                         if (s.jenis != "teks" && s.teks.isNotBlank()) {
                             Text(
                                 s.teks,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = Color.White,
                                 textAlign = TextAlign.Center,
-                                modifier = Modifier.align(Alignment.Center)
+                                modifier = Modifier.align(Alignment.BottomCenter)
                                     .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
+                                    .padding(
+                                        start = 20.dp,
+                                        end = 20.dp,
+                                        bottom = if (s.dariSaya) 74.dp else 22.dp,
+                                    )
                                     .background(Color(0x88000000), RoundedCornerShape(8.dp))
                                     .padding(horizontal = 16.dp, vertical = 10.dp),
                             )
@@ -964,16 +970,13 @@ internal fun StatusPenuh(
                         )
                     }
                     .pointerInput(io) {
-                        // Geser mendatar diserahkan ke pager (pindah
-                        // orang dengan animasi); di sini hanya mencatat
-                        // supaya gerakan mendatar tidak dianggap ketukan.
-                        detectHorizontalDragGestures(
-                            onDragStart = { geserX = 0f },
-                            onDragEnd = { geserX = 0f },
-                            onHorizontalDrag = { _, d -> geserX += d },
-                        )
-                    }
-                    .pointerInput(io) {
+                        // Hanya usap VERTIKAL yang ditangani di sini
+                        // (buka penonton / tutup). Usap mendatar
+                        // SENGAJA tidak diambil supaya HorizontalPager
+                        // di bawahnya yang menerima dan menggeser orang
+                        // dengan animasi. Dulu ada detectHorizontalDrag
+                        // di sini; ia mengonsumsi geseran mendatar
+                        // sehingga pager tidak pernah bergerak.
                         detectVerticalDragGestures(
                             onDragEnd = {
                                 // Usap ke atas pada status sendiri =
@@ -1077,11 +1080,7 @@ internal fun StatusPenuh(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            if (t.kali > 1) {
-                                                "${waktuPenonton(t.waktu)} · dilihat ${t.kali}×"
-                                            } else {
-                                                waktuPenonton(t.waktu)
-                                            },
+                                            penontonSubjudul(t),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = W_TeksKedua,
                                         )
@@ -1114,17 +1113,38 @@ private fun waktuPenonton(ms: Long): String {
     return if (hari == "Hari ini") "Hari ini, " + formatJam(ms) else hari
 }
 
+/**
+ * Baris kecil di bawah nama penonton: waktu + "dilihat N×".
+ * Hitungan selalu ditampilkan (minimal 1×) supaya berapa kali orang
+ * yang sama membuka status langsung terlihat.
+ */
+private fun penontonSubjudul(t: TandaTerima): String {
+    val waktu = waktuPenonton(t.waktu)
+    return when {
+        t.kali >= 1 && waktu.isNotEmpty() -> "$waktu · dilihat ${t.kali}×"
+        t.kali >= 1 -> "dilihat ${t.kali}×"
+        else -> waktu
+    }
+}
+
 /** Isi status: video, gambar, atau teks di atas warna/gradasi. */
 @Composable
-internal fun LatarStatus(p: Pesan) {
+internal fun LatarStatus(p: Pesan, aktif: Boolean = true) {
     when {
         // Video bulat di status dulu berputar selamanya di spinner karena
         // hanya "video" yang diputar. Keduanya kini memakai pemutar sama.
+        //
+        // Hanya halaman AKTIF yang memutar video: halaman tetangga yang
+        // ikut disusun saat menggeser hanya menampilkan satu bingkai
+        // diam, supaya dua video tidak berbunyi bersamaan (musik tumpang
+        // tindih).
         (p.jenis == "video" || p.jenis == "ptv") && p.mediaBerkas.isNotEmpty() ->
-            PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize())
+            if (aktif) PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize())
+            else PosterVideoStatus(p.mediaBerkas)
 
         p.jenis == "gif" && p.mediaBerkas.isNotEmpty() ->
-            VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
+            if (aktif) VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
+            else PosterVideoStatus(p.mediaBerkas)
 
         p.jenis == "gambar" && p.mediaBerkas.isNotEmpty() ->
             GambarStatusPenuh(p.mediaBerkas)
@@ -1213,6 +1233,19 @@ internal fun GambarStatusPenuh(berkas: String) {
         }
     } else {
         Image(b, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+    }
+}
+
+/** Bingkai diam video: dipakai halaman status yang TIDAK sedang diputar. */
+@Composable
+private fun PosterVideoStatus(berkas: String) {
+    val bmp by produceState<ImageBitmap?>(initialValue = null, berkas) {
+        value = withContext(Dispatchers.IO) { posterVideo(berkas) }
+    }
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        bmp?.let {
+            Image(it, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        }
     }
 }
 

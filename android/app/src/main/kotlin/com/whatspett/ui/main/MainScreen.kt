@@ -2094,6 +2094,7 @@ private fun DaftarChat(
                             terpilih = if (j in terpilih) terpilih - j else terpilih + j
                         },
                         onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
+                        onArsip = { onArsip(j, it) },
                         terkunci = j in terkunci,
                         belumLokal = j in belumLokal,
                         label = labels[j].orEmpty(),
@@ -2553,9 +2554,13 @@ private fun BarisChat(
     terkunci: Boolean = false,
     belumLokal: Boolean = false,
     label: String = "",
+    // Tekan lama membuka menu ini. Dulu tekan lama langsung masuk mode
+    // pilih dan tidak ada "Arsipkan", jadi pengguna tidak menemukannya.
+    onArsip: (Boolean) -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     val bentuk = RoundedCornerShape(20.dp)
+    var menu by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Surface(
@@ -2574,7 +2579,7 @@ private fun BarisChat(
                 .clip(bentuk)
                 .combinedClickable(
                     onClick = { if (pilihAktif) onPilih() else onBuka(c.jid, judul) },
-                    onLongClick = { if (pilihAktif) onPilih() else onMulaiPilih() },
+                    onLongClick = { if (pilihAktif) onPilih() else menu = true },
                 ),
         ) {
             Row(
@@ -2684,6 +2689,19 @@ private fun BarisChat(
                     }
                 }
             }
+        }
+
+        // Menu tekan-lama. "Arsipkan" selalu ada di sini supaya mudah
+        // ditemukan; "Pilih" membuka mode pilih (hapus, bisukan, dst).
+        MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text(if (c.diarsip) "Keluarkan dari arsip" else "Arsipkan") },
+                onClick = { menu = false; onArsip(!c.diarsip) },
+            )
+            DropdownMenuItem(
+                text = { Text("Pilih") },
+                onClick = { menu = false; onMulaiPilih() },
+            )
         }
     }
 }
@@ -4750,7 +4768,7 @@ private fun Percakapan(
         // WhatsApp: papan ketik "berubah" menjadi papan emoji/stiker.
         if (emojiTerbuka) {
             Surface(
-                color = W_Padat,
+                color = W_Padat.copy(alpha = 0.78f),
                 shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
                 border = BorderStroke(1.dp, W_KacaTepi),
                 modifier = Modifier
@@ -5545,13 +5563,13 @@ private class BentukGelembung(
             return Outline.Generic(p)
         }
 
-        // Ekor "keris": pangkal di tepi atas, lalu melengkung keluar
-        // (cembung) dan mengerucut ke satu titik, dengan lengkung balik
-        // ke atas — dua lengkung berlawanan arah sehingga tampak seperti
-        // bilah keris / ekor ular, bukan sudut kecil.
-        val tl = with(density) { 9.dp.toPx() }.coerceAtMost(w * 0.3f)
-        val th = with(density) { 18.dp.toPx() }.coerceAtMost(h * 0.55f)
-        val hook = with(density) { 10.dp.toPx() }.coerceAtMost(w * 0.25f)
+        // Ekor melengkung seperti keris: badan bersudut membulat, lalu
+        // dari tepi dalam (sedikit di bawah tepi atas) satu lengkung
+        // CEKUNG mengerucut ke titik tajam di pojok atas. Dua lengkung
+        // berlawanan arah (cembung di badan, cekung di ekor) membuatnya
+        // tampak seperti bilah melengkung — bukan bonggol seperti batu.
+        val tl = with(density) { 11.dp.toPx() }.coerceAtMost(w * 0.32f)
+        val th = with(density) { 17.dp.toPx() }.coerceAtMost(h * 0.5f)
         val rr = r.coerceAtMost(minOf((w - tl) / 2f, h / 2f)).coerceAtLeast(1f)
 
         // Semua koordinat x dilewatkan lewat sini supaya bentuk keluar
@@ -5559,7 +5577,7 @@ private class BentukGelembung(
         fun x(v: Float) = if (masuk) v else w - v
 
         val p = Path()
-        p.moveTo(x(tl + hook), 0f)
+        p.moveTo(x(tl), 0f)
         p.lineTo(x(w - rr), 0f)
         p.quadraticTo(x(w), 0f, x(w), rr)
         p.lineTo(x(w), h - rr)
@@ -5568,19 +5586,10 @@ private class BentukGelembung(
         p.quadraticTo(x(tl), h, x(tl), h - rr)
         // Naik di tepi dalam sampai pangkal ekor.
         p.lineTo(x(tl), th)
-        // Lengkung pertama: turun-melengkung keluar menuju ujung runcing.
-        p.cubicTo(
-            x(tl + hook * 0.15f), th * 0.62f,
-            x(tl * 0.4f), th * 0.98f,
-            x(0f), th * 0.42f,
-        )
-        // Lengkung kedua: dari ujung balik ke atas menuju tepi badan,
-        // membentuk cekungan lembut (lekuk "ular").
-        p.cubicTo(
-            x(tl * 0.22f), th * 0.16f,
-            x(tl + hook * 0.55f), 0f,
-            x(tl + hook), 0f,
-        )
+        // Lengkung cekung: dari pangkal ekor mengerucut ke titik tajam
+        // di pojok atas (x(0), 0). Titik kendali dekat sisi luar
+        // menghasilkan lengkungan seperti keris.
+        p.quadraticTo(x(tl * 0.08f), th * 0.86f, x(0f), 0f)
         p.close()
         return Outline.Generic(p)
     }
@@ -7615,7 +7624,7 @@ private fun ukuranMedia(l: Int, t: Int, maksL: Dp, maksT: Dp): Pair<Dp, Dp> {
 }
 
 /** Bingkai pertama sebuah video, untuk dipakai sebagai poster. */
-private fun posterVideo(berkas: String): ImageBitmap? {
+internal fun posterVideo(berkas: String): ImageBitmap? {
     if (berkas.isEmpty()) return null
     val kunci = "vid:$berkas"
     cacheGambar.get(kunci)?.let { return it }
@@ -9001,7 +9010,9 @@ private fun SekaliOverlay(s: SekaliTampil, onTutup: () -> Unit) {
             val adaMedia = s.berkas.isNotEmpty()
             when {
                 adaMedia && s.jenis == "video" ->
-                    PemutarVideo(s.berkas, Modifier.fillMaxSize())
+                    // Pemutar ber-kendali: ada bilah progres, indikator
+                    // detik, dan bisa dijedakan seperti video biasa.
+                    PemutarVideoKendali(s.berkas)
                 adaMedia -> {
                     val bmp by produceState<ImageBitmap?>(initialValue = null, s.berkas) {
                         value = withContext(Dispatchers.IO) { muatGambar(s.berkas, 2048) }
