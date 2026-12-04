@@ -53,3 +53,4 @@ alat/uji_gambar.jpg
 # Python
 __pycache__/
 *.pyc
+graphify-out/

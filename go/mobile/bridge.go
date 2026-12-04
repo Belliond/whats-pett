@@ -37,6 +37,7 @@ import (
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
+	"go.mau.fi/whatsmeow/proto/waStatusAttributions"
 	"go.mau.fi/whatsmeow/proto/waWa6"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	wastore "go.mau.fi/whatsmeow/store"
@@ -1285,6 +1286,13 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 		out.sebutan = c.GetMentionedJID()
 	}
 
+	// Lagu pada status (WhatsApp membolehkan status bersuara). Metadata
+	// ikut di ExtendedTextMessage maupun ImageMessage.
+	if lagu := laguPesan(m); lagu != nil {
+		out.pesan.Lagu = lagu.GetTitle()
+		out.pesan.LaguArtis = lagu.GetAuthor()
+	}
+
 	switch {
 	case m.GetImageMessage() != nil:
 		im := m.GetImageMessage()
@@ -1411,6 +1419,49 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 	out.kunci = kunciDari(out.muat)
 	out.pesan.suaraMuat = out.suara
 	return out
+}
+
+// mediaViewOnce melaporkan penanda "sekali lihat" yang menempel di
+// media itu sendiri. Perangkat tertaut kadang menerima view-once
+// TANPA pembungkus ViewOnceMessage — hanya dengan `viewOnce=true`
+// di dalam ImageMessage/VideoMessage/AudioMessage. Whatsmeow hanya
+// mengisi Info.IsViewOnce dari pembungkus, jadi tanpa pemeriksaan
+// ini pesannya tersimpan sebagai media biasa.
+func laguPesan(m *waE2E.Message) *waStatusAttributions.StatusAttribution_Music {
+	if e := m.GetExtendedTextMessage(); e != nil {
+		if c := e.GetContextInfo(); c != nil {
+			for _, at := range c.GetStatusAttributions() {
+				if mus := at.GetMusic(); mus != nil {
+					if mus.GetTitle() != "" || mus.GetAuthor() != "" {
+						return mus
+					}
+				}
+			}
+		}
+	}
+	if im := m.GetImageMessage(); im != nil {
+		if c := im.GetContextInfo(); c != nil {
+			for _, at := range c.GetStatusAttributions() {
+				if mus := at.GetMusic(); mus != nil {
+					if mus.GetTitle() != "" || mus.GetAuthor() != "" {
+						return mus
+					}
+				}
+			}
+		}
+	}
+	if vm := m.GetVideoMessage(); vm != nil {
+		if c := vm.GetContextInfo(); c != nil {
+			for _, at := range c.GetStatusAttributions() {
+				if mus := at.GetMusic(); mus != nil {
+					if mus.GetTitle() != "" || mus.GetAuthor() != "" {
+						return mus
+					}
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // mediaViewOnce melaporkan penanda "sekali lihat" yang menempel di

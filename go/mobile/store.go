@@ -122,6 +122,13 @@ type Pesan struct {
 	AudioStiker string `json:"audioStiker,omitempty"`
 	AudioMime   string `json:"audioMime,omitempty"`
 
+	// Lagu yang dipakai pembuat status (ExtendedTextMessage /
+	// ImageMessage.MusicMetadata → EmbeddedMusic). Hanya bermakna
+	// untuk baris status; judul + artisnya ditampilkan di bawah
+	// nama pembuat status, seperti di WhatsApp.
+	Lagu      string `json:"lagu,omitempty"`
+	LaguArtis string `json:"laguArtis,omitempty"`
+
 	// suaraMuMuat menyimpan bahan mentah audio stiker untuk
 	// diunduh. Tidak pernah dikirim ke UI (json:"-"), hanya
 	// dipakai di dalam Go saat pesan baru disimpan.
@@ -433,6 +440,11 @@ var kolomTambahan = []struct{ tabel, kolom, definisi string }{
 	// Status pengiriman untuk centang: 0=menunggu, 1=terkirim,
 	// 2=diterima, 3=dibaca.
 	{"pesan", "status", "integer not null default 0"},
+	// Judul & artis lagu yang dipakai pembuat status.
+	{"pesan", "lagu", "text"},
+	{"pesan", "lagu_artis", "text"},
+	// Berapa kali satu orang membuka status yang sama.
+	{"tanda_terima", "kali", "integer not null default 0"},
 	// Waktu pesan diedit (0 = belum pernah).
 	{"pesan", "edit_waktu", "integer not null default 0"},
 	// Titik peta untuk pesan lokasi.
@@ -700,7 +712,7 @@ func (s *Store) daftarChat() ([]Chat, error) {
 		       coalesce(c.nama_kustom, ''),
 		       coalesce((
 		           select case
-		                    when p.dari_saya = 1 then 'Kamu'
+		                    when p.dari_saya = 1 then 'Anda'
 		                    when coalesce(p.pengirim_nama, '') <> '' then p.pengirim_nama
 		                    when c.jid not like '%@g.us'
 		                         then coalesce(nullif(coalesce(c.nama_kustom, ''), ''), c.nama, '')
@@ -898,8 +910,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			balas_id, balas_pengirim, balas_teks, diteruskan,
 			sekali_lihat, pernah_sekali_lihat,
 			lintang, bujur, vcard, status, pratinjau, sebutan,
-			status_warna, status_font)
-		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			status_warna, status_font, lagu, lagu_artis)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(chat_jid, id) do update set
 			pengirim = excluded.pengirim,
 			pengirim_nama = excluded.pengirim_nama,
@@ -926,6 +938,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 			status = max(pesan.status, excluded.status),
 			status_warna = coalesce(excluded.status_warna, pesan.status_warna),
 			status_font = coalesce(excluded.status_font, pesan.status_font),
+			lagu = coalesce(nullif(excluded.lagu, ''), pesan.lagu),
+			lagu_artis = coalesce(nullif(excluded.lagu_artis, ''), pesan.lagu_artis),
 			sebutan = coalesce(excluded.sebutan, pesan.sebutan)
 		where (pesan.sekali_lihat = 1 and pesan.sekali_isi = 0)
 		   or pesan.jenis = 'tak-terbaca'`,
@@ -936,7 +950,8 @@ func (s *Store) simpanPesan(p Pesan, diteruskan bool) (bool, error) {
 		b2i(p.SekaliLihat), b2i(p.SekaliLihat),
 		nullLintang(p.Lintang), nullLintang(p.Bujur), nullStr(p.VCard),
 		p.Status, pratinjauTeks(p.Pratinjau), sebutanTeks(p.Sebutan),
-		nullInt(p.Warna), nullInt(p.Font))
+		nullInt(p.Warna), nullInt(p.Font),
+		nullStr(p.Lagu), nullStr(p.LaguArtis))
 	if err != nil {
 		return false, err
 	}
@@ -1398,28 +1413,26 @@ const kolomTampil = `
 	p.id, p.pengirim, coalesce(p.pengirim_nama, ''), p.dari_saya, p.waktu,
 	case
 		when p.sekali_lihat = 1 then
-			case when p.sekali_dibuka = 1 then 'sekali-lihat-dibuka'
-			     when p.sekali_isi = 0 and p.ditahan = 0 then 'sekali-lihat-gagal'
+			case when p.sekali_isi = 0 and p.ditahan = 0 then 'sekali-lihat-gagal'
 			     else p.jenis end
 		when p.ditahan = 1 then coalesce(p.cadangan_jenis, p.jenis)
 		else p.jenis end as jenis,
 	case
 		when p.sekali_lihat = 1 then
-			case when p.sekali_dibuka = 1 then '[sekali lihat — sudah dibuka]'
-			     when p.sekali_isi = 0 and p.ditahan = 0 then '[sekali lihat — isi tidak bisa diambil]'
-			     else '[sekali lihat]' end
+			case when p.sekali_isi = 0 and p.ditahan = 0 then '[sekali lihat — isi tidak bisa diambil]'
+			     else coalesce(p.teks, '') end
 		when p.ditahan = 1 then coalesce(p.cadangan_teks, '')
 		when p.dihapus = 1 then '[pesan ini telah dihapus]'
 		else coalesce(p.teks, '') end as teks,
 	coalesce(p.balas_id, ''), coalesce(p.balas_pengirim, ''), coalesce(p.balas_teks, ''),
-	case when p.sekali_lihat = 1 then null
-	     when p.ditahan = 1 then p.cadangan_media_berkas else p.media_berkas end,
-	case when p.sekali_lihat = 1 then null
-	     when p.ditahan = 1 then p.cadangan_media_mime else p.media_mime end,
-	case when p.sekali_lihat = 1 then null
-	     when p.ditahan = 1 then p.cadangan_media_nama else p.media_nama end,
-	case when p.sekali_lihat = 1 then null
-	     when p.ditahan = 1 then p.cadangan_media_ukuran else p.media_ukuran end,
+	-- Media sekali lihat kini ditampilkan seperti media biasa (lencana
+	-- "1x" di UI), jadi berkasnya TIDAK lagi dikosongkan. Dulu kolom ini
+	-- null untuk sekali lihat, sehingga aplikasi selalu jatuh ke kotak
+	-- gembok walaupun isinya sudah diunduh.
+	case when p.ditahan = 1 then p.cadangan_media_berkas else p.media_berkas end,
+	case when p.ditahan = 1 then p.cadangan_media_mime else p.media_mime end,
+	case when p.ditahan = 1 then p.cadangan_media_nama else p.media_nama end,
+	case when p.ditahan = 1 then p.cadangan_media_ukuran else p.media_ukuran end,
 	p.ptt, p.media_durasi, p.bintang, p.diteruskan, p.dihapus, p.ditahan,
 	p.sekali_lihat, p.sekali_isi, p.sekali_dibuka,
 	p.status, p.edit_waktu,
@@ -1431,7 +1444,8 @@ const kolomTampil = `
 	case when p.ditahan = 1 or p.dihapus = 1 then ''
 	     else coalesce(p.audio_stiker, '') end,
 	case when p.ditahan = 1 or p.dihapus = 1 then ''
-	     else coalesce(p.audio_mime, '') end`
+	     else coalesce(p.audio_mime, '') end,
+	coalesce(p.lagu, ''), coalesce(p.lagu_artis, '')`
 
 func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var p Pesan
@@ -1447,6 +1461,7 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 	var dibaca int
 	var warna, font sql.NullInt64
 	var audioStiker, audioMime sql.NullString
+	var lagu, laguArtis sql.NullString
 
 	err := rows.Scan(&p.ChatJID, &p.ID, &p.Pengirim, &p.Nama, &dariSaya, &p.Waktu,
 		&p.Jenis, &p.Teks,
@@ -1455,10 +1470,12 @@ func bacaPesan(rows *sql.Rows) (Pesan, error) {
 		&ptt, &durasi, &bintang, &diteruskan, &dihapus, &ditahan,
 		&sekaliLihat, &sekaliIsi, &sekaliDibuka,
 		&status, &editWaktu, &lintang, &bujur, &vcard, &pratinjau, &sebutan, &dibaca,
-		&warna, &font, &audioStiker, &audioMime)
+		&warna, &font, &audioStiker, &audioMime, &lagu, &laguArtis)
 	if err != nil {
 		return p, err
 	}
+	p.Lagu = lagu.String
+	p.LaguArtis = laguArtis.String
 
 	p.DariSaya = dariSaya == 1
 	p.MediaBerkas = berkas.String

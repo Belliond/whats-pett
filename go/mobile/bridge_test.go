@@ -172,13 +172,15 @@ func TestAlurSekaliLihat(t *testing.T) {
 		t.Fatalf("setMedia: %v", err)
 	}
 
-	// Sebelum dibuka: isi tidak boleh keluar lewat daftar pesan.
+	// Sebelum dibuka: media sekali lihat boleh menampilkan bingkainya
+	// (WhatsApp pun memperlihatkan gambarnya dengan lencana "1x"), tapi
+	// teks aslinya tidak boleh ikut terkirim ke daftar pesan.
 	ps, _ := st.ambilPesan("c", 10)
-	if ps[0].MediaBerkas != "" {
-		t.Fatalf("berkas sekali lihat bocor sebelum dibuka: %q", ps[0].MediaBerkas)
+	if !ps[0].SekaliLihat || ps[0].Jenis != "gambar" {
+		t.Fatalf("jenis sekali lihat salah: %+v", ps[0])
 	}
-	if ps[0].Teks != "[sekali lihat]" {
-		t.Fatalf("teks sekali lihat salah: %q", ps[0].Teks)
+	if ps[0].Teks != "" {
+		t.Fatalf("teks sekali lihat bocor sebelum dibuka: %q", ps[0].Teks)
 	}
 	if !ps[0].SekaliIsi {
 		t.Fatal("sekali_isi seharusnya 1 setelah media tersimpan")
@@ -876,7 +878,7 @@ func TestCuplikanDaftarChatAdaNamaPengirim(t *testing.T) {
 	if got := cuplikan[grup]; got != "Budi: halo" {
 		t.Fatalf("cuplikan grup = %q, mau %q", got, "Budi: halo")
 	}
-	if got := cuplikan[pribadi]; got != "Kamu: ya" {
-		t.Fatalf("cuplikan pribadi = %q, mau %q", got, "Kamu: ya")
+	if got := cuplikan[pribadi]; got != "Anda: ya" {
+		t.Fatalf("cuplikan pribadi = %q, mau %q", got, "Anda: ya")
 	}
 }

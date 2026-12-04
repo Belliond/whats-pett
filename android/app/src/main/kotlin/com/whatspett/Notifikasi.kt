@@ -108,7 +108,7 @@ object Notifikasi {
             )
         }
 
-        val teks = if (sekaliLihat) "[sekali lihat]" else isi
+        val teks = if (sekaliLihat) "Pesan sekali lihat" else isi
         val namaPengirim = when {
             pengirim.isNotBlank() && grup -> pengirim
             pengirim.isNotBlank() -> pengirim

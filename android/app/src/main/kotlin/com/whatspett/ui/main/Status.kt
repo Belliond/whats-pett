@@ -260,6 +260,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import androidx.compose.foundation.interaction.MutableInteractionSource
 
 @Composable
 internal fun TabStatus(
@@ -523,10 +524,17 @@ internal class GrupStatus(
  * Pemutar status layar penuh (jendela dialog sendiri, jadi menutupi
  * seluruh aplikasi termasuk bilah tab).
  *
- * Ketuk kanan/kiri untuk pindah, tahan untuk menjeda, geser ke bawah
- * untuk menutup. Tersedia balas teks, reaksi cepat, simpan media,
- * salin teks, dan hapus untuk status sendiri.
+ * Struktur:
+ *  - Satu halaman per ORANG (`HorizontalPager`), jadi geser kiri/kanan
+ *    berpindah orang dengan animasi geser — bukan lompatan mendadak.
+ *  - Di dalam satu orang, status dimajukan dengan ketukan kanan / kiri.
+ *  - Ketukan kanan yang cepat tidak lagi "macet": navigasi dihitung dari
+ *    angka `pos` saat itu juga (`rememberUpdatedState`), bukan dari
+ *    penangkapan nilai lama di dalam lambda gesture yang bisa basi.
+ *  - Usap ke atas membuka daftar penonton (status sendiri) dengan
+ *    animasi geser; usap ke bawah menutup pemutar.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun StatusPenuh(
     semua: List<GrupStatus>,
@@ -555,27 +563,12 @@ internal fun StatusPenuh(
         onTutup()
         return
     }
-    // Posisi datar (orang, status). Seluruh navigasi hanya menggeser satu
-    // angka `pos`; tidak ada lagi pencarian ulang lewat jid/id status.
-    val tata = remember(beku) {
-        val awal = IntArray(beku.size)
-        val milik = IntArray(beku.sumOf { it.daftar.size })
-        var n = 0
-        beku.forEachIndexed { i, o ->
-            awal[i] = n
-            for (j in o.daftar.indices) milik[n + j] = i
-            n += o.daftar.size
-        }
-        Triple(awal, milik, n)
-    }
-    val awalGrup = tata.first
-    val pemilik = tata.second
-    val jumlah = tata.third
-    val awalPos = remember(beku) {
-        val i = beku.indices.minByOrNull { kotlin.math.abs(it - awalOrang) } ?: 0
-        awalGrup[i] + mulai.coerceIn(0, beku[i].daftar.lastIndex)
-    }
-    var pos by remember { mutableIntStateOf(awalPos) }
+    val pager = rememberPagerState(
+        initialPage = awalOrang.coerceIn(0, beku.lastIndex),
+        pageCount = { beku.size },
+    )
+    var indeksStatus by remember { mutableIntStateOf(mulai) }
+    var arah by remember { mutableIntStateOf(1) }
     var jeda by remember { mutableStateOf(false) }
     var geserY by remember { mutableStateOf(0f) }
     var geserX by remember { mutableStateOf(0f) }
@@ -585,33 +578,66 @@ internal fun StatusPenuh(
     var penonton by remember { mutableStateOf(false) }
     var teruskanPesan by remember { mutableStateOf<Pesan?>(null) }
 
-    pos = pos.coerceIn(0, jumlah - 1)
-    val io = pemilik[pos]
+    val io = pager.currentPage.coerceIn(0, beku.lastIndex)
     val orang = beku[io]
-    val idx = pos - awalGrup[io]
+    val idx = indeksStatus.coerceIn(0, orang.daftar.lastIndex)
+    val p = orang.daftar[idx]
+    val milikSaya = p.dariSaya
     val fotoHeader = fotoOrang[orang.jid].orEmpty()
+
+    // Panjang daftar saat ini dibaca gesture lewat state, bukan ditangkap
+    // sekali saat pointerInput dibuat — inilah sumber bug "ketuk kanan
+    // tidak pindah" ketika jumlah status orang itu berubah.
+    val kini = rememberUpdatedState(
+        object {
+            val halaman = io
+            val status = idx
+            val jumlahHalaman = beku.size
+            val jumlahStatus = orang.daftar.size
+        },
+    )
+
     LaunchedEffect(orang.jid, fotoHeader) {
         if (fotoHeader.isEmpty() && orang.jid.isNotBlank()) Whatspett.muatFotoOrang(orang.jid)
     }
+    LaunchedEffect(io) {
+        indeksStatus = if (io == pager.currentPage) indeksStatus else 0
+    }
+
+    // Korutin untuk animasi pindah halaman. Dideklarasikan SEBELUM
+    // lanjut()/kembali() karena keduanya memakainya (fungsi lokal tidak
+    // bisa merujuk variabel lokal yang dideklarasikan setelahnya).
+    val skop = rememberCoroutineScope()
 
     // Maju satu status; habis milik orang ini = lanjut ke orang berikutnya
-    // — BUKAN langsung menutup pemutar.
+    // dengan animasi geser, BUKAN langsung menutup pemutar.
     fun lanjut() {
-        if (pos < jumlah - 1) pos++ else onTutup()
+        val n = kini.value
+        if (n.status < n.jumlahStatus - 1) {
+            arah = 1
+            indeksStatus = n.status + 1
+        } else if (n.halaman < n.jumlahHalaman - 1) {
+            arah = 1
+            indeksStatus = 0
+            skop.launch { pager.animateScrollToPage(n.halaman + 1) }
+        } else {
+            onTutup()
+        }
     }
 
     fun kembali() {
-        if (pos > 0) pos-- else onTutup()
-    }
-
-    // Geser mendatar: langsung lompat ke ORANG berikutnya/sebelumnya,
-    // bukan menyusuri statusnya satu per satu seperti WhatsApp.
-    fun orangBerikut() {
-        if (io < beku.lastIndex) pos = awalGrup[io + 1]
-    }
-
-    fun orangSebelum() {
-        if (io > 0) pos = awalGrup[io - 1]
+        val n = kini.value
+        if (n.status > 0) {
+            arah = -1
+            indeksStatus = n.status - 1
+        } else if (n.halaman > 0) {
+            arah = -1
+            val tujuan = n.halaman - 1
+            indeksStatus = beku[tujuan].daftar.lastIndex
+            skop.launch { pager.animateScrollToPage(tujuan) }
+        } else {
+            onTutup()
+        }
     }
 
     val ctx = LocalContext.current
@@ -622,8 +648,6 @@ internal fun StatusPenuh(
     // jam maupun tombol navigasi.
     val padAtas = with(LocalDensity.current) { tinggiBilahSistem("status_bar_height").toDp() }
     val padBawah = with(LocalDensity.current) { tinggiBilahSistem("navigation_bar_height").toDp() }
-    val p = orang.daftar[idx]
-    val milikSaya = p.dariSaya
     // Video memakai durasi aslinya; selain video 5 detik.
     val durasi = if (p.jenis == "video") {
         (p.durasi.takeIf { it > 0 }?.times(1000f) ?: 15_000f)
@@ -632,7 +656,7 @@ internal fun StatusPenuh(
     // Menu/penonton/teruskan menghentikan hitungan supaya status tidak
     // berganti sendiri saat pengguna sedang membaca daftarnya.
     val diam by rememberUpdatedState(jeda || menu || penonton || teruskanPesan != null)
-    LaunchedEffect(pos) {
+    LaunchedEffect(io, idx, p.id) {
         progres = 0f
         while (progres < 1f) {
             delay(40)
@@ -640,13 +664,20 @@ internal fun StatusPenuh(
         }
         lanjut()
     }
-    LaunchedEffect(pos, p.id) { onDilihat(p) }
+    LaunchedEffect(p.id) { onDilihat(p) }
     // Status sendiri: daftar penonton dimuat otomatis supaya angka di
     // tombol mata langsung benar, bukan 0 sampai menu dibuka.
     LaunchedEffect(p.id, milikSaya) {
         if (milikSaya) onMuatPenonton(p.id)
     }
     val penontonKini = if (k.penontonStatusId == p.id) k.penontonStatus else emptyList()
+    // Animasi buka/tutup lembar penonton: digeser dari bawah, bukan
+    // muncul tiba-tiba.
+    val geserPenonton by animateFloatAsState(
+        targetValue = if (penonton) 0f else 1f,
+        animationSpec = tween(if (penonton) 260 else 200),
+        label = "lembarPenonton",
+    )
 
     Dialog(
         onDismissRequest = onTutup,
@@ -660,218 +691,205 @@ internal fun StatusPenuh(
                 .offset { IntOffset(0, geserY.roundToInt()) },
         ) {
             Column(Modifier.fillMaxSize()) {
-                // --- Area isi (penerima ketukan/geser) ---------------
-                Box(
-                    Modifier.fillMaxWidth().weight(1f)
-                        .pointerInput(pos) {
-                            // Navigasi HANYA untuk ketukan singkat. Dulu
-                            // onTap tetap terpicu setelah jari ditahan
-                            // lalu dilepas, jadi melepas jeda langsung
-                            // melompat ke status berikutnya (atau keluar
-                            // bila ini yang terakhir).
-                            detectTapGestures(
-                                onPress = { pos ->
-                                    val mulaiKetuk = android.os.SystemClock.elapsedRealtime()
-                                    jeda = true
-                                    tryAwaitRelease()
-                                    jeda = false
-                                    // Ambang 250 ms dulu terlalu ketat: ketukan
-                                    // manusia biasa 300-500 ms, sehingga "next"
-                                    // diabaikan dan status tampak tidak berpindah.
-                                    if (android.os.SystemClock.elapsedRealtime() - mulaiKetuk < 700) {
-                                        if (pos.x < size.width * 0.35f) kembali() else lanjut()
-                                    }
-                                },
-                            )
-                        }
-                        .pointerInput(io) {
-                            // Geser horizontal: langsung pindah orang,
-                            // seperti WhatsApp. Dulu geser ini menyusuri
-                            // status satu per satu.
-                            detectHorizontalDragGestures(
-                                onDragStart = { geserX = 0f },
-                                onDragEnd = {
-                                    if (geserX < -60f) orangBerikut() else if (geserX > 60f) orangSebelum()
-                                    geserX = 0f
-                                },
-                                onHorizontalDrag = { _, d -> geserX += d },
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onDragEnd = {
-                                    if (geserY > 220f) onTutup() else geserY = 0f
-                                },
-                                onVerticalDrag = { _, d ->
-                                    if (d > 0 || geserY > 0f) geserY = (geserY + d).coerceAtLeast(0f)
-                                },
-                            )
-                        },
-                ) {
-                    LatarStatus(p)
+                // --- Halaman per orang -------------------------------
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = true,
+                ) { halaman ->
+                    val o = beku[halaman]
+                    val iS = if (halaman == io) idx else 0
+                    val s = o.daftar[iS.coerceIn(0, o.daftar.lastIndex)]
+                    Box(Modifier.fillMaxSize()) {
+                        LatarStatus(s)
 
-                    // Bilah progres tersegmen.
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(start = 8.dp, end = 8.dp, top = padAtas + 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        orang.daftar.forEachIndexed { i, _ ->
-                            val bagian = when {
-                                i < idx -> 1f
-                                i == idx -> progres
-                                else -> 0f
-                            }
-                            Box(
-                                Modifier.weight(1f).height(3.dp)
-                                    .clip(RoundedCornerShape(2.dp)).background(Color(0x55FFFFFF)),
-                            ) {
-                                Box(
-                                    Modifier.fillMaxWidth(bagian).fillMaxHeight()
-                                        .clip(RoundedCornerShape(2.dp)).background(Color.White),
-                                )
-                            }
-                        }
-                    }
-
-                    // Kepala: avatar, nama, waktu, menu, tutup.
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .padding(start = 12.dp, end = 4.dp, top = padAtas + 18.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Avatar(
-                            nama = orang.nama,
-                            jid = orang.jid,
-                            ukuran = 34.dp,
-                            foto = fotoHeader,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                if (milikSaya) "Status saya" else orang.nama,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                waktuRapi(p.waktu),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xCCFFFFFF),
-                            )
-                        }
-                        Box {
-                            IconButton(onClick = { menu = true }) {
-                                Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = Color.White)
-                            }
-                            MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
-                                if (p.mediaBerkas.isNotEmpty() &&
-                                    (p.jenis == "gambar" || p.jenis == "video")
-                                ) {
-                                    DropdownMenuItem(
-                                        text = { Text("Simpan ke galeri") },
-                                        onClick = {
-                                            menu = false
-                                            simpanStatusKeGaleri(ctx, p)
-                                        },
-                                    )
-                                }
-                                if (p.teks.isNotBlank()) {
-                                    DropdownMenuItem(
-                                        text = { Text("Salin teks") },
-                                        onClick = {
-                                            menu = false
-                                            skopKlip.launch {
-                                                klip.setClipEntry(
-                                                    ClipEntry(ClipData.newPlainText("Teks", p.teks))
-                                                )
-                                            }
-                                            Toast.makeText(ctx, "Teks disalin", Toast.LENGTH_SHORT).show()
-                                        },
-                                    )
-                                }
-                                if (milikSaya) {
-                                    DropdownMenuItem(
-                                        text = { Text("Penonton") },
-                                        onClick = {
-                                            menu = false
-                                            onMuatPenonton(p.id)
-                                            penonton = true
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Hapus status") },
-                                        onClick = {
-                                            menu = false
-                                            onHapus(p.id)
-                                            onTutup()
-                                        },
-                                    )
-                                } else {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                if (p.jenis == "teks") "Teruskan teks ini"
-                                                else "Teruskan ke chat",
-                                            )
-                                        },
-                                        onClick = {
-                                            menu = false
-                                            teruskanPesan = p
-                                        },
-                                    )
-                                }
-                                DropdownMenuItem(
-                                    text = { Text("Tutup") },
-                                    onClick = { menu = false; onTutup() },
-                                )
-                            }
-                        }
-                        IconButton(onClick = onTutup) {
-                            Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
-                        }
-                    }
-
-                    // Keterangan media. Saat ini status sendiri, bilah
-                    // mata di kiri bawah butuh ruang, jadi keterangan
-                    // diangkat sedikit.
-                    if (p.jenis != "teks" && p.teks.isNotBlank()) {
-                        Text(
-                            p.teks,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color.White,
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(bottom = if (milikSaya) 52.dp else 0.dp)
-                                .background(Color(0x88000000)).padding(16.dp),
-                        )
-                    }
-
-                    // Tombol penonton (hanya status sendiri), seperti
-                    // ikon mata di WhatsApp.
-                    if (milikSaya) {
-                        Surface(
-                            onClick = {
-                                onMuatPenonton(p.id)
-                                penonton = true
-                            },
-                            shape = RoundedCornerShape(50),
-                            color = Color(0x66000000),
-                            modifier = Modifier.align(Alignment.BottomStart)
-                                .padding(start = 14.dp, bottom = 14.dp),
+                        // Bilah progres tersegmen.
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(start = 8.dp, end = 8.dp, top = padAtas + 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text("👁", fontSize = 15.sp)
-                                Spacer(Modifier.width(6.dp))
+                            o.daftar.forEachIndexed { i, _ ->
+                                val bagian = when {
+                                    i < iS -> 1f
+                                    i == iS -> if (halaman == io) progres else 0f
+                                    else -> 0f
+                                }
+                                Box(
+                                    Modifier.weight(1f).height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(Color(0x55FFFFFF)),
+                                ) {
+                                    Box(
+                                        Modifier.fillMaxWidth(bagian).fillMaxHeight()
+                                            .clip(RoundedCornerShape(2.dp)).background(Color.White),
+                                    )
+                                }
+                            }
+                        }
+
+                        // Kepala: avatar, nama, waktu (+ lagu), menu.
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp, top = padAtas + 18.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Avatar(
+                                nama = o.nama,
+                                jid = o.jid,
+                                ukuran = 34.dp,
+                                foto = fotoOrang[o.jid].orEmpty(),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
                                 Text(
-                                    "${penontonKini.size}",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    if (s.dariSaya) "Status saya" else o.nama,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                Text(
+                                    waktuRapi(s.waktu),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xCCFFFFFF),
+                                )
+                                // Lagu yang dipakai pembuat status, seperti
+                                // di WhatsApp: judul + artis di bawah waktu.
+                                if (s.lagu.isNotBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            Icons.Filled.PlayArrow,
+                                            contentDescription = null,
+                                            tint = Color(0xCCFFFFFF),
+                                            modifier = Modifier.size(13.dp),
+                                        )
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(
+                                            if (s.laguArtis.isNotBlank()) "${s.lagu} · ${s.laguArtis}" else s.lagu,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color(0xCCFFFFFF),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                            if (halaman == io) {
+                                Box {
+                                    IconButton(onClick = { menu = true }) {
+                                        Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = Color.White)
+                                    }
+                                    MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
+                                        if (s.mediaBerkas.isNotEmpty() &&
+                                            (s.jenis == "gambar" || s.jenis == "video")
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = { Text("Simpan ke galeri") },
+                                                onClick = {
+                                                    menu = false
+                                                    simpanStatusKeGaleri(ctx, s)
+                                                },
+                                            )
+                                        }
+                                        if (s.teks.isNotBlank()) {
+                                            DropdownMenuItem(
+                                                text = { Text("Salin teks") },
+                                                onClick = {
+                                                    menu = false
+                                                    skopKlip.launch {
+                                                        klip.setClipEntry(
+                                                            ClipEntry(ClipData.newPlainText("Teks", s.teks))
+                                                        )
+                                                    }
+                                                    Toast.makeText(ctx, "Teks disalin", Toast.LENGTH_SHORT).show()
+                                                },
+                                            )
+                                        }
+                                        if (s.dariSaya) {
+                                            DropdownMenuItem(
+                                                text = { Text("Penonton") },
+                                                onClick = {
+                                                    menu = false
+                                                    onMuatPenonton(s.id)
+                                                    penonton = true
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text("Hapus status") },
+                                                onClick = {
+                                                    menu = false
+                                                    onHapus(s.id)
+                                                    onTutup()
+                                                },
+                                            )
+                                        } else {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        if (s.jenis == "teks") "Teruskan teks ini"
+                                                        else "Teruskan ke chat",
+                                                    )
+                                                },
+                                                onClick = {
+                                                    menu = false
+                                                    teruskanPesan = s
+                                                },
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text("Tutup") },
+                                            onClick = { menu = false; onTutup() },
+                                        )
+                                    }
+                                }
+                            } else {
+                                Spacer(Modifier.size(48.dp))
+                            }
+                        }
+
+                        // Keterangan media: di tengah layar, seperti
+                        // WhatsApp menaruh caption status.
+                        if (s.jenis != "teks" && s.teks.isNotBlank()) {
+                            Text(
+                                s.teks,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.align(Alignment.Center)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .background(Color(0x88000000), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                            )
+                        }
+
+                        // Tombol penonton (hanya status sendiri), di tengah
+                        // bawah seperti ikon mata WhatsApp.
+                        if (s.dariSaya) {
+                            Surface(
+                                onClick = {
+                                    onMuatPenonton(s.id)
+                                    penonton = true
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = Color(0x66000000),
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                                    .padding(bottom = 14.dp),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("👁", fontSize = 15.sp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        "${penontonKini.size}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White,
+                                    )
+                                }
                             }
                         }
                     }
@@ -922,10 +940,67 @@ internal fun StatusPenuh(
                     }
                 }
             }
+
+            // --- Penerima ketukan & geser (di atas isi, di bawah bilah) ---
+            Box(
+                Modifier.fillMaxSize()
+                    .padding(top = padAtas + 62.dp, bottom = if (milikSaya) 64.dp else padBawah + 64.dp)
+                    .pointerInput(io) {
+                        detectTapGestures(
+                            onPress = {
+                                val mulaiKetuk = android.os.SystemClock.elapsedRealtime()
+                                jeda = true
+                                val dilepas = tryAwaitRelease()
+                                jeda = false
+                                // Hanya ketukan singkat yang berpindah.
+                                // Dulu pelepasan setelah tahan ikut
+                                // melompat ke status berikutnya.
+                                if (dilepas &&
+                                    android.os.SystemClock.elapsedRealtime() - mulaiKetuk < 700
+                                ) {
+                                    if (it.x < size.width * 0.35f) kembali() else lanjut()
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(io) {
+                        // Geser mendatar diserahkan ke pager (pindah
+                        // orang dengan animasi); di sini hanya mencatat
+                        // supaya gerakan mendatar tidak dianggap ketukan.
+                        detectHorizontalDragGestures(
+                            onDragStart = { geserX = 0f },
+                            onDragEnd = { geserX = 0f },
+                            onHorizontalDrag = { _, d -> geserX += d },
+                        )
+                    }
+                    .pointerInput(io) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                // Usap ke atas pada status sendiri =
+                                // buka penonton, seperti WhatsApp.
+                                if (geserY < -180f && p.dariSaya) {
+                                    onMuatPenonton(p.id)
+                                    penonton = true
+                                } else if (geserY > 220f) {
+                                    onTutup()
+                                }
+                                geserY = 0f
+                            },
+                            onVerticalDrag = { _, d ->
+                                geserY = if (geserY < 0f || d < 0f) {
+                                    (geserY + d).coerceAtMost(0f)
+                                } else {
+                                    (geserY + d).coerceAtLeast(0f)
+                                }
+                            },
+                        )
+                    },
+            )
         }
     }
 
-    if (penonton) {
+    // Lembar penonton: muncul dengan animasi geser dari bawah.
+    if (penonton || geserPenonton < 1f) {
         Dialog(
             onDismissRequest = { penonton = false; onTutupPenonton() },
             properties = DialogProperties(
@@ -933,12 +1008,24 @@ internal fun StatusPenuh(
                 decorFitsSystemWindows = false,
             ),
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.45f * (1f - geserPenonton)))
+                    .clickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                    ) { penonton = false; onTutupPenonton() },
+                contentAlignment = Alignment.BottomCenter,
+            ) {
                 Surface(
                     color = W_Padat,
                     shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
                     border = BorderStroke(1.dp, W_KacaTepi),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth()
+                        .offset { IntOffset(0, (geserPenonton * 900f).toInt()) }
+                        .clickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                        ) { },
                 ) {
                     Column(Modifier.fillMaxWidth().padding(bottom = padBawah + 8.dp)) {
                         Box(
@@ -990,7 +1077,11 @@ internal fun StatusPenuh(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            waktuPenonton(t.waktu),
+                                            if (t.kali > 1) {
+                                                "${waktuPenonton(t.waktu)} · dilihat ${t.kali}×"
+                                            } else {
+                                                waktuPenonton(t.waktu)
+                                            },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = W_TeksKedua,
                                         )

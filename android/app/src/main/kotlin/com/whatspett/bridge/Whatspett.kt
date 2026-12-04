@@ -116,6 +116,9 @@ data class Pesan(
     /** Warna latar & gaya huruf status teks (ARGB / FontType). */
     val warna: Long = 0,
     val font: Long = 0,
+    /** Lagu yang dipakai pembuat status; kosong bila tidak ada. */
+    val lagu: String = "",
+    val laguArtis: String = "",
     /** Stiker bersuara: nama berkas audio (kosong = belum diunduh). */
     val audioStiker: String = "",
     /** Penanda stiker ini bersuara ("audio/mp4" dsb.), tetap terisi
@@ -147,6 +150,8 @@ data class TandaTerima(
     val nama: String = "",
     val status: Int = 0,
     val waktu: Long = 0,
+    /** Berapa kali orang ini membuka status yang sama. */
+    val kali: Int = 0,
 )
 
 @Serializable

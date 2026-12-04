@@ -74,6 +74,7 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -178,6 +179,8 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -952,7 +955,10 @@ private fun Beranda(
                 onSetelan = { layarSetelan = true },
             )
             k.galat?.let { BarisGalat(it, onBersihkanGalat) }
-            PilTab(aktif = tab, onPilih = { tab = it })
+            PilTab(
+                posisi = pager.currentPage + pager.currentPageOffsetFraction,
+                onPilih = { tab = it },
+            )
             Spacer(Modifier.height(6.dp))
 
             if (dialogPrivasi) {
@@ -1393,45 +1399,115 @@ private fun ukuranTeks(b: Long): String = when {
 }
 
 @Composable
-private fun PilTab(aktif: Int, onPilih: (Int) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        PilTampil.forEach { t ->
-            val hidup = t.ordinal == aktif
-            Surface(
-                onClick = { onPilih(t.ordinal) },
-                shape = CircleShape,
-                color = if (hidup) W_Pil else Color.Transparent,
-                contentColor = if (hidup) W_LangitTua else W_TeksKedua,
-                border = if (hidup) null else BorderStroke(1.dp, W_KacaTepi),
-                shadowElevation = if (hidup) 6.dp else 0.dp,
-                modifier = Modifier.weight(1f),
-            ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
+    val n = PilTampil.size
+    val jarak = 8.dp
+    val tinggi = 42.dp
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        val lebar = (maxWidth - jarak * (n - 1)) / n
+        // Pil penanda BERGESER mengikuti geseran pager (posisi pecahan
+        // `currentPage + offset`), bukan melompat setelah halaman
+        // selesai berganti.
+        Box(
+            Modifier
+                .offset(x = (lebar + jarak) * posisi.coerceIn(0f, (n - 1).toFloat()))
+                .width(lebar)
+                .height(tinggi)
+                .background(W_Pil, CircleShape),
+        )
+        val dekat = kotlin.math.round(posisi).toInt().coerceIn(0, n - 1)
+        Row(
+            modifier = Modifier.fillMaxWidth().height(tinggi),
+            horizontalArrangement = Arrangement.spacedBy(jarak),
+        ) {
+            PilTampil.forEachIndexed { i, t ->
+                val hidup = i == dekat
+                Surface(
+                    onClick = { onPilih(t.ordinal) },
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    contentColor = if (hidup) W_LangitTua else W_TeksKedua,
+                    border = if (hidup) null else BorderStroke(1.dp, W_KacaTepi),
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
-                    Icon(
-                        when (t) {
-                            Tab.CHAT -> IkonChat
-                            Tab.KONTAK -> Icons.Filled.Person
-                            Tab.SALURAN -> Icons.Filled.Share
-                            Tab.STATUS -> Icons.Filled.CheckCircle
-                            Tab.PANGGL -> Icons.Filled.Phone
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(t.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            when (t) {
+                                Tab.CHAT -> IkonChat
+                                Tab.KONTAK -> Icons.Filled.Person
+                                Tab.SALURAN -> Icons.Filled.Share
+                                Tab.STATUS -> Icons.Filled.CheckCircle
+                                Tab.PANGGL -> Icons.Filled.Phone
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text(t.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
                 }
             }
         }
     }
 }
+
+/**
+ * Ikon sekali lihat khas WhatsApp: lingkaran dengan angka "1" dan
+ * panah melingkar di kiri. Digambar sebagai vektor (bukan aset
+ * Google/Meta) supaya tidak membawa berkas berhak cipta.
+ */
+private val IkonSekali: ImageVector = ImageVector.Builder(
+    name = "Sekali",
+    defaultWidth = 24.dp,
+    defaultHeight = 24.dp,
+    viewportWidth = 24f,
+    viewportHeight = 24f,
+).apply {
+    // Lingkaran tipis
+    path(
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+    ) {
+        moveTo(12f, 3f)
+        curveTo(16.97f, 3f, 21f, 7.03f, 21f, 12f)
+        curveTo(21f, 16.97f, 16.97f, 21f, 12f, 21f)
+        curveTo(7.03f, 21f, 3f, 16.97f, 3f, 12f)
+        curveTo(3f, 7.03f, 7.03f, 3f, 12f, 3f)
+        close()
+    }
+    // Panah melingkar setengah lingkaran di kiri bawah + mata panah
+    path(
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+        strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+    ) {
+        moveTo(4.2f, 13.6f)
+        curveTo(4.8f, 16.6f, 7.4f, 18.9f, 10.6f, 19.3f)
+    }
+    path(
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+        strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+    ) {
+        moveTo(4.5f, 10.6f)
+        lineTo(4.2f, 13.7f)
+        lineTo(7.2f, 14.4f)
+    }
+    // Angka "1"
+    path(
+        stroke = SolidColor(Color.Black),
+        strokeLineWidth = 1.8f,
+        strokeLineCap = androidx.compose.ui.graphics.StrokeCap.Round,
+    ) {
+        moveTo(10.4f, 8.4f)
+        lineTo(12.4f, 7.2f)
+        lineTo(12.4f, 16.2f)
+    }
+}.build()
 
 /** Ikon gelembung chat (tidak ada di material-icons-core). */
 private val IkonChat: ImageVector = ImageVector.Builder(
@@ -1754,17 +1830,24 @@ private fun DaftarChat(
         }
     }
 
+    // Arsip: chat yang diarsipkan disembunyikan dari daftar utama dan
+    // hanya muncul setelah baris "Diarsipkan" dibuka (seperti WhatsApp).
+    var arsipTerbuka by remember { mutableStateOf(false) }
+    val jmlArsip = chats.count { it.diarsip && !it.jid.endsWith("@newsletter") }
+
     val tampil = chats.filter { c ->
         val kanal = c.jid.endsWith("@newsletter")
-        if (Saring.entries[saring] == Saring.SALURAN) {
-            kanal
-        } else if (kanal) {
-            // Kanal HANYA muncul di pil Saluran. Dulu pesannya ikut
-            // masuk daftar chat sebagai baris berangka karena nama
-            // saluran tidak pernah diambil dari server.
-            false
-        } else {
-            when (Saring.entries[saring]) {
+        when {
+            arsipTerbuka -> c.diarsip && !kanal
+            c.diarsip -> false
+            Saring.entries[saring] == Saring.SALURAN -> kanal
+            kanal -> {
+                // Kanal HANYA muncul di pil Saluran. Dulu pesannya ikut
+                // masuk daftar chat sebagai baris berangka karena nama
+                // saluran tidak pernah diambil dari server.
+                false
+            }
+            else -> when (Saring.entries[saring]) {
                 Saring.SEMUA -> true
                 Saring.BELUM -> c.belumDibaca > 0 || c.jid in belumLokal
                 Saring.GRUP -> c.jid.endsWith("@g.us")
@@ -1904,6 +1987,46 @@ private fun DaftarChat(
                 }
             }
         } else {
+            // Baris "Diarsipkan", seperti WhatsApp: hanya muncul bila ada
+            // chat terarsip. Mengetuknya membuka/menutup daftar arsip.
+            if (jmlArsip > 0 || arsipTerbuka) {
+                Surface(
+                    onClick = { arsipTerbuka = !arsipTerbuka },
+                    color = Color.Transparent,
+                    shape = CircleShape,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (arsipTerbuka) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = W_TeksRedup,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        Text(
+                            "Diarsipkan",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = W_Teks,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (!arsipTerbuka) {
+                            Text(
+                                "$jmlArsip",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = W_TeksRedup,
+                            )
+                        }
+                    }
+                }
+            }
+            if (!arsipTerbuka) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1930,6 +2053,7 @@ private fun DaftarChat(
                         )
                     }
                 }
+            }
             }
         }
 
@@ -2585,7 +2709,7 @@ private fun Lencana(n: Int) {
 @Composable
 private fun IkonCuplikan(cuplikan: String) {
     val ikon = when {
-        cuplikan.startsWith("[sekali lihat]") -> Icons.Filled.Lock
+        cuplikan.startsWith("[sekali lihat]") -> IkonSekali
         cuplikan.startsWith("[video]") || cuplikan.startsWith("[suara]") -> Icons.Filled.PlayArrow
         else -> null
     }
@@ -4578,10 +4702,52 @@ private fun Percakapan(
             }
         }
 
-        // Panel ekspresi tampil DI ATAS kotak ketik dan TIDAK menutup
-        // papan ketik (dulu memakai ModalBottomSheet, yang mengambil
-        // fokus sehingga keyboard hilang). Kotak ketik tetap fokus dan
-        // keyboard tetap terlihat, seperti WhatsApp asli.
+        Komposer(
+            nilai = teks,
+            onUbah = {
+                teks = it
+                // Simpan draf saat mengetik (kecuali saat menyunting pesan).
+                if (edit == null) simpanDraf(it)
+                // Indikator mengetik, sama seperti WhatsApp.
+                onKetik(jid, it.isNotEmpty())
+            },
+            onKirim = {
+                val isi = teks.trim()
+                if (isi.isNotEmpty()) {
+                    onKirim(jid, isi, balas, edit)
+                    teks = ""
+                    simpanDraf("")
+                    balas = null
+                    edit = null
+                    onKetik(jid, false)
+                }
+            },
+            onLampiran = { menuLampiran = true },
+            onKamera = { kameraCepat = true },
+            onKameraBulat = { rekamBulat = true },
+            onEmoji = { emojiTerbuka = !emojiTerbuka },
+            onSuara = { if (merekam) hentikanRekam(true) else mulaiRekam() },
+            onSuaraTahan = {
+                // Tahan mikrofon = langsung merekam. Kalau rekaman bebas
+                // (ketuk sekali) sudah jalan, biarkan saja.
+                if (perekam == null) mulaiRekam()
+            },
+            // Lepas setelah menahan = kirim. Ketukan singkat tidak
+            // sampai sini (lihat gestur di Komposer): rekaman lanjut
+            // mode bebas seperti sebelumnya.
+            onSuaraLepas = { if (perekam != null) hentikanRekam(true) },
+            onSuaraBatal = { if (perekam != null || merekam) hentikanRekam(false) },
+            onSuaraKunci = { suaraTerkunci = true },
+            terkunci = suaraTerkunci,
+            merekam = merekam,
+            panelEmoji = emojiTerbuka,
+            bacaSaja = jid.endsWith("@newsletter"),
+        )
+
+        // Panel ekspresi berada DI BAWAH kotak ketik (bukan menutupi
+        // layar). Saat terbuka, papan ketik disembunyikan — lihat
+        // Komposer — sehingga panel mengisi bagian bawah seperti
+        // WhatsApp: papan ketik "berubah" menjadi papan emoji/stiker.
         if (emojiTerbuka) {
             Surface(
                 color = W_Padat,
@@ -4589,7 +4755,7 @@ private fun Percakapan(
                 border = BorderStroke(1.dp, W_KacaTepi),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(270.dp),
+                    .height(300.dp),
             ) {
                 PanelEkspresi(
                     stiker = stikerTersimpan,
@@ -4622,48 +4788,6 @@ private fun Percakapan(
                 )
             }
         }
-
-        Komposer(
-            nilai = teks,
-            onUbah = {
-                teks = it
-                // Simpan draf saat mengetik (kecuali saat menyunting pesan).
-                if (edit == null) simpanDraf(it)
-                // Indikator mengetik, sama seperti WhatsApp.
-                onKetik(jid, it.isNotEmpty())
-            },
-            onKirim = {
-                val isi = teks.trim()
-                if (isi.isNotEmpty()) {
-                    onKirim(jid, isi, balas, edit)
-                    teks = ""
-                    simpanDraf("")
-                    balas = null
-                    edit = null
-                    onKetik(jid, false)
-                }
-            },
-            onLampiran = { menuLampiran = true },
-            onKamera = { kameraCepat = true },
-            onKameraBulat = { rekamBulat = true },
-            onEmoji = { emojiTerbuka = true },
-            onSuara = { if (merekam) hentikanRekam(true) else mulaiRekam() },
-            onSuaraTahan = {
-                // Tahan mikrofon = langsung merekam. Kalau rekaman bebas
-                // (ketuk sekali) sudah jalan, biarkan saja.
-                if (perekam == null) mulaiRekam()
-            },
-            // Lepas setelah menahan = kirim. Ketukan singkat tidak
-            // sampai sini (lihat gestur di Komposer): rekaman lanjut
-            // mode bebas seperti sebelumnya.
-            onSuaraLepas = { if (perekam != null) hentikanRekam(true) },
-            onSuaraBatal = { if (perekam != null || merekam) hentikanRekam(false) },
-            onSuaraKunci = { suaraTerkunci = true },
-            terkunci = suaraTerkunci,
-            merekam = merekam,
-            panelEmoji = emojiTerbuka,
-            bacaSaja = jid.endsWith("@newsletter"),
-        )
     }
 
     if (menuLampiran) {
@@ -4850,6 +4974,9 @@ private fun Percakapan(
                 mintaGabung = k.mintaGabung,
                 onPutuskanGabung = { peserta, setuju -> onPutuskanGabung(jid, peserta, setuju) },
                 onBuatUlangTautan = { onBuatUlangTautan(jid) },
+                foto = fotoOrang,
+                onMuatFoto = onMuatFotoOrang,
+                onBuka = { j, n -> infoGrup = false; onBuka(j, n) },
             )
         } else {
             // Masih memuat dari server. Jangan tutupi percakapan:
@@ -5418,9 +5545,13 @@ private class BentukGelembung(
             return Outline.Generic(p)
         }
 
-        val tl = with(density) { 8.dp.toPx() }.coerceAtMost(w * 0.3f)
-        val th = with(density) { 13.dp.toPx() }.coerceAtMost(h * 0.5f)
-        val hook = with(density) { 9.dp.toPx() }.coerceAtMost(w * 0.25f)
+        // Ekor "keris": pangkal di tepi atas, lalu melengkung keluar
+        // (cembung) dan mengerucut ke satu titik, dengan lengkung balik
+        // ke atas — dua lengkung berlawanan arah sehingga tampak seperti
+        // bilah keris / ekor ular, bukan sudut kecil.
+        val tl = with(density) { 9.dp.toPx() }.coerceAtMost(w * 0.3f)
+        val th = with(density) { 18.dp.toPx() }.coerceAtMost(h * 0.55f)
+        val hook = with(density) { 10.dp.toPx() }.coerceAtMost(w * 0.25f)
         val rr = r.coerceAtMost(minOf((w - tl) / 2f, h / 2f)).coerceAtLeast(1f)
 
         // Semua koordinat x dilewatkan lewat sini supaya bentuk keluar
@@ -5437,17 +5568,17 @@ private class BentukGelembung(
         p.quadraticTo(x(tl), h, x(tl), h - rr)
         // Naik di tepi dalam sampai pangkal ekor.
         p.lineTo(x(tl), th)
-        val tlc = with(density) { 2.dp.toPx() }
-        // Lengkung ekor keluar ke ujung pojok.
+        // Lengkung pertama: turun-melengkung keluar menuju ujung runcing.
         p.cubicTo(
-            x(tl - tlc), th * 0.55f,
-            x(tl * 0.4f), th * 0.5f,
-            x(0f), th * 0.12f,
+            x(tl + hook * 0.15f), th * 0.62f,
+            x(tl * 0.4f), th * 0.98f,
+            x(0f), th * 0.42f,
         )
-        // Cekungan lembut kembali ke tepi atas badan.
+        // Lengkung kedua: dari ujung balik ke atas menuju tepi badan,
+        // membentuk cekungan lembut (lekuk "ular").
         p.cubicTo(
-            x(tl * 0.35f), th * 0.04f,
-            x(tl + hook * 0.45f), 0f,
+            x(tl * 0.22f), th * 0.16f,
+            x(tl + hook * 0.55f), 0f,
             x(tl + hook), 0f,
         )
         p.close()
@@ -6028,46 +6159,47 @@ private fun IsiPesan(
     //   - ditarik untuk semua orang saja
     //   - keduanya
     if (p.sekaliLihat) {
-        // Tampil seperti media biasa — lencana "1x" di pojok, isinya
-        // terlihat langsung. Ketukan membuka penampil sekali lihat.
-        val judul = when {
-            p.dihapus && p.ditahan -> "Sekali lihat • ditarik pengirim"
-            p.dihapus -> "Sekali lihat • dihapus untuk semua orang"
-            else -> labelSekali(p)
-        }
+        // Tampil seperti media biasa — lencana sekali lihat di pojok,
+        // isinya terlihat langsung. Ketukan membuka penampil sekali lihat.
+        // Tidak ada lagi tulisan penanda seperti "Pesan sekali lihat —
+        // sudah dibuka" maupun "[sekali lihat — sudah dibuka]".
         val media = p.jenis == "gambar" || p.jenis == "video" ||
             p.jenis == "ptv" || p.jenis == "gif"
         if (p.sekaliIsi && media) {
-            // Foto/video sekali lihat: bingkai media biasa dengan
-            // lencana "1x", BUKAN kotak gembok.
-            BingkaiSekali(
-                jenis = p.jenis,
-                adaBerkas = adaBerkas,
-                onBuka = onBukaSekali,
+            // Foto/video sekali lihat: gelembung media sungguhan
+            // (BingkaiMedia sudah memasang lencana "1x" sendiri).
+            BingkaiMedia(
+                p = p,
+                sendiri = sendiri,
+                warnaTeks = warnaTeks,
+                onBukaPenuh = onBukaSekali,
+                onPilih = onPilih,
+                onKetukSebutan = onKetukSebutan,
             )
         } else if (p.sekaliIsi) {
-            LabelSekali(judul, warnaTeks)
-            Spacer(Modifier.height(4.dp))
-            KotakSekali(warnaTeks) {
-                TextButton(onClick = onBukaSekali) {
-                    Text(
-                        if (p.sekaliDibuka) "Lihat lagi" else "Ketuk untuk membuka",
-                        style = MaterialTheme.typography.labelMedium,
+            // Audio/dokumen sekali lihat: hanya ikon, tanpa teks panjang.
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LencanaSekali()
+                Spacer(Modifier.width(8.dp))
+                IconButton(onClick = onBukaSekali) {
+                    Icon(
+                        Icons.Filled.PlayArrow,
+                        contentDescription = "Buka",
+                        tint = warnaTeks,
                     )
                 }
             }
         } else {
-            LabelSekali(judul, warnaTeks)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Isi pesan ini tidak tersedia di perangkat ini.",
-                style = MaterialTheme.typography.bodySmall,
-                color = warnaTeks.copy(alpha = 0.7f),
-            )
-        }
-        if (p.sekaliIsi && p.teks.isNotEmpty() && !sembunyikanTeks) {
-            Spacer(Modifier.height(4.dp))
-            Text(teksTampil, style = MaterialTheme.typography.bodyMedium, color = warnaTeks)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                LencanaSekali()
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    IkonSekali,
+                    contentDescription = "Isi tidak tersedia",
+                    tint = warnaTeks.copy(alpha = 0.7f),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         return
     }
@@ -6075,7 +6207,7 @@ private fun IsiPesan(
     // ditahan (ditarik orang lain) turun ke bawah: isinya masih ada
     // di `cadangan_*`, jadi yang tampil adalah isi aslinya.
     if (p.dihapus && !p.ditahan) {
-        PenandaKhusus("Pesan ini telah dihapus untuk semua orang", Icons.Filled.Delete, warnaTeks)
+        PenandaKhusus("", Icons.Filled.Delete, warnaTeks)
         return
     }
 
@@ -6250,7 +6382,7 @@ private fun IsiPesan(
     // Box gambar dan meluber keluar gelembung.
     if (p.ditahan && !tanpaPenanda) {
         PenandaKhusus(
-            "Pesan ditarik pengirim — isi disimpan",
+            "",
             Icons.Filled.Delete,
             warnaTeks,
         )
@@ -6444,93 +6576,37 @@ private fun PesanSuara(p: Pesan, warnaTeks: Color, onPilih: () -> Unit) {
     }
 }
 
-/**
- * Bingkai untuk media sekali lihat: bentuknya seperti media biasa
- * (bukan kotak gembok), dengan lencana "1x" di pojok. Ketukan
- * membuka penampil sekali lihat; kalau berkasnya belum ada, muat dulu.
- */
+/** Lencana "sekali lihat" (lingkaran + angka 1 + panah), seperti WhatsApp. */
 @Composable
-private fun BingkaiSekali(
-    jenis: String,
-    adaBerkas: Boolean,
-    onBuka: () -> Unit,
-) {
-    val video = jenis == "video" || jenis == "ptv" || jenis == "gif"
-    Box(
-        Modifier
-            .size(width = 220.dp, height = 160.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x33000000))
-            .border(1.dp, W_KacaTepi, RoundedCornerShape(10.dp))
-            .clickable(onClick = onBuka),
-        contentAlignment = Alignment.Center,
+private fun LencanaSekali(modifier: Modifier = Modifier) {
+    Surface(
+        color = Color(0x99000000),
+        shape = CircleShape,
+        modifier = modifier.size(24.dp),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                if (video) Icons.Filled.PlayArrow else Icons.Filled.Info,
-                contentDescription = null,
-                tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(34.dp),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                if (adaBerkas) "Ketuk untuk membuka" else "Ketuk untuk memuat",
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White.copy(alpha = 0.9f),
-            )
-        }
-        Surface(
-            color = Color(0x99000000),
-            shape = CircleShape,
-            modifier = Modifier.align(Alignment.TopStart).padding(7.dp),
-        ) {
-            Text(
-                "1x",
-                style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
-                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-            )
-        }
-    }
-}
-
-/** Label kecil di atas media sekali lihat, seperti WhatsApp. */
-@Composable
-private fun LabelSekali(teks: String, warna: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(13.dp), tint = warna)
-        Spacer(Modifier.width(5.dp))
-        Text(
-            teks,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Medium,
-            color = warna,
+        Icon(
+            IkonSekali,
+            contentDescription = "Sekali lihat",
+            tint = Color.White,
+            modifier = Modifier.padding(3.dp),
         )
     }
 }
 
-/**
- * Kotak bergaya foto untuk pesan sekali lihat yang berkasnya belum
- * ada: bentuknya tetap seperti media, bukan deretan teks.
- */
 @Composable
-private fun KotakSekali(warna: Color, isi: @Composable () -> Unit) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-        modifier = Modifier
-            .size(width = 210.dp, height = 150.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(warna.copy(alpha = 0.08f)),
-    ) {
-        Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(28.dp), tint = warna)
-        Spacer(Modifier.height(4.dp))
-        isi()
+private fun PenandaKhusus(label: String, ikon: ImageVector, warna: Color) {
+    // Pesan ditarik/dihapus cukup ditandai ikonnya (kotak sampah),
+    // tanpa tulisan — seperti yang diminta.
+    if (label.isEmpty()) {
+        Icon(
+            ikon,
+            contentDescription = "Pesan dihapus",
+            modifier = Modifier.size(18.dp),
+            tint = warna,
+        )
+        return
     }
-}
-
-@Composable
-private fun PenandaKhusus(label: String, ikon: ImageVector, warna: Color) {    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(ikon, contentDescription = null, modifier = Modifier.size(16.dp), tint = warna)
         Spacer(Modifier.width(6.dp))
         Text(
@@ -7140,20 +7216,9 @@ private fun BingkaiMedia(
             }
         }
         if (p.sekaliLihat) {
-            // Lencana "1x" di pojok, seperti WhatsApp; isi tetap
+            // Lencana sekali lihat di pojok, seperti WhatsApp; isi tetap
             // tampil seperti media biasa.
-            Surface(
-                color = Color(0x99000000),
-                shape = CircleShape,
-                modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
-            ) {
-                Text(
-                    "1x",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                )
-            }
+            LencanaSekali(Modifier.align(Alignment.TopEnd).padding(6.dp))
         }
         if (video && p.durasi > 0) {
             Text(
@@ -7178,7 +7243,8 @@ private fun BingkaiMedia(
                     .padding(6.dp),
             )
         }
-        // Penanda "ditarik pengirim" sebagai lapisan di dalam bingkai.
+        // Penanda "ditarik pengirim" sebagai lapisan di dalam bingkai:
+        // cukup ikon kotak sampah, tanpa tulisan.
         if (p.ditahan) {
             Box(
                 Modifier.matchParentSize().background(
@@ -7188,22 +7254,12 @@ private fun BingkaiMedia(
                     )
                 ),
             ) {
-                Row(Modifier.fillMaxSize().padding(8.dp), verticalAlignment = Alignment.Top) {
-                    Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                        tint = Color.White,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        "Pesan ditarik pengirim — isi disimpan",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Icon(
+                    Icons.Filled.Delete,
+                    contentDescription = "Pesan dihapus",
+                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(16.dp),
+                    tint = Color.White,
+                )
             }
         }
         // Jam + centang ditumpuk di dasar bingkai kalau tidak ada
@@ -7636,11 +7692,19 @@ private fun Komposer(
     LaunchedEffect(nilai) {
         if (isi.text != nilai) isi = TextFieldValue(nilai, TextRange(nilai.length))
     }
-    // Panel ekspresi dibuka tanpa melepas fokus kotak ketik, supaya
-    // papan ketik tetap terlihat seperti WhatsApp asli.
+    // Panel ekspresi MENGGANTIKAN papan ketik (seperti WhatsApp): saat
+    // panel emoji/stiker dibuka, fokus dilepas dan IME disembunyikan
+    // supaya panel mengisi bagian bawah layar, bukan bertumpuk dengan
+    // keyboard. Menyentuh kotak ketik lagi menutup panel dan
+    // memunculkan keyboard kembali.
     val fokus = remember { FocusRequester() }
+    val papanKetik = LocalSoftwareKeyboardController.current
+    val pengelolaFokus = LocalFocusManager.current
     LaunchedEffect(panelEmoji) {
-        if (panelEmoji) runCatching { fokus.requestFocus() }
+        if (panelEmoji) {
+            pengelolaFokus.clearFocus()
+            papanKetik?.hide()
+        }
     }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
@@ -7686,7 +7750,10 @@ private fun Komposer(
                         maxLines = 5,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                         keyboardActions = KeyboardActions(onSend = { onKirim() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(fokus),
+                        modifier = Modifier.fillMaxWidth().focusRequester(fokus)
+                            // Menyentuh kotak ketik saat panel terbuka =
+                            // tutup panel, keyboard muncul lagi.
+                            .onFocusChanged { if (it.isFocused && panelEmoji) onEmoji() },
                     )
                 }
             }
@@ -8496,6 +8563,12 @@ private fun LembarInfoGrup(
     mintaGabung: List<MintaGabung> = emptyList(),
     onPutuskanGabung: (List<String>, Boolean) -> Unit = { _, _ -> },
     onBuatUlangTautan: () -> Unit = {},
+    // Foto profil anggota: sama seperti gelembung grup, diambil per JID
+    // lewat jalur yang sudah ada (GetProfilePictureInfo).
+    foto: Map<String, String> = emptyMap(),
+    onMuatFoto: (String) -> Unit = {},
+    // Membuka chat pribadi dengan anggota ("Kirim pesan").
+    onBuka: (String, String) -> Unit = { _, _ -> },
 ) {
     val lembar = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var ubahNama by remember { mutableStateOf(false) }
@@ -8696,6 +8769,11 @@ private fun LembarInfoGrup(
             } else {
                 LazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(info.anggota, key = { it.jid }) { a ->
+                        // Ambil foto profil anggota seperti WhatsApp: satu
+                        // unduhan per anggota, hanya saat barisnya tampil.
+                        LaunchedEffect(a.jid) {
+                            if (foto[a.jid].isNullOrEmpty()) onMuatFoto(a.jid)
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -8710,6 +8788,7 @@ private fun LembarInfoGrup(
                                 nama = a.nama.ifEmpty { nomorRapi(a.jid) },
                                 jid = a.jid,
                                 ukuran = 36.dp,
+                                foto = foto[a.jid].orEmpty(),
                             )
                             Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
@@ -8817,7 +8896,23 @@ private fun LembarInfoGrup(
         AlertDialog(
             onDismissRequest = { anggotaDipilih = null },
             title = { Text(a.nama.ifEmpty { nomorRapi(a.jid) }) },
-            text = { Text(if (a.admin) "Anggota ini admin grup." else "Anggota ini peserta biasa.") },
+            text = {
+                Column {
+                    Text(if (a.admin) "Anggota ini admin grup." else "Anggota ini peserta biasa.")
+                    Spacer(Modifier.height(12.dp))
+                    // Opsi "chat ke nomor tujuan": buka percakapan pribadi
+                    // dengan anggota ini.
+                    ItemMenu(
+                        ikon = IkonChat,
+                        teks = "Kirim pesan",
+                        onClick = {
+                            val n = a.nama.ifEmpty { nomorRapi(a.jid) }
+                            anggotaDipilih = null
+                            onBuka(a.jid, n)
+                        },
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(onClick = {
                     anggotaDipilih = null
@@ -8920,21 +9015,22 @@ private fun SekaliOverlay(s: SekaliTampil, onTutup: () -> Unit) {
                         )
                     }
                 }
-                else -> Text(
-                    s.teks.ifEmpty { "[sekali lihat]" },
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.padding(24.dp),
-                )
+                else -> if (s.teks.isNotBlank()) {
+                    Text(
+                        s.teks,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.padding(24.dp),
+                    )
+                }
             }
 
             Row(
                 Modifier.align(Alignment.TopStart).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
-                Spacer(Modifier.width(6.dp))
-                Text("Pesan sekali lihat", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                // Simbol sekali lihat khas WhatsApp, bukan gembok + teks.
+                Icon(IkonSekali, contentDescription = "Pesan sekali lihat", modifier = Modifier.size(20.dp), tint = Color.White)
             }
             IconButton(
                 onClick = onTutup,

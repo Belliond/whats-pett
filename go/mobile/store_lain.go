@@ -635,6 +635,11 @@ type TandaTerima struct {
 	Nama   string `json:"nama"`
 	Status int    `json:"status"`
 	Waktu  int64  `json:"waktu"`
+	// Kali = berapa kali orang ini tercatat membuka pesan tersebut.
+	// Untuk status, satu orang bisa membuka status yang sama berkali-kali;
+	// WhatsApp hanya mengirim laporan "dibaca" berulang, jadi jumlahnya
+	// dihitung dari berapa kali laporan itu datang.
+	Kali int `json:"kali,omitempty"`
 }
 
 // pesanMilikSaya melaporkan apakah pesan itu dikirim dari akun ini.
@@ -648,14 +653,23 @@ func (s *Store) pesanMilikSaya(chat, id string) bool {
 
 // simpanTandaTerima mencatat/menaikkan status baca satu peserta.
 // Status hanya boleh naik: laporan "dibaca" bisa datang berulang.
+//
+// `kali` dinaikkan HANYA ketika status naik (dari belum dibaca menjadi
+// dibaca). WhatsApp mengirim laporan "dibaca" berulang untuk status yang
+// sama setiap kali orangnya membukanya lagi, jadi jumlah laporan
+// "dibaca" = berapa kali status itu dilihat. Penghitung sengaja tidak
+// memakai `waktu` supaya test grup yang lama (banyak receipt berjarak
+// rapat) tidak berubah perilakunya: satu kali dibaca tetap satu.
 func (s *Store) simpanTandaTerima(chat, id, jid string, status int) error {
 	_, err := s.db.Exec(`
-		insert into tanda_terima (chat_jid, pesan_id, jid, status, waktu)
-		values (?, ?, ?, ?, ?)
+		insert into tanda_terima (chat_jid, pesan_id, jid, status, waktu, kali)
+		values (?, ?, ?, ?, ?, case when ? >= 3 then 1 else 0 end)
 		on conflict(chat_jid, pesan_id, jid) do update set
+			kali   = tanda_terima.kali + case when excluded.status >= 3
+			                                  and tanda_terima.status < 3 then 1 else 0 end,
 			status = max(tanda_terima.status, excluded.status),
 			waktu  = excluded.waktu`,
-		chat, id, jid, status, sekar())
+		chat, id, jid, status, sekar(), status)
 	return err
 }
 
@@ -664,7 +678,7 @@ func (s *Store) simpanTandaTerima(chat, id, jid string, status int) error {
 func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
 	rows, err := s.db.Query(`
 		select t.jid, coalesce(nullif(g.nama, ''), nullif(k.nama, ''), ''),
-		       t.status, t.waktu
+		       t.status, t.waktu, coalesce(t.kali, 0)
 		  from tanda_terima t
 		  left join nama_pengirim g on g.jid = t.jid
 		  left join kontak k on k.jid = t.jid
@@ -677,7 +691,7 @@ func (s *Store) daftarTandaTerima(chat, id string) ([]TandaTerima, error) {
 	hasil := make([]TandaTerima, 0, 8)
 	for rows.Next() {
 		var t TandaTerima
-		if err := rows.Scan(&t.JID, &t.Nama, &t.Status, &t.Waktu); err != nil {
+		if err := rows.Scan(&t.JID, &t.Nama, &t.Status, &t.Waktu, &t.Kali); err != nil {
 			return nil, err
 		}
 		hasil = append(hasil, t)
