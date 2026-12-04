@@ -177,7 +177,7 @@ internal fun LembarInfoKontak(
                     // bisa dijangkau sama sekali.
                     userScrollEnabled = true,
                 ) {
-                    items(isi, key = { it.id }) { p -> PetakMedia(p, onKetuk = { onKeMedia(p) }) }
+                    items(isi.distinctBy { it.id }, key = { it.id }) { p -> PetakMedia(p, onKetuk = { onKeMedia(p) }) }
                 }
                 else -> Column {
                     isi.take(60).forEach { p ->

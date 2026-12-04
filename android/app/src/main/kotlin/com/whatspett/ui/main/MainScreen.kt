@@ -3655,14 +3655,25 @@ private fun StatusPenuh(
         onTutup()
         return
     }
-    var io by remember { mutableIntStateOf(awalOrang.coerceIn(0, semua.lastIndex)) }
-    var idx by remember { mutableIntStateOf(mulai.coerceIn(0, semua[io].daftar.lastIndex)) }
+    // Grup status bisa kosong (semua statusnya kedaluwarsa tepat saat
+    // daftar disusun). Dulu coerceIn(0, -1) melempar IllegalArgumentException
+    // sehingga aplikasi tertutup saat status diketuk.
+    val orangBerisi = semua.withIndex().filter { it.value.daftar.isNotEmpty() }
+    if (orangBerisi.isEmpty()) {
+        onTutup()
+        return
+    }
+    val awalAman = orangBerisi.minByOrNull { kotlin.math.abs(it.index - awalOrang) }!!
+    var io by remember { mutableIntStateOf(awalAman.index) }
+    var idx by remember {
+        mutableIntStateOf(mulai.coerceIn(0, awalAman.value.daftar.lastIndex))
+    }
     // Identitas yang sedang ditonton. Daftar status bisa berubah saat
     // pemutar terbuka (status baru masuk, dihapus, atau kedaluwarsa),
     // jadi indeks angka saja tidak cukup — posisi dicari ulang lewat
     // jid orang dan id status supaya tidak meloncat ke orang lain.
-    var jidAktif by remember { mutableStateOf(semua[io].jid) }
-    var idAktif by remember { mutableStateOf(semua[io].daftar[idx].id) }
+    var jidAktif by remember { mutableStateOf(awalAman.value.jid) }
+    var idAktif by remember { mutableStateOf(awalAman.value.daftar[idx].id) }
     var jeda by remember { mutableStateOf(false) }
     var geserY by remember { mutableStateOf(0f) }
     var geserX by remember { mutableStateOf(0f) }
@@ -4047,8 +4058,13 @@ private fun StatusPenuh(
 @Composable
 private fun LatarStatus(p: Pesan) {
     when {
-        p.jenis == "video" && p.mediaBerkas.isNotEmpty() ->
+        // Video bulat di status dulu berputar selamanya di spinner karena
+        // hanya "video" yang diputar. Keduanya kini memakai pemutar sama.
+        (p.jenis == "video" || p.jenis == "ptv") && p.mediaBerkas.isNotEmpty() ->
             PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize())
+
+        p.jenis == "gif" && p.mediaBerkas.isNotEmpty() ->
+            VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
 
         p.jenis == "gambar" && p.mediaBerkas.isNotEmpty() ->
             GambarStatusPenuh(p.mediaBerkas)
@@ -4300,7 +4316,7 @@ private fun TabPanggilan(
             )
         } else {
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                items(tampil, key = { it.id }) { p ->
+                items(tampil.distinctBy { it.id }, key = { it.id }) { p ->
                     BarisPanggilan(
                         p = p,
                         foto = fotoOrang[tanpaPerangkat(p.jid)].orEmpty(),
@@ -7918,7 +7934,24 @@ private fun BingkaiMedia(
                     Modifier
                         .size(lebar, tinggi)
                         .clip(CircleShape),
-                ) { VideoBulat(p.mediaBerkas, b, onPilih) }
+                ) {
+                    if (p.mediaBerkas.isEmpty()) {
+                        // Tanpa berkas pemutar tidak punya apa pun untuk
+                        // diputar; dulu hasilnya ikon putar yang diam saja.
+                        Box(
+                            Modifier.fillMaxSize().background(Color(0xFF22303C)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "[video bulat belum diunduh]",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.7f),
+                            )
+                        }
+                    } else {
+                        VideoBulat(p.mediaBerkas, b, onPilih)
+                    }
+                }
                 if (p.teks.isEmpty()) {
                     Spacer(Modifier.width(6.dp))
                     BarisMeta(p, sendiri)
@@ -8067,9 +8100,14 @@ private fun VideoBulat(berkas: String, poster: ImageBitmap?, onPilih: () -> Unit
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color(0xFF22303C))
+            // TANPA latar pekat: latar digambar DI ATAS AndroidView di
+            // bawahnya, jadi video bulat tak pernah terlihat — yang
+            // tampak hanya poster dan ikon putar. Ketukan tetap
+            // tertangani di sini.
             .combinedClickable(onClick = { putarJeda() }, onLongClick = onPilih),
     ) {
+        // Bingkai induk sudah dipotong CircleShape, jadi tidak perlu latar:
+        // latar apa pun di sini akan menutupi AndroidView video di bawahnya.
         // Poster menutupi bingkai selama belum diputar, supaya tidak
         // terlihat kotak hitam.
         if (poster != null && !jalan) {
