@@ -3694,12 +3694,14 @@ private fun StatusPenuh(
         onTutup()
         return
     }
-    val idxBaru = orang.daftar.indexOfFirst { it.id == idAktif }
-    if (idxBaru < 0) {
-        onTutup()
-        return
-    }
-    if (idxBaru != idx) idx = idxBaru
+    // Posisi dalam grup dicari lewat id HANYA bila id itu unik. Status
+    // ber-id kosong atau ganda membuat indexOfFirst selalu menemukan
+    // status pertama, sehingga "next" tampak tidak berpindah.
+    val cocok = orang.daftar.count { it.id == idAktif }
+    val idxBaru = if (cocok == 1) orang.daftar.indexOfFirst { it.id == idAktif } else idx
+    if (idxBaru >= 0 && idxBaru != idx) idx = idxBaru
+    idx = idx.coerceIn(0, orang.daftar.lastIndex)
+    idAktif = orang.daftar[idx].id
     val fotoHeader = fotoOrang[orang.jid].orEmpty()
     LaunchedEffect(orang.jid, fotoHeader) {
         if (fotoHeader.isEmpty() && orang.jid.isNotBlank()) Whatspett.muatFotoOrang(orang.jid)
