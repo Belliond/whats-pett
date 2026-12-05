@@ -971,20 +971,24 @@ private fun Beranda(
 
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
-            KepalaBeranda(
-                modeCari = modeCari,
-                cari = cari,
-                onCari = { cari = it; onCariPesan(it) },
-                onMulaiCari = { modeCari = true },
-                onTutupCari = { modeCari = false; cari = ""; onBersihkanCari() },
-                onSetelan = { layarSetelan = true },
-            )
-            k.galat?.let { BarisGalat(it, onBersihkanGalat) }
-            PilTab(
-                posisi = pager.currentPage + pager.currentPageOffsetFraction,
-                onPilih = { tab = it },
-            )
-            Spacer(Modifier.height(6.dp))
+            // Halaman "Pesan dibintangi" memakai kepalanya sendiri
+            // (panah kembali + judul), seperti rancangan layar 09.
+            if (!modeBintang) {
+                KepalaBeranda(
+                    modeCari = modeCari,
+                    cari = cari,
+                    onCari = { cari = it; onCariPesan(it) },
+                    onMulaiCari = { modeCari = true },
+                    onTutupCari = { modeCari = false; cari = ""; onBersihkanCari() },
+                    onSetelan = { layarSetelan = true },
+                )
+                k.galat?.let { BarisGalat(it, onBersihkanGalat) }
+                PilTab(
+                    posisi = pager.currentPage + pager.currentPageOffsetFraction,
+                    onPilih = { tab = it },
+                )
+                Spacer(Modifier.height(6.dp))
+            }
 
             if (dialogPrivasi) {
                 DialogPrivasi(
@@ -1149,12 +1153,14 @@ private fun Beranda(
                 // tab: keduanya menampilkan pesan dari SEMUA
                 // percakapan, jadi bukan bagian dari tab mana pun.
                 modeBintang -> DaftarPesanLintas(
-                    judul = "Pesan dibintangi",
+                    judul = "Pesan Berbintang",
                     pesan = k.berbintang,
                     kosong = "Belum ada pesan yang dibintangi. Tekan lama sebuah pesan lalu pilih Bintangi.",
                     namaChat = { jid -> k.chats.firstOrNull { it.jid == jid }?.nama.orEmpty() },
                     onBuka = onBuka,
                     modifier = Modifier.weight(1f),
+                    onTutup = { modeBintang = false },
+                    fotoChat = k.fotoOrang,
                 )
 
                 modeCari -> DaftarPesanLintas(
@@ -1631,16 +1637,39 @@ private fun DaftarPesanLintas(
     modifier: Modifier = Modifier,
     saring: Int = -1,
     onSaring: (Int) -> Unit = {},
+    // Judul di kepala layar (rancangan layar 09) menggantikan kepala
+    // beranda biasa, jadi halaman ini butuh jalan kembali.
+    onTutup: (() -> Unit)? = null,
+    // Foto profil per chat, supaya kartu berbintang memakai foto asli.
+    fotoChat: Map<String, String> = emptyMap(),
 ) {
     // `saring < 0` berarti tanpa bilah saring (dipakai daftar bintang).
     val tampil = if (saring >= 0) pesan.filter { cocokSaring(it, saring) } else pesan
     Column(modifier.fillMaxSize()) {
-        Text(
-            judul,
-            style = MaterialTheme.typography.titleSmall,
-            color = W_TeksKedua,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-        )
+        Row(
+            Modifier.fillMaxWidth().padding(start = if (onTutup != null) 6.dp else 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (onTutup != null) {
+                IconButton(onClick = onTutup) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Kembali",
+                        tint = W_Teks,
+                    )
+                }
+            }
+            Text(
+                judul,
+                style = if (onTutup != null) {
+                    MaterialTheme.typography.titleLarge
+                } else {
+                    MaterialTheme.typography.titleSmall
+                },
+                color = if (onTutup != null) W_Teks else W_TeksKedua,
+                modifier = Modifier.weight(1f).padding(vertical = 6.dp),
+            )
+        }
 
         if (saring >= 0) {
             Row(
@@ -1674,13 +1703,123 @@ private fun DaftarPesanLintas(
         } else {
             LazyColumn(contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp)) {
                 items(tampil, key = { "${it.chatJid}|${it.id}" }) { p ->
+                    val kartu = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 3.dp)
+                    if (onTutup != null) {
+                        // Rancangan layar 09: nama + jam di atas kartu,
+                        // isi pesan dikutip di bawahnya, bintang di kanan.
+                        Surface(
+                            color = W_Kaca,
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, W_KacaTepi),
+                            modifier = kartu,
+                        ) {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(onClick = {
+                                        onBuka(p.chatJid, namaChat(p.chatJid).ifEmpty { nomorRapi(p.chatJid) })
+                                    })
+                                    .padding(12.dp),
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Avatar(
+                                        nama = namaChat(p.chatJid).ifEmpty { nomorRapi(p.chatJid) },
+                                        jid = p.chatJid,
+                                        ukuran = 38.dp,
+                                        foto = fotoChat[tanpaPerangkat(p.chatJid)].orEmpty(),
+                                    )
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(
+                                        namaChat(p.chatJid).ifEmpty { nomorRapi(p.chatJid) },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = W_Teks,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        waktuRapi(p.waktu),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = W_TeksRedup,
+                                    )
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // Isi pesan sebagai kartu kecil bertepi,
+                                    // seperti rancangan.
+                                    Surface(
+                                        color = W_KacaNaik,
+                                        shape = RoundedCornerShape(12.dp),
+                                        border = BorderStroke(1.dp, W_KacaTepi),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (p.jenis == "dokumen") {
+                                                Box(
+                                                    Modifier
+                                                        .size(34.dp)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(Color(0xFFE2574C)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        p.mediaNama.substringAfterLast('.', "DOC")
+                                                            .uppercase().take(3).ifEmpty { "DOC" },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White,
+                                                        fontWeight = FontWeight.Bold,
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(8.dp))
+                                                Column {
+                                                    Text(
+                                                        p.mediaNama.ifEmpty { "Dokumen" },
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = W_Teks,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Text(
+                                                        listOfNotNull(
+                                                            ukuranRapi(p.mediaUkuran).ifEmpty { null },
+                                                            p.mediaNama.substringAfterLast('.', "").uppercase().ifEmpty { null },
+                                                        ).joinToString(" • "),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = W_TeksRedup,
+                                                    )
+                                                }
+                                            } else {
+                                                Text(
+                                                    p.teks.ifEmpty { "[" + labelJenis(p.jenis) + "]" },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = W_Teks,
+                                                    maxLines = 3,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Icon(
+                                        Icons.Filled.Star,
+                                        contentDescription = "Dibintangi",
+                                        tint = Color(0xFFF2C14E),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                            }
+                        }
+                    } else {
                     Surface(
                         color = W_Kaca,
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, W_KacaTepi),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 3.dp),
+                        modifier = kartu,
                     ) {
                         Column(
                             Modifier
@@ -1758,6 +1897,7 @@ private fun DaftarPesanLintas(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }
