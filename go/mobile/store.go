@@ -906,6 +906,12 @@ func (s *Store) bacaSetelan(kunci, bawaan string) string {
 	return nilai
 }
 
+// HapusSetelan membuang satu preferensi lokal (kembali ke bawaannya).
+func (s *Store) HapusSetelan(kunci string) error {
+	_, err := s.db.Exec(`delete from setelan where kunci = ?`, kunci)
+	return err
+}
+
 // tulisSetelan menyimpan satu preferensi lokal; kunci yang sama
 // ditimpa.
 func (s *Store) tulisSetelan(kunci, nilai string) error {

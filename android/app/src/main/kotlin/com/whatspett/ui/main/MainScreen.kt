@@ -8275,8 +8275,11 @@ private fun MediaPenuh(
             if (kontrol) {
                 Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
                     if (adaBerkas) {
+                        // Ikon panah turun, sama dengan ajakan "Unduh" di
+                        // tengah layar — ikon bintang dulu tidak terbaca
+                        // sebagai tombol unduh.
                         IconButton(onClick = { simpan() }) {
-                            Icon(Icons.Filled.Star, contentDescription = "Simpan ke galeri", tint = Color.White)
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "Unduh", tint = Color.White)
                         }
                         IconButton(onClick = { bagikan() }) {
                             Icon(Icons.Filled.Share, contentDescription = "Bagikan", tint = Color.White)
@@ -8619,61 +8622,98 @@ internal fun PilihTujuan(
     val hasil = if (cari.isBlank()) tujuan else tujuan.filter {
         it.second.contains(cari, ignoreCase = true) || nomorRapi(it.first).contains(cari)
     }
-    val lembar = rememberModalBottomSheetState()
-    ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
-        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
-            Text("Teruskan ke", style = MaterialTheme.typography.titleMedium, color = W_Teks)
-            Spacer(Modifier.height(10.dp))
-            Surface(
-                color = W_KacaNaik,
-                shape = CircleShape,
-                border = BorderStroke(1.dp, W_KacaTepi),
-                modifier = Modifier.fillMaxWidth(),
+    // Layar penuh, bukan lembar bawah: daftar tujuan dan pencariannya
+    // harus memakai seluruh tinggi layar supaya nyaman dipilih.
+    Dialog(
+        onDismissRequest = onTutup,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(color = W_Padat.copy(alpha = 0.97f), modifier = Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize().windowInsetsPadding(
+                    WindowInsets.systemBars.union(WindowInsets.displayCutout),
+                ),
             ) {
                 Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().padding(start = 6.dp, end = 12.dp, top = 8.dp, bottom = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Filled.Search,
-                        contentDescription = null,
-                        tint = W_TeksRedup,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.weight(1f)) {
-                        if (cari.isEmpty()) {
-                            Text("Cari kontak", style = MaterialTheme.typography.bodyMedium, color = W_TeksRedup)
-                        }
-                        BasicTextField(
-                            value = cari,
-                            onValueChange = { cari = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
-                            cursorBrush = SolidColor(W_Langit),
-                            modifier = Modifier.fillMaxWidth(),
+                    IconButton(onClick = onTutup) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
+                    }
+                    Text("Teruskan ke", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+                }
+                Surface(
+                    color = W_KacaNaik,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, W_KacaTepi),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Search,
+                            contentDescription = null,
+                            tint = W_TeksRedup,
+                            modifier = Modifier.size(18.dp),
                         )
+                        Spacer(Modifier.width(8.dp))
+                        Box(Modifier.weight(1f)) {
+                            if (cari.isEmpty()) {
+                                Text("Cari kontak", style = MaterialTheme.typography.bodyMedium, color = W_TeksRedup)
+                            }
+                            BasicTextField(
+                                value = cari,
+                                onValueChange = { cari = it },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
+                                cursorBrush = SolidColor(W_Langit),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                if (hasil.isEmpty()) {
+                    Text(
+                        if (cari.isBlank()) "Belum ada tujuan." else "Tidak ada yang cocok.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksKedua,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                    )
+                } else {
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                        items(hasil, key = { it.first }) { (jid, nama) ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPilih(jid) }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Avatar(nama = nama.ifEmpty { nomorRapi(jid) }, jid = jid, ukuran = 44.dp)
+                                Spacer(Modifier.width(14.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        nama.ifEmpty { nomorRapi(jid) },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = W_Teks,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        nomorRapi(jid),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = W_TeksKedua,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
-            Spacer(Modifier.height(10.dp))
-            if (hasil.isEmpty()) {
-                Text(
-                    if (cari.isBlank()) "Belum ada tujuan." else "Tidak ada yang cocok.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksKedua,
-                )
-            } else {
-                LazyColumn(Modifier.height(320.dp)) {
-                    items(hasil, key = { it.first }) { (jid, nama) ->
-                        ItemMenu(
-                            ikon = Icons.AutoMirrored.Filled.Send,
-                            teks = nama.ifEmpty { nomorRapi(jid) },
-                        ) { onPilih(jid) }
-                    }
-                }
-            }
-            ItemMenu(ikon = Icons.Filled.Close, teks = "Tutup", onClick = onTutup)
         }
     }
 }

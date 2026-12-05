@@ -112,6 +112,46 @@ func TestPenontonStatusKembarDijumlahkan(t *testing.T) {
 	}
 }
 
+// Laporan "dibaca di perangkat ini" (ReadSelf/PlayedSelf) adalah
+// perangkat KITA sendiri, bukan penonton lain. Dulu laporan ini ikut
+// dicatat sehingga satu orang yang membuka status dari dua HP-nya
+// tampil "dilihat 2×" padahal baru sekali.
+func TestPenontonStatusAbaikanReadSelf(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "me@s.whatsapp.net", DariSaya: true,
+		Jenis: "teks", Teks: "hai", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus: %v", err)
+	}
+	b := &Bridge{store: st}
+	pn := types.NewJID("2222", types.DefaultUserServer)
+	// Laporan sungguhan dari penonton.
+	b.tanganiTandaTerima(&events.Receipt{
+		MessageSource: types.MessageSource{Chat: pn, Sender: pn},
+		Type:          types.ReceiptTypeRead,
+		MessageIDs:    []types.MessageID{"s1"},
+	})
+	// Laporan dari perangkat penonton itu sendiri: tidak boleh menambah.
+	b.tanganiTandaTerima(&events.Receipt{
+		MessageSource: types.MessageSource{Chat: pn, Sender: pn},
+		Type:          types.ReceiptTypeReadSelf,
+		MessageIDs:    []types.MessageID{"s1"},
+	})
+
+	keluar, err := b.PenontonStatus("s1")
+	if err != nil {
+		t.Fatalf("PenontonStatus: %v", err)
+	}
+	var ts []TandaTerima
+	if err := json.Unmarshal([]byte(keluar), &ts); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(ts) != 1 || ts[0].Kali != 1 {
+		t.Fatalf("ReadSelf tidak boleh dihitung: %s", keluar)
+	}
+}
+
 // Status orang lain tidak boleh punya daftar penonton.
 func TestPenontonStatusMilikOrangLainKosong(t *testing.T) {
 	st := storeUji(t)

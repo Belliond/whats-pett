@@ -217,13 +217,19 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 	// `Chat` = status@broadcast (bentuk baru) atau JID penontonnya
 	// (bentuk lama), sementara `Sender`/`MessageSender` berisi penonton.
 	//
+	// `ReadSelf`/`PlayedSelf` juga masuk ke sini supaya jejaknya tercatat
+	// di `/status`, tetapi TIDAK menambah hitungan "dilihat N×": WhatsApp
+	// mengirim dua jenis laporan untuk SATU kali menonton, sehingga orang
+	// yang baru membuka sekali akan terbaca "dilihat 2×".
+	//
 	// Jangan memeriksa `v.Chat.Server` saja: pada laporan status, `Chat`
 	// bisa berisi JID penonton sendiri. Yang menentukan cukup
 	// `pesanMilikSaya(chatStatus, id)` di dalam — hanya status KITA yang
 	// cocok. Jejak `/status` mencatat bentuk mentahnya supaya terbukti
 	// apakah server mengirim ulang laporan dari orang yang sama.
 	statusBerubah := false
-	if v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed {
+	if v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed ||
+		v.Type == types.ReceiptTypeReadSelf || v.Type == types.ReceiptTypePlayedSelf {
 		penonton := v.Sender.String()
 		if penonton == "" || penonton == chatStatus {
 			penonton = v.Chat.String()
@@ -231,13 +237,20 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 		if penonton != "" && penonton != chatStatus && penonton != b.MyJID() {
 			for _, id := range v.MessageIDs {
 				if b.store.pesanMilikSaya(chatStatus, string(id)) {
+					// Laporan yang datang dari perangkat penonton sendiri
+					// ("dibaca di HP ini") tidak boleh menambah hitungan:
+					// orang yang sama akan muncul dua kali (dari HP dan
+					// dari server) sehingga "dilihat 2×" padahal baru
+					// sekali membuka.
 					b.catat(fmt.Sprintf("status %s oleh %s chat=%s id=%s",
 						v.Type, penonton, v.Chat.String(), id))
-					if err := b.store.simpanTandaTerima(
-						chatStatus, string(id), penonton, 3,
-					); err == nil {
-						berubah = true
-						statusBerubah = true
+					if v.Type != types.ReceiptTypeReadSelf && v.Type != types.ReceiptTypePlayedSelf {
+						if err := b.store.simpanTandaTerima(
+							chatStatus, string(id), penonton, 3,
+						); err == nil {
+							berubah = true
+							statusBerubah = true
+						}
 					}
 				}
 			}

@@ -668,9 +668,28 @@ internal fun StatusPenuh(
     val diam by rememberUpdatedState(jeda || menu || penonton || teruskanPesan != null)
     LaunchedEffect(io, idx, p.id) {
         progres = 0f
+        // Waktu sejak hitungan terakhir berjalan. Bila jeda memakan
+        // waktu lama (jari ditahan), hitungan dilanjutkan dengan SISA
+        // waktu yang wajar, bukan sisa yang sudah habis.
+        var sejakJalan = 0L
         while (progres < 1f) {
             delay(40)
-            if (!diam) progres = (progres + 40f / durasi).coerceAtMost(1f)
+            // Selama jeda berjalan (jari menahan / menu terbuka), waktu
+            // tidak bertambah sama sekali. Dulu waktu tetap berjalan di
+            // balik layar, sehingga saat jari dilepas timer sudah habis
+            // dan status langsung melompat ke berikutnya.
+            if (diam) continue
+            sejakJalan += 40
+            if (sejakJalan > 400) {
+                // Hitungan baru dilanjutkan setelah jeda: kembalikan
+                // posisi supaya paling sedikit ~1,2 detik lagi tersisa.
+                val sisaMs = (1f - progres) * durasi
+                if (sisaMs < 1_200f) {
+                    progres = ((durasi - 1_200f) / durasi).coerceIn(0f, 0.98f)
+                }
+                sejakJalan = 0
+            }
+            progres = (progres + 40f / durasi).coerceAtMost(1f)
         }
         lanjut()
     }
@@ -731,12 +750,11 @@ internal fun StatusPenuh(
                                         jeda = true
                                         val dilepas = tryAwaitRelease()
                                         jeda = false
-                                        // Hanya ketukan singkat yang berpindah;
+                                        val lama = android.os.SystemClock.elapsedRealtime() - mulaiKetuk
+                                        // Hanya KETUKAN SINGKAT yang berpindah;
                                         // usap (yang dikonsumsi detektor lain)
                                         // tidak ikut melompat.
-                                        if (dilepas &&
-                                            android.os.SystemClock.elapsedRealtime() - mulaiKetuk < 700
-                                        ) {
+                                        if (dilepas && lama < 700) {
                                             if (it.x < size.width * 0.35f) kembali() else lanjut()
                                         }
                                     },
