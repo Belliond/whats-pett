@@ -2622,6 +2622,7 @@ private fun LayarProfilSaya(
 ) {
     var ubahNama by remember { mutableStateOf(false) }
     var ubahTentang by remember { mutableStateOf(false) }
+    var menuProfil by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     BackHandler(enabled = true) { onTutup() }
 
@@ -2639,7 +2640,24 @@ private fun LayarProfilSaya(
                 IconButton(onClick = onTutup) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
                 }
-                Text("Profil saya", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+                Text("Profil saya", style = MaterialTheme.typography.titleLarge, color = W_Teks, modifier = Modifier.weight(1f))
+                Box {
+                    IconButton(onClick = { menuProfil = true }) {
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Opsi profil", tint = W_Teks)
+                    }
+                    MenuTema(expanded = menuProfil, onDismissRequest = { menuProfil = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Ubah nama") },
+                            leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                            onClick = { menuProfil = false; ubahNama = true },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Ubah tentang") },
+                            leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
+                            onClick = { menuProfil = false; ubahTentang = true },
+                        )
+                    }
+                }
             }
 
             Column(
@@ -2664,26 +2682,33 @@ private fun LayarProfilSaya(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(W_Langit)
-                            .clickable {
-                                android.widget.Toast.makeText(
-                                    ctx,
-                                    "Ganti foto profil belum didukung",
-                                    android.widget.Toast.LENGTH_SHORT,
-                                ).show()
-                            },
+                            .clickable { belumDidukung(ctx, "Ganti foto profil") },
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(IkonKamera, contentDescription = "Ganti foto profil", tint = W_LangitTua, modifier = Modifier.size(20.dp))
                     }
                 }
                 Spacer(Modifier.height(16.dp))
-                Text(
-                    nama.ifBlank { "Tanpa nama" },
-                    style = MaterialTheme.typography.titleLarge,
-                    color = W_Teks,
-                    textAlign = TextAlign.Center,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        nama.ifBlank { "Tanpa nama" },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = W_Teks,
+                    )
+                    // Pensil di samping nama, seperti rancangan layar 06.
+                    IconButton(onClick = { ubahNama = true }, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = "Ubah nama",
+                            tint = W_Langit,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
+                }
                 Text(
                     nomorRapi(nomor),
                     style = MaterialTheme.typography.bodyMedium,
@@ -2709,12 +2734,32 @@ private fun LayarProfilSaya(
                     )
                 }
 
-                Spacer(Modifier.height(24.dp))
-                BarisProfil("Nama", nama.ifBlank { "—" }) { ubahNama = true }
-                BarisProfil("Tentang", tentang.ifBlank { "Tersedia" }) { ubahTentang = true }
-                BarisProfil("Nomor telepon", nomorRapi(nomor), bisaUbah = false) {}
+                Spacer(Modifier.height(20.dp))
+                // Rancangan layar 06: satu kartu berisi tiga baris menu,
+                // bukan daftar label-nilai. Nama & tentang tetap bisa
+                // diubah (lewat pensil di atas dan baris "Info").
+                KartuSetelan {
+                    BarisMenuProfil(
+                        ikon = { Icon(Icons.Filled.Info, contentDescription = null, tint = W_Langit, modifier = Modifier.size(20.dp)) },
+                        judul = "Info",
+                        subjudul = tentang.ifBlank { "tentang saya" },
+                        onClick = { ubahTentang = true },
+                    )
+                    BarisMenuProfil(
+                        ikon = { Icon(IkonTautan, contentDescription = null, tint = W_Langit, modifier = Modifier.size(20.dp)) },
+                        judul = "Tautan",
+                        subjudul = "Akun media sosial",
+                        onClick = { belumDidukung(ctx, "Akun media sosial") },
+                    )
+                    BarisMenuProfil(
+                        ikon = { Icon(IkonGambar, contentDescription = null, tint = W_Langit, modifier = Modifier.size(20.dp)) },
+                        judul = "Foto profil",
+                        subjudul = "Ubah foto profil",
+                        onClick = { belumDidukung(ctx, "Ganti foto profil") },
+                    )
+                }
                 Text(
-                    "Nama dan tentang bisa diubah dari sini. Nomor telepon tidak bisa diubah dari perangkat tertaut.",
+                    "Nomor telepon tidak bisa diubah dari perangkat tertaut.",
                     style = MaterialTheme.typography.bodySmall,
                     color = W_TeksRedup,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -2743,30 +2788,39 @@ private fun LayarProfilSaya(
     }
 }
 
-/** Satu baris label+nilai di layar Profil, dengan ikon ubah bila bisa. */
+/** Satu baris menu di layar Profil: ikon, judul + subjudul, chevron. */
 @Composable
-private fun BarisProfil(label: String, nilai: String, bisaUbah: Boolean = true, onKlik: () -> Unit) {
-    Surface(
-        color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+private fun BarisMenuProfil(
+    ikon: @Composable () -> Unit,
+    judul: String,
+    subjudul: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .then(if (bisaUbah) Modifier.clickable(onClick = onKlik) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelSmall, color = W_TeksRedup)
-                Text(nilai, style = MaterialTheme.typography.bodyLarge, color = W_Teks)
-            }
-            if (bisaUbah) {
-                Icon(Icons.Filled.Edit, contentDescription = "Ubah $label", tint = W_Langit, modifier = Modifier.size(18.dp))
-            }
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { ikon() }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(judul, style = MaterialTheme.typography.bodyLarge, color = W_Teks, fontWeight = FontWeight.SemiBold)
+            Text(subjudul, style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
         }
+        Icon(
+            Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = W_TeksRedup,
+            modifier = Modifier.size(20.dp),
+        )
     }
+}
+
+/** Jujur ke pengguna: fitur ini memang belum ada di bridge. */
+private fun belumDidukung(ctx: android.content.Context, fitur: String) {
+    android.widget.Toast.makeText(ctx, "$fitur belum didukung", android.widget.Toast.LENGTH_SHORT).show()
 }
 
 /** Kepala seksi kecil di layar setelan, seperti WhatsApp. */
@@ -3902,6 +3956,44 @@ private fun TabPanggilan(
     }
 
     Column(modifier.fillMaxSize()) {
+        // Rancangan layar 04: baris "Buat panggilan" paling atas. VoIP belum
+        // ada di bridge, jadi ketukan menjelaskan itu alih-alih diam.
+        val ctx = LocalContext.current
+        Surface(
+            color = W_KacaNaik,
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, W_KacaTepi),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .clickable { belumDidukung(ctx, "Menelepon") },
+        ) {
+            Row(
+                Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(W_Langit),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(IkonTeleponTambah, contentDescription = null, tint = W_LangitTua, modifier = Modifier.size(22.dp))
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Text(
+                        "Buat panggilan",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = W_Teks,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "Pilih kontak untuk menelepon",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksKedua,
+                    )
+                }
+            }
+        }
+
         Row(
             Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -5559,8 +5651,19 @@ private fun KepalaPercakapan(
         IconButton(onClick = onTutup) {
             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
         }
-        Box(Modifier.clip(CircleShape).clickable(onClick = onInfo)) {
+        Box(Modifier.clickable(onClick = onInfo)) {
             Avatar(nama = judul, jid = jid, ukuran = 40.dp, foto = foto)
+            // Titik "online" di sudut avatar, seperti rancangan layar 02.
+            if (online && mengetik == null) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(11.dp)
+                        .clip(CircleShape)
+                        .background(W_OnLine)
+                        .border(2.dp, W_KacaNaik, CircleShape),
+                )
+            }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f).clickable(onClick = onInfo)) {
@@ -5586,7 +5689,7 @@ private fun KepalaPercakapan(
                 // "terakhir dilihat …"; kita hanya tahu yang pertama.
                 val status = when {
                     mengetik != null -> if (mengetik.isEmpty()) "sedang mengetik…" else "$mengetik sedang mengetik…"
-                    online -> "online"
+                    online -> "Online"
                     grup -> "grup"
                     else -> ""
                 }
@@ -5594,7 +5697,11 @@ private fun KepalaPercakapan(
                     Text(
                         status,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (mengetik != null || online) W_Langit else W_TeksKedua,
+                        color = when {
+                            mengetik != null -> W_Langit
+                            online -> W_OnLine
+                            else -> W_TeksKedua
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -9171,41 +9278,65 @@ private fun LembarInfoGrup(
                     }
                     Text("Info grup", style = MaterialTheme.typography.titleLarge, color = W_Teks)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(nama = info.nama, jid = info.jid, ukuran = 54.dp)
-                    Spacer(Modifier.width(14.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            info.nama.ifEmpty { "Grup" },
-                            style = MaterialTheme.typography.titleMedium,
-                            color = W_Teks,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            "${info.jumlah} anggota" +
-                                if (info.hanyaAdmin) " • hanya admin yang bisa kirim" else "",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = W_TeksKedua,
-                        )
+                // Kepala seperti rancangan layar 07: avatar besar di tengah
+                // dengan lencana kamera, nama, lalu "Grup · N anggota".
+                val ctxGrup = LocalContext.current
+                Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(104.dp)) {
+                        Avatar(nama = info.nama, jid = info.jid, ukuran = 104.dp)
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .size(32.dp)
+                                .clip(CircleShape)
+                                .background(W_Langit)
+                                .clickable { belumDidukung(ctxGrup, "Ganti foto grup") },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(IkonKamera, contentDescription = "Ganti foto grup", tint = W_LangitTua, modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    info.nama.ifEmpty { "Grup" },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = W_Teks,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    "Grup · ${info.jumlah} anggota" +
+                        if (info.hanyaAdmin) " · hanya admin yang bisa kirim" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksKedua,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
-                // Tindakan cepat. Panggilan suara/video belum didukung
-                // perangkat tertaut, jadi sengaja tidak ditampilkan
-                // daripada menaruh tombol yang tidak bekerja.
+                // Empat tombol aksi seperti rancangan. Panggilan suara/video
+                // belum ada di bridge, jadi ketukannya menjelaskan itu.
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TombolAksiGrup(Icons.Filled.Search, "Cari", Modifier.weight(1f), onCari)
+                    TombolAksiGrup(IkonTelepon, "Panggilan", Modifier.weight(1f)) {
+                        belumDidukung(ctxGrup, "Panggilan grup")
+                    }
+                    TombolAksiGrup(IkonVideo, "Video", Modifier.weight(1f)) {
+                        belumDidukung(ctxGrup, "Panggilan video grup")
+                    }
                     if (info.sayaAdmin) {
                         TombolAksiGrup(Icons.Filled.Add, "Tambah", Modifier.weight(1f)) { tambahAnggota = true }
                     }
+                    TombolAksiGrup(Icons.Filled.Search, "Cari", Modifier.weight(1f), onCari)
                 }
 
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(4.dp))
 
             // Deskripsi grup.
             Surface(
@@ -9218,8 +9349,9 @@ private fun LembarInfoGrup(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "Deskripsi",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = W_TeksKedua,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = W_Teks,
+                            fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                         )
                         if (info.sayaAdmin) {
@@ -9235,7 +9367,7 @@ private fun LembarInfoGrup(
                     }
                     Text(
                         info.deskripsi.ifEmpty { "Belum ada deskripsi" },
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (info.deskripsi.isEmpty()) W_TeksRedup else W_Teks,
                     )
                 }
