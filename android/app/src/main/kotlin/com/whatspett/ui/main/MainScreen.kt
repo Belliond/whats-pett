@@ -692,7 +692,7 @@ private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int, gelap: Boo
     val selubung = if (gelap) {
         intArrayOf(0xA60A101C.toInt(), 0x7A0A101C, 0x730A101C, 0x990A101C.toInt())
     } else {
-        intArrayOf(0xF2FFFFFF.toInt(), 0xD9FFFFFF.toInt(), 0x94FFFFFF.toInt(), 0xA6FFFFFF.toInt())
+        intArrayOf(0xD9FFFFFF.toInt(), 0x99FFFFFF.toInt(), 0x59FFFFFF, 0x73FFFFFF)
     }
     c.drawRect(
         0f, 0f, w.toFloat(), h.toFloat(),
