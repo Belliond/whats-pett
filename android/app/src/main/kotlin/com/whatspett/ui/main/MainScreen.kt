@@ -1444,7 +1444,8 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                 .offset(x = (lebar + jarak) * posisi.coerceIn(0f, (n - 1).toFloat()))
                 .width(lebar)
                 .height(tinggi)
-                .background(W_Pil, RoundedCornerShape(14.dp)),
+                // Rancangan memakai pil KAPSUL penuh, bukan sudut 14dp.
+                .background(W_Pil, RoundedCornerShape(50)),
         )
         val dekat = kotlin.math.round(posisi).toInt().coerceIn(0, n - 1)
         Row(
@@ -1455,7 +1456,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                 val hidup = i == dekat
                 Surface(
                     onClick = { onPilih(t.ordinal) },
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(50),
                     color = Color.Transparent,
                     contentColor = if (hidup) W_Teks else W_OnLatar,
                     border = null,
@@ -1466,17 +1467,20 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Rancangan: ikon pil aktif berwarna aksen.
+                        // Rancangan memakai IKON BERGARIS di atas lanskap,
+                        // dan ikon pil aktif sewarna tulisannya (navy).
                         Icon(
                             when (t) {
-                                Tab.CHAT -> IkonChat
+                                Tab.CHAT -> IkonChatGaris
                                 Tab.KONTAK -> Icons.Filled.Person
                                 Tab.SALURAN -> Icons.Filled.Share
-                                Tab.STATUS -> Icons.Filled.CheckCircle
-                                Tab.PANGGL -> Icons.Filled.Phone
+                                // Rancangan: lingkaran berisi centang jadi
+                                // padat saat pilnya aktif, bergaris saat tidak.
+                                Tab.STATUS -> if (hidup) Icons.Filled.CheckCircle else IkonCekGaris
+                                Tab.PANGGL -> IkonTeleponGaris
                             },
                             contentDescription = null,
-                            tint = if (hidup) W_Langit else W_OnLatar,
+                            tint = if (hidup) W_Teks else W_OnLatar,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(5.dp))
@@ -2269,7 +2273,9 @@ private fun DaftarChat(
                     Surface(
                         onClick = { onSaring(i) },
                         shape = CircleShape,
-                        color = if (hidup) W_KacaNaik else Color.Transparent,
+                        // Rancangan: pil non-aktif pun berisi kaca tipis,
+                        // bukan hanya garis tepi.
+                        color = if (hidup) W_KacaNaik else W_OnLatar.copy(alpha = 0.16f),
                         contentColor = if (hidup) W_Teks else W_OnLatar,
                         border = if (hidup) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),
                     ) {

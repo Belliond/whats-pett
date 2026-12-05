@@ -349,10 +349,7 @@ internal fun TabStatus(
             status = k.status.filter { !it.dariSaya },
             saluran = k.saluran,
             galatSaluran = k.galatSaluran,
-            namaSaya = k.profil?.nama?.ifEmpty { "Saya" } ?: "Saya",
-            fotoSaya = k.profil?.fotoBerkas ?: "",
             statusSaya = statusSaya,
-            fotoOrang = fotoOrang,
             onBuatStatus = {
                 val s = saya.firstOrNull()
                 if (s == null) buat = true else {

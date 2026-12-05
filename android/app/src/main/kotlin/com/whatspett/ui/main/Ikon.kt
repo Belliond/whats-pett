@@ -88,6 +88,30 @@ val IkonTeleponTambah: ImageVector by lazy {
     ikon("M20 15.5c-1.25 0-2.45-.2-3.57-.57-.35-.11-.74-.03-1.02.24l-2.2 2.2c-2.83-1.44-5.15-3.75-6.59-6.59l2.2-2.21c.28-.26.36-.65.25-1C8.7 6.45 8.5 5.25 8.5 4c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.5c0-.55-.45-1-1-1zM21 6h-3V3h-2v3h-3v2h3v3h2V8h3z")
 }
 
+/**
+ * Gelembung obrolan BERGARIS (chat_bubble_outline) untuk pil tab "Chat".
+ * Rancangan memakai versi bergaris; versi padat [IkonChat] terbaca
+ * sebagai kotak penuh di ukuran 16dp.
+ */
+val IkonChatGaris: ImageVector by lazy {
+    ikon("M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm0 14H6l-2 2V4h16v12z")
+}
+
+/** Centang dalam lingkaran bergaris (check_circle_outline) untuk pil "Status". */
+val IkonCekGaris: ImageVector by lazy {
+    ikon("M16.59 7.58L10 14.17l-3.59-3.58L5 12l5 5 8-8zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z")
+}
+
+/** Telepon bergaris (phone outline) untuk pil "Panggilan". */
+val IkonTeleponGaris: ImageVector by lazy {
+    ikon("M6.54 5c.06.89.21 1.76.45 2.59l-1.2 1.2c-.41-1.2-.67-2.47-.76-3.79h1.51m9.86 12.02c.85.24 1.72.39 2.6.45v1.49c-1.32-.09-2.59-.35-3.8-.75l1.2-1.19M7.5 3H4c-.55 0-1 .45-1 1 0 9.39 7.61 17 17 17 .55 0 1-.45 1-1v-3.49c0-.55-.45-1-1-1-1.24 0-2.45-.2-3.57-.57-.1-.04-.21-.05-.31-.05-.26 0-.51.1-.71.29l-2.2 2.2c-2.83-1.44-5.15-3.75-6.59-6.59l2.2-2.2c.28-.28.36-.67.25-1.02C8.7 5.45 8.5 4.25 8.5 3c0-.55-.45-1-1-1z")
+}
+
+/** Kompas (explore) untuk baris "Temukan saluran". */
+val IkonJelajah: ImageVector by lazy {
+    ikon("M12 10.9c-.61 0-1.1.49-1.1 1.1s.49 1.1 1.1 1.1c.61 0 1.1-.49 1.1-1.1s-.49-1.1-1.1-1.1zM12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm2.19 12.19L6 18l3.81-8.19L18 6l-3.81 8.19z")
+}
+
 /** Kamera video (videocam) untuk tombol jenis panggilan. */
 val IkonVideo: ImageVector by lazy {
     ikon("M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z")

@@ -5,22 +5,28 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
@@ -31,7 +37,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -46,39 +51,42 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.whatspett.R
 import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Saluran
-import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.main.AVATAR_ABU_GELAP
 import com.whatspett.ui.main.AVATAR_ABU_TERANG
-import com.whatspett.ui.main.AvatarSiluet
-import com.whatspett.ui.main.IkonKamera
+import com.whatspett.ui.main.IkonJelajah
+import com.whatspett.ui.theme.W_Kaca
 import com.whatspett.ui.theme.W_KacaNaik
+import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
-import com.whatspett.ui.theme.W_Garis
-import com.whatspett.ui.theme.W_Teks
+import com.whatspett.ui.theme.W_LangitTua
 import com.whatspett.ui.theme.W_OnLatar
 import com.whatspett.ui.theme.W_OnLatarRedup
+import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
-import com.whatspett.ui.theme.W_TeksRedup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+/** Lebar & tinggi kartu status, seperti tumpukan cerita di rancangan. */
+private val LEBAR_KARTU = 112.dp
+private val TINGGI_KARTU = 196.dp
+
 /**
- * Layar "Pembaruan": kartu "Status saya" + daftar "Pembaruan terkini"
- * tegak seperti rancangan, lalu daftar Saluran.
+ * Layar "Pembaruan" seperti rancangan: judul, KORSEL kartu cerita
+ * mendatar (kartu "Status saya" paling depan), lalu daftar Saluran.
  */
 @Composable
 fun Pembaruan(
     status: List<Pesan>,
     saluran: List<Saluran>,
     galatSaluran: String,
-    namaSaya: String,
-    fotoSaya: String,
     onBuatStatus: () -> Unit,
     onBukaStatus: (List<Pesan>, Int) -> Unit,
     onIkutiSaluran: (String) -> Unit,
@@ -88,9 +96,8 @@ fun Pembaruan(
     onMenu: () -> Unit = {},
     belumDibacaSaluran: Map<String, Int> = emptyMap(),
     statusSaya: List<Pesan> = emptyList(),
-    fotoOrang: Map<String, String> = emptyMap(),
 ) {
-    // kelompok per pengirim; yang belum dilihat tampil lebih dulu.
+    // Kelompok per pengirim; yang belum dilihat tampil lebih dulu.
     val kelompok = remember(status) { kelompokkan(status) }
     // Status sendiri tidak pernah masuk daftar "orang lain".
     val milikSendiri = remember(statusSaya) { statusSaya.sortedBy { it.waktu } }
@@ -101,39 +108,30 @@ fun Pembaruan(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(bottom = 110.dp),
         ) {
-            item(key = "status-saya") {
-                BarisStatusSaya(
-                    nama = namaSaya,
-                    foto = fotoSaya,
-                    ada = milikSendiri.isNotEmpty(),
-                    onKlik = onBuatStatus,
-                )
-            }
-
-            item(key = "kepala-terkini") {
+            item(key = "judul") {
                 Text(
                     "Pembaruan",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
                     color = W_OnLatar,
-                    modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 6.dp),
+                    modifier = Modifier.padding(start = 20.dp, top = 14.dp, bottom = 12.dp),
                 )
             }
 
-            if (kelompok.isEmpty()) {
-                item(key = "kosong-terkini") {
-                    Text(
-                        "Belum ada pembaruan dari kontak.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = W_OnLatarRedup,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    )
-                }
-            } else {
-                items(kelompok, key = { it.jid }) { g ->
-                    BarisStatus(g, fotoOrang[g.jid] ?: fotoOrang[g.nama].orEmpty()) {
-                        // Mulai dari status pertama yang belum dilihat.
-                        onBukaStatus(g.daftar, g.daftar.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
+            item(key = "kartu") {
+                LazyRow(
+                    Modifier.fillMaxWidth().height(TINGGI_KARTU),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    item(key = "saya") {
+                        KartuSaya(milikSendiri.lastOrNull(), onBuatStatus)
+                    }
+                    items(kelompok, key = { it.jid }) { g ->
+                        KartuStatus(g) {
+                            // Mulai dari status pertama yang belum dilihat.
+                            onBukaStatus(g.daftar, g.daftar.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
+                        }
                     }
                 }
             }
@@ -149,12 +147,6 @@ fun Pembaruan(
                         fontWeight = FontWeight.Bold,
                         color = W_OnLatar,
                         modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        "Ikuti",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = W_OnLatar,
-                        modifier = Modifier.clickable { ikut = true }.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                     IconButton(onClick = onSegarkanSaluran) {
                         Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang saluran", tint = W_OnLatar)
@@ -187,6 +179,12 @@ fun Pembaruan(
                     BarisSaluran(s, belumDibacaSaluran[s.jid] ?: 0)
                 }
             }
+
+            // "Temukan saluran": jalan masuk mengikuti saluran lewat tautan
+            // undangan (rancangan menaruhnya di ujung daftar Saluran).
+            item(key = "temukan-saluran") {
+                BarisTemukanSaluran { ikut = true }
+            }
         }
 
         // Tombol kamera: jalan pintas membuat status, seperti rancangan
@@ -201,7 +199,12 @@ fun Pembaruan(
                 .clickable(onClick = onBuatStatus),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(IkonKamera, contentDescription = "Buat status", tint = W_Teks, modifier = Modifier.size(26.dp))
+            Icon(
+                com.whatspett.ui.main.IkonKamera,
+                contentDescription = "Buat status",
+                tint = W_Teks,
+                modifier = Modifier.size(26.dp),
+            )
         }
     }
 
@@ -247,83 +250,148 @@ private fun sejak(waktu: Long): String {
     }
 }
 
-// ---------------- Baris status ----------------
+// ---------------- Kartu cerita ----------------
 
+/**
+ * Benar bila status ini punya berkas gambar yang bisa dipakai sampul.
+ *
+ * ponytail: video/gif juga dihitung, tapi bingkainya diambil lewat
+ * MediaMetadataRetriever (lihat [dekodeSampul]).
+ */
+private fun adaSampul(jenis: String, berkas: String): Boolean =
+    berkas.isNotEmpty() &&
+        (jenis == "gambar" || jenis == "video" || jenis == "ptv" || jenis == "gif")
+
+/** Sampul kartu: gambar langsung, video lewat satu bingkai pertama. */
+private fun dekodeSampul(ctx: Context, jenis: String, berkas: String): ImageBitmap? =
+    if (jenis == "gambar") dekodeGambar(ctx, berkas, 480) else dekodeVideo(berkas)
+
+private fun dekodeVideo(berkas: String): ImageBitmap? {
+    val r = android.media.MediaMetadataRetriever()
+    return runCatching {
+        r.setDataSource(berkas)
+        r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    }.getOrNull()?.let { bmp ->
+        val sisi = maxOf(bmp.width, bmp.height)
+        val pas = if (sisi > 480) {
+            android.graphics.Bitmap.createScaledBitmap(bmp, bmp.width * 480 / sisi, bmp.height * 480 / sisi, true)
+                .also { if (it !== bmp) bmp.recycle() }
+        } else {
+            bmp
+        }
+        pas.asImageBitmap()
+    }.also { r.release() }
+}
+
+/** Bingkai kartu: gambar sampul + selubung gelap supaya teks terbaca. */
 @Composable
-private fun BarisStatusSaya(nama: String, foto: String, ada: Boolean, onKlik: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+private fun BingkaiKartu(
+    berkas: String,
+    jenis: String,
+    baru: Boolean,
+    onKlik: () -> Unit,
+    isi: @Composable BoxScope.() -> Unit,
+) {
+    val ctx = LocalContext.current
+    val bmp by produceState<ImageBitmap?>(null, berkas) {
+        value = if (adaSampul(jenis, berkas)) {
+            withContext(Dispatchers.IO) { dekodeSampul(ctx, jenis, berkas) }
+        } else {
+            null
+        }
+    }
+    Box(
+        Modifier.width(LEBAR_KARTU).height(TINGGI_KARTU)
             .clip(RoundedCornerShape(18.dp))
-            .background(W_KacaNaik)
-            .clickable(onClick = onKlik)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .background(Brush.linearGradient(listOf(AVATAR_ABU_TERANG, AVATAR_ABU_GELAP)))
+            .border(1.dp, if (baru) W_Langit else W_KacaTepi, RoundedCornerShape(18.dp))
+            .clickable(onClick = onKlik),
     ) {
-        Box {
-            Avatar(nama.ifBlank { "Saya" }, nama, foto, 54.dp)
+        bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        Box(
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x80000000)))),
+        )
+        isi()
+    }
+}
+
+/** Kartu paling depan: status sendiri, seperti rancangan. */
+@Composable
+private fun KartuSaya(terakhir: Pesan?, onKlik: () -> Unit) {
+    val gambar = terakhir?.mediaBerkas.orEmpty()
+    val jenis = terakhir?.jenis.orEmpty()
+    BingkaiKartu(gambar, jenis, baru = false, onKlik = onKlik) {
+        // Belum ada status bergambar: pakai lanskap bawaan.
+        if (!adaSampul(jenis, gambar)) {
+            Image(
+                painterResource(R.drawable.latar),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Column(
+            Modifier.align(Alignment.Center).padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Box(
-                Modifier.align(Alignment.BottomEnd).size(20.dp)
-                    .clip(CircleShape).background(W_Langit),
+                Modifier.size(38.dp).clip(CircleShape).background(W_KacaNaik),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                Icon(Icons.Filled.Add, contentDescription = null, tint = W_Teks, modifier = Modifier.size(22.dp))
             }
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+            Spacer(Modifier.height(8.dp))
             Text(
                 "Status saya",
-                style = MaterialTheme.typography.titleSmall,
-                color = W_Teks,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
+                color = Color.White,
+                textAlign = TextAlign.Center,
             )
             Text(
-                if (ada) "Ketuk untuk melihat status" else "Ketuk untuk menambahkan status",
-                style = MaterialTheme.typography.bodySmall,
-                color = W_TeksKedua,
+                if (terakhir != null) "Ketuk untuk melihat status" else "Ketuk untuk menambah status",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xE0FFFFFF),
+                textAlign = TextAlign.Center,
             )
         }
     }
 }
 
+/** Kartu satu kontak: sampul + nama + waktu di bawah, seperti rancangan. */
 @Composable
-private fun BarisStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
-    // Foto profil dulu selalu kosong karena kolomnya diisi "". Kalau
-    // kontaknya belum punya foto tersimpan, minta unduhkan sekali —
-    // hasilnya mengalir balik lewat k.fotoOrang.
-    LaunchedEffect(g.jid, foto) {
-        if (foto.isEmpty() && g.jid.isNotBlank() && !g.jid.endsWith("@broadcast")) {
-            Whatspett.muatFotoOrang(g.jid)
+private fun KartuStatus(g: Kelompok, onKlik: () -> Unit) {
+    val p = g.daftar.last()
+    BingkaiKartu(p.mediaBerkas, p.jenis, baru = g.baru, onKlik = onKlik) {
+        // Status teks tanpa gambar: tulis isinya di tengah supaya
+        // kartunya tidak tampak kosong.
+        if (!adaSampul(p.jenis, p.mediaBerkas) && p.teks.isNotBlank()) {
+            Text(
+                p.teks,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 5,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.Center).padding(horizontal = 10.dp),
+            )
         }
-    }
-    Row(
-        Modifier.fillMaxWidth().clickable(onClick = onKlik).padding(horizontal = 18.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // Cincin status: biru aksen kalau masih ada yang belum dilihat,
-        // pucat setelah semuanya dilihat — seperti rancangan.
-        Box(
-            Modifier.size(58.dp).clip(CircleShape)
-                .background(if (g.baru) W_Langit else W_Garis)
-                .padding(3.dp),
-        ) {
-            Avatar(g.nama, g.jid, foto, 52.dp)
-        }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
             Text(
                 g.nama,
-                style = MaterialTheme.typography.bodyLarge,
-                color = W_Teks,
-                maxLines = 1,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                sejak(g.daftar.last().waktu),
-                style = MaterialTheme.typography.bodySmall,
-                color = W_TeksKedua,
+                sejak(p.waktu),
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xE0FFFFFF),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -364,6 +432,28 @@ private fun BarisSaluran(s: Saluran, belum: Int) {
 }
 
 @Composable
+private fun BarisTemukanSaluran(onKlik: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(W_Kaca)
+            .clickable(onClick = onKlik)
+            .padding(horizontal = 14.dp, vertical = 13.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(IkonJelajah, contentDescription = null, tint = W_Teks, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(14.dp))
+        Text(
+            "Temukan saluran",
+            style = MaterialTheme.typography.bodyLarge,
+            color = W_Teks,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = W_TeksKedua)
+    }
+}
+
+@Composable
 private fun Lencana(n: Int) {
     Box(
         Modifier.background(W_Langit, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
@@ -372,7 +462,7 @@ private fun Lencana(n: Int) {
         Text(
             if (n > 99) "99+" else "$n",
             style = MaterialTheme.typography.labelSmall,
-            color = com.whatspett.ui.theme.W_LangitTua,
+            color = W_LangitTua,
             fontWeight = FontWeight.Bold,
         )
     }
@@ -404,7 +494,7 @@ private fun DialogIkuti(onTutup: () -> Unit, onSimpan: (String) -> Unit) {
 // Avatar privat MainScreen tidak bisa dipakai dari paket lain, jadi
 // versi kecil ini berdiri sendiri: siluet bawaan + foto bila terbaca.
 @Composable
-private fun Avatar(nama: String, kunci: String, foto: String, ukuran: Dp) {
+private fun Avatar(nama: String, kunci: String, foto: String, ukuran: androidx.compose.ui.unit.Dp) {
     val ctx = LocalContext.current
     val bmp by produceState<ImageBitmap?>(null, foto) {
         value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) { dekodeGambar(ctx, foto, 200) }
@@ -418,7 +508,7 @@ private fun Avatar(nama: String, kunci: String, foto: String, ukuran: Dp) {
         if (g != null) {
             Image(g, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         } else {
-            AvatarSiluet(grup = false)
+            com.whatspett.ui.main.AvatarSiluet(grup = false)
         }
     }
 }
