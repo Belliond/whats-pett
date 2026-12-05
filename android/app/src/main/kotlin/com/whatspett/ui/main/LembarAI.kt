@@ -242,7 +242,7 @@ internal fun RingkasAsistenAI(ai: SetelanAsistenAI, onKetuk: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onKetuk)
-            .padding(vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

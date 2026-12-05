@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,23 +44,25 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.whatspett.ui.theme.Aksen
 import com.whatspett.ui.theme.ModeTema
 import com.whatspett.ui.theme.Tampilan
 import com.whatspett.ui.theme.TersimpanTampilan
-import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
+import com.whatspett.ui.theme.W_LangitTua
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
 
 /**
- * Layar "Tampilan": pilih tema (Terang/Gelap/Sistem), warna aksen,
- * ukuran teks, dan wallpaper. Setiap perubahan langsung berlaku dan
- * disimpan, jadi tidak ada tombol "Simpan" yang bisa terlupa.
+ * Layar "Tampilan", mengikuti rancangan: tiga kartu pratinjau tema, lalu
+ * satu kartu berisi baris "Warna aksen / Wallpaper / Ukuran teks" dengan
+ * nilai sebagai subjudul dan chevron. Setiap perubahan langsung berlaku
+ * dan tersimpan, jadi tidak ada tombol "Simpan" yang bisa terlupa.
  */
 @Composable
 internal fun LayarTampilan(onTutup: () -> Unit) {
@@ -69,8 +70,10 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
     BackHandler(enabled = true) { onTutup() }
     // Baris mana yang sedang dibuka (kosong = semua tertutup).
     var buka by remember { mutableStateOf("") }
+    val aksen = Aksen[Tampilan.aksen.coerceIn(Aksen.indices)]
 
-    Surface(color = W_Padat_alpha(), modifier = Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
+        Latar()
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(
                 WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -83,11 +86,16 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
                 IconButton(onClick = onTutup) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
                 }
-                Text("Tampilan", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+                Text(
+                    "Tampilan",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = W_Teks,
+                    fontWeight = FontWeight.Bold,
+                )
             }
 
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Judul("Tema")
+                Spacer(Modifier.height(10.dp))
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -104,89 +112,97 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
                     }
                 }
 
-                Judul("Warna aksen")
-                BarisNilai(
-                    judul = "Warna aksen",
-                    nilai = Aksen[Tampilan.aksen.coerceIn(Aksen.indices)].nama,
-                    terbuka = buka == "aksen",
-                    ikon = { KotakWarna(Aksen[Tampilan.aksen.coerceIn(Aksen.indices)].terang) },
-                ) {
-                    buka = if (buka == "aksen") "" else "aksen"
-                }
-                if (buka == "aksen") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                Spacer(Modifier.height(18.dp))
+
+                KartuSetelan {
+                    BarisNilai(
+                        judul = "Warna aksen",
+                        nilai = aksen.nama,
+                        terbuka = buka == "aksen",
+                        ikon = { KotakWarna(aksen.terang) },
                     ) {
-                        Aksen.forEachIndexed { i, a ->
-                            LingkaranAksen(a.nama, a.terang, Tampilan.aksen == i) {
-                                Tampilan.aksen = i
+                        buka = if (buka == "aksen") "" else "aksen"
+                    }
+                    if (buka == "aksen") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Aksen.forEachIndexed { i, a ->
+                                LingkaranAksen(a.nama, a.terang, Tampilan.aksen == i) {
+                                    Tampilan.aksen = i
+                                    TersimpanTampilan.simpan(ctx)
+                                }
+                            }
+                        }
+                    }
+
+                    BarisNilai(
+                        judul = "Wallpaper",
+                        nilai = if (Tampilan.polos) "Polos" else "Ubah wallpaper chat",
+                        terbuka = buka == "wallpaper",
+                        ikon = { Icon(IkonGambar, contentDescription = null, tint = W_Langit, modifier = Modifier.size(20.dp)) },
+                    ) {
+                        buka = if (buka == "wallpaper") "" else "wallpaper"
+                    }
+                    if (buka == "wallpaper") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            PilihanKotak("Lanskap", !Tampilan.polos, Modifier.weight(1f)) {
+                                Tampilan.polos = false
                                 TersimpanTampilan.simpan(ctx)
+                            }
+                            PilihanKotak("Polos", Tampilan.polos, Modifier.weight(1f)) {
+                                Tampilan.polos = true
+                                TersimpanTampilan.simpan(ctx)
+                            }
+                        }
+                    }
+
+                    BarisNilai(
+                        judul = "Ukuran teks",
+                        nilai = listOf("Kecil", "Sedang", "Besar")[Tampilan.ukuranTeks.coerceIn(0, 2)],
+                        terbuka = buka == "teks",
+                        ikon = {
+                            Text(
+                                "Aa",
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = W_Langit,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        },
+                    ) {
+                        buka = if (buka == "teks") "" else "teks"
+                    }
+                    if (buka == "teks") {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            listOf("Kecil", "Sedang", "Besar").forEachIndexed { i, label ->
+                                PilihanKotak(label, Tampilan.ukuranTeks == i, Modifier.weight(1f)) {
+                                    Tampilan.ukuranTeks = i
+                                    TersimpanTampilan.simpan(ctx)
+                                }
                             }
                         }
                     }
                 }
 
-                Judul("Wallpaper")
-                BarisNilai(
-                    judul = "Wallpaper",
-                    nilai = if (Tampilan.polos) "Polos" else "Lanskap",
-                    terbuka = buka == "wallpaper",
-                    ikon = { KotakWarna(Aksen[Tampilan.aksen.coerceIn(Aksen.indices)].terang) },
-                ) {
-                    buka = if (buka == "wallpaper") "" else "wallpaper"
-                }
-                if (buka == "wallpaper") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        PilihanKotak("Lanskap", !Tampilan.polos, Modifier.weight(1f)) {
-                            Tampilan.polos = false
-                            TersimpanTampilan.simpan(ctx)
-                        }
-                        PilihanKotak("Polos", Tampilan.polos, Modifier.weight(1f)) {
-                            Tampilan.polos = true
-                            TersimpanTampilan.simpan(ctx)
-                        }
-                    }
-                }
-
-                Judul("Ukuran teks")
-                BarisNilai(
-                    judul = "Ukuran teks",
-                    nilai = listOf("Kecil", "Sedang", "Besar")[Tampilan.ukuranTeks.coerceIn(0, 2)],
-                    terbuka = buka == "teks",
-                    ikon = { Text("Aa", style = MaterialTheme.typography.bodyLarge, color = W_Langit) },
-                ) {
-                    buka = if (buka == "teks") "" else "teks"
-                }
-                if (buka == "teks") {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        listOf("Kecil", "Sedang", "Besar").forEachIndexed { i, label ->
-                            PilihanKotak(label, Tampilan.ukuranTeks == i, Modifier.weight(1f)) {
-                                Tampilan.ukuranTeks = i
-                                TersimpanTampilan.simpan(ctx)
-                            }
-                        }
-                    }
-                }
                 Text(
-                    "Contoh: beginilah tampilan pesan di WhatsPett. Pilihanmu berlaku " +
-                        "untuk seluruh aplikasi dan tersimpan otomatis.",
+                    "Pilihanmu berlaku untuk seluruh aplikasi dan tersimpan otomatis.",
                     style = MaterialTheme.typography.bodySmall,
                     color = W_TeksRedup,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 )
             }
         }
     }
 }
 
-/** Satu baris "judul — nilai ›" di layar Tampilan, seperti rancangan. */
+/** Satu baris "judul + nilai" berikon dengan chevron, seperti rancangan. */
 @Composable
 private fun BarisNilai(
     judul: String,
@@ -195,33 +211,30 @@ private fun BarisNilai(
     ikon: @Composable () -> Unit,
     onKlik: () -> Unit,
 ) {
-    Surface(
-        color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onKlik)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onKlik)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { ikon() }
+        Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) { ikon() }
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(
                 judul,
                 style = MaterialTheme.typography.bodyLarge,
                 color = W_Teks,
-                modifier = Modifier.weight(1f).padding(start = 16.dp),
+                fontWeight = FontWeight.SemiBold,
             )
             Text(nilai, style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
-            Icon(
-                if (terbuka) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                contentDescription = null,
-                tint = W_TeksRedup,
-                modifier = Modifier.size(20.dp),
-            )
         }
+        Icon(
+            if (terbuka) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = W_TeksRedup,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
@@ -231,62 +244,68 @@ private fun KotakWarna(warna: Color) {
     Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(warna))
 }
 
-/** Warna dasar layar; sedikit lebih pekat dari kaca supaya terbaca. */
-@Composable
-private fun W_Padat_alpha(): Color =
-    com.whatspett.ui.theme.W_Padat.copy(alpha = 0.96f)
-
-@Composable
-private fun Judul(teks: String) {
-    Text(
-        teks,
-        style = MaterialTheme.typography.labelLarge,
-        color = W_Langit,
-        modifier = Modifier.padding(start = 20.dp, top = 18.dp, bottom = 8.dp),
-    )
-}
-
-/** Mini pratinjau satu mode tema: bilah atas + dua baris isi. */
+/**
+ * Kartu pratinjau satu mode tema: bilah atas + dua baris isi + lingkaran
+ * penanda di bawah. Label tema berada DI BAWAH kartu, seperti rancangan.
+ */
 @Composable
 private fun KartuTema(mode: ModeTema, dipilih: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val gelap = when (mode) {
         ModeTema.TERANG -> false
         ModeTema.GELAP -> true
-        ModeTema.SISTEM -> androidx.compose.foundation.isSystemInDarkTheme()
+        ModeTema.SISTEM -> isSystemInDarkTheme()
     }
-    val dasar = if (gelap) Color(0xFF141C2C) else Color(0xFFF3F6FB)
-    val atas = if (gelap) Color(0xFF243049) else Color(0xFFDCE6F4)
-    val isi = if (gelap) Color(0xFF3A4763) else Color(0xFFC4D3E8)
-    val tepi = if (dipilih) W_Langit else W_KacaTepi
+    val dasar = if (gelap) Color(0xFF1B2438) else Color(0xFFEFF4FC)
+    val atas = if (gelap) Color(0xFF2A3651) else Color(0xFFD7E3F6)
+    val isi = if (gelap) Color(0xFF3C4A67) else Color(0xFFC2D2EA)
 
-    Column(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (dipilih) W_KacaNaik else Color.Transparent)
-            .border(if (dipilih) 2.dp else 1.dp, tepi, RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.fillMaxWidth().height(58.dp)
-                .clip(RoundedCornerShape(8.dp)).background(dasar),
+            Modifier
+                .fillMaxWidth()
+                .height(96.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(dasar)
+                .border(
+                    if (dipilih) 2.dp else 1.dp,
+                    if (dipilih) W_Langit else W_KacaTepi,
+                    RoundedCornerShape(16.dp),
+                )
+                .clickable(onClick = onClick),
         ) {
-            Box(Modifier.fillMaxWidth().height(14.dp).background(atas))
-            Column(Modifier.padding(top = 20.dp, start = 6.dp, end = 6.dp)) {
-                Box(Modifier.fillMaxWidth(0.75f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(isi))
-                Spacer(Modifier.height(5.dp))
-                Box(Modifier.fillMaxWidth(0.5f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(isi))
+            Box(Modifier.fillMaxWidth().height(16.dp).background(atas))
+            Column(Modifier.padding(top = 26.dp, start = 9.dp, end = 9.dp)) {
+                Box(Modifier.fillMaxWidth(0.8f).height(7.dp).clip(RoundedCornerShape(4.dp)).background(isi))
+                Spacer(Modifier.height(6.dp))
+                Box(Modifier.fillMaxWidth(0.55f).height(7.dp).clip(RoundedCornerShape(4.dp)).background(isi))
+            }
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 10.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(if (dipilih) W_Langit else Color.Transparent)
+                    .border(1.5.dp, if (dipilih) W_Langit else isi, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (dipilih) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = W_LangitTua,
+                        modifier = Modifier.size(12.dp),
+                    )
+                }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(mode.label, style = MaterialTheme.typography.bodySmall, color = W_Teks, fontWeight = FontWeight.Medium)
-            if (dipilih) {
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Filled.Check, contentDescription = null, tint = W_Langit, modifier = Modifier.size(14.dp))
-            }
-        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            mode.label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = W_Teks,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -299,7 +318,7 @@ private fun LingkaranAksen(nama: String, warna: Color, dipilih: Boolean, onClick
                 .clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            if (dipilih) Icon(Icons.Filled.Check, contentDescription = nama, tint = Color(0xFF152238))
+            if (dipilih) Icon(Icons.Filled.Check, contentDescription = nama, tint = Color.White)
         }
         Spacer(Modifier.height(4.dp))
         Text(
@@ -315,7 +334,7 @@ private fun PilihanKotak(label: String, dipilih: Boolean, modifier: Modifier = M
     Box(
         modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(if (dipilih) W_KacaNaik else Color.Transparent)
+            .background(if (dipilih) W_Langit else Color.Transparent)
             .border(if (dipilih) 2.dp else 1.dp, if (dipilih) W_Langit else W_KacaTepi, RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
@@ -324,7 +343,7 @@ private fun PilihanKotak(label: String, dipilih: Boolean, modifier: Modifier = M
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (dipilih) W_Teks else W_TeksKedua,
+            color = if (dipilih) W_LangitTua else W_TeksKedua,
             fontWeight = if (dipilih) FontWeight.SemiBold else FontWeight.Normal,
         )
     }

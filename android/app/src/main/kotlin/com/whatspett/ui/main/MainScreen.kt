@@ -632,7 +632,7 @@ private fun Isi(
 
 /** Lanskap Fuji + selubung supaya teks tetap terbaca (terang atau gelap). */
 @Composable
-private fun Latar() {
+internal fun Latar() {
     val gelap = com.whatspett.ui.theme.Tampilan.gelap
     // Wallpaper "Polos" melewatkan foto dan memakai gradasi saja.
     if (com.whatspett.ui.theme.Tampilan.polos) {
@@ -2309,7 +2309,8 @@ private fun LayarSetelan(
 
     // Kaca, bukan bidang pekat: wallpaper tetap terlihat samar seperti
     // layar lain di aplikasi ini.
-    Surface(color = W_Padat.copy(alpha = 0.93f), modifier = Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
+        Latar()
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(
                 WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -2427,71 +2428,77 @@ private fun LayarSetelan(
                 }
 
                 JudulSetelan("Akun")
-                BarisSetelan(Icons.Filled.Person, "Akun", onAkun, subjudul = "Privasi, keamanan, nomor")
-                BarisSetelan(Icons.Filled.Person, "Kontak", onKontak, subjudul = "Buku telepon, tersimpan")
-                BarisSetelan(Icons.Filled.Lock, "Privasi", onPrivasi, subjudul = "Blokir, laporan, grup")
-                BarisSetelan(Icons.Filled.Star, "Pesan berbintang", onBintang, subjudul = "Pesan yang disimpan")
+                KartuSetelan {
+                    BarisSetelan(Icons.Filled.Person, "Akun", onAkun, subjudul = "Privasi, keamanan, nomor")
+                    BarisSetelan(Icons.Filled.Person, "Kontak", onKontak, subjudul = "Buku telepon, tersimpan")
+                    BarisSetelan(Icons.Filled.Lock, "Privasi", onPrivasi, subjudul = "Blokir, laporan, grup")
+                    BarisSetelan(Icons.Filled.Star, "Pesan berbintang", onBintang, subjudul = "Pesan yang disimpan")
+                }
 
                 JudulSetelan("Obrolan")
-                BarisSetelan(Icons.Filled.PlayArrow, "Saluran", onSaluran, subjudul = "Ikuti dan kelola")
-                BarisSetelan(Icons.Filled.Share, "Komunitas", onKomunitas, subjudul = "Grup dan pengumuman")
-                BarisSetelan(Icons.Filled.KeyboardArrowDown, "Unduh otomatis", subjudul = "Media yang masuk", onClick = {
-                    Whatspett.muatUnduhOtomatis()
-                    aturUnduh = true
-                })
-                RingkasAsistenAI(k.ai) {
-                    Whatspett.muatSetelanAI()
-                    aturAI = true
+                KartuSetelan {
+                    BarisSetelan(Icons.Filled.PlayArrow, "Saluran", onSaluran, subjudul = "Ikuti dan kelola")
+                    BarisSetelan(Icons.Filled.Share, "Komunitas", onKomunitas, subjudul = "Grup dan pengumuman")
+                    BarisSetelan(Icons.Filled.KeyboardArrowDown, "Unduh otomatis", subjudul = "Media yang masuk", onClick = {
+                        Whatspett.muatUnduhOtomatis()
+                        aturUnduh = true
+                    })
+                    RingkasAsistenAI(k.ai) {
+                        Whatspett.muatSetelanAI()
+                        aturAI = true
+                    }
                 }
 
                 JudulSetelan("Aplikasi")
                 val ctx = LocalContext.current
-                BarisSetelan(IkonPalet, "Tampilan", subjudul = "Tema, warna, dan wallpaper", onClick = {
-                    layarTampilan = true
-                })
-                BarisSetelan(Icons.Filled.Notifications, "Notifikasi", subjudul = "Pesan, grup, panggilan", onClick = {
-                    // Membuka setelan notifikasi sistem untuk WhatsPett.
-                    runCatching {
-                        ctx.startActivity(
-                            android.content.Intent(
-                                android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,
-                            ).apply {
-                                putExtra(
-                                    android.provider.Settings.EXTRA_APP_PACKAGE,
-                                    ctx.packageName,
-                                )
-                            },
-                        )
-                    }
-                })
-                BarisSetelan(
-                    Icons.Filled.Notifications,
-                    if (notifAktif) "Notifikasi pesan: aktif" else "Notifikasi pesan: nonaktif",
-                    onClick = onNotifikasi,
-                )
-                BarisSetelan(
-                    Icons.Filled.Lock,
-                    if (blokirTangkap) "Blokir tangkapan layar: aktif"
-                    else "Blokir tangkapan layar: nonaktif",
-                    onClick = { onBlokirTangkap(!blokirTangkap) },
-                )
-                BarisSetelan(
-                    Icons.Filled.Lock,
-                    if (kunciAplikasi) "Kunci aplikasi: aktif" else "Kunci aplikasi: nonaktif",
-                    onClick = { onKunciAplikasi(!kunciAplikasi) },
-                )
-                BarisSetelan(Icons.Filled.Info, "Penyimpanan", onPenyimpanan, subjudul = "Penggunaan data, cadangan")
-                BarisSetelan(Icons.Filled.Lock, "Token server lokal", onTokenServer, subjudul = "Asisten AI dan integrasi")
-                BarisSetelan(Icons.Filled.Refresh, "Segarkan sekarang", subjudul = "Muat ulang percakapan", onClick = {
-                    onSegarkan()
-                    onTutup()
-                })
-                BarisSetelan(
-                    Icons.AutoMirrored.Filled.ExitToApp,
-                    "Keluar",
-                    onClick = { konfirmasiKeluar = true },
-                    warna = W_Bahaya,
-                )
+                KartuSetelan {
+                    BarisSetelan(IkonPalet, "Tampilan", subjudul = "Tema, warna, dan wallpaper", onClick = {
+                        layarTampilan = true
+                    })
+                    BarisSetelan(Icons.Filled.Notifications, "Notifikasi", subjudul = "Pesan, grup, panggilan", onClick = {
+                        // Membuka setelan notifikasi sistem untuk WhatsPett.
+                        runCatching {
+                            ctx.startActivity(
+                                android.content.Intent(
+                                    android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS,
+                                ).apply {
+                                    putExtra(
+                                        android.provider.Settings.EXTRA_APP_PACKAGE,
+                                        ctx.packageName,
+                                    )
+                                },
+                            )
+                        }
+                    })
+                    BarisSetelan(
+                        Icons.Filled.Notifications,
+                        if (notifAktif) "Notifikasi pesan: aktif" else "Notifikasi pesan: nonaktif",
+                        onClick = onNotifikasi,
+                    )
+                    BarisSetelan(
+                        Icons.Filled.Lock,
+                        if (blokirTangkap) "Blokir tangkapan layar: aktif"
+                        else "Blokir tangkapan layar: nonaktif",
+                        onClick = { onBlokirTangkap(!blokirTangkap) },
+                    )
+                    BarisSetelan(
+                        Icons.Filled.Lock,
+                        if (kunciAplikasi) "Kunci aplikasi: aktif" else "Kunci aplikasi: nonaktif",
+                        onClick = { onKunciAplikasi(!kunciAplikasi) },
+                    )
+                    BarisSetelan(Icons.Filled.Info, "Penyimpanan", onPenyimpanan, subjudul = "Penggunaan data, cadangan")
+                    BarisSetelan(Icons.Filled.Lock, "Token server lokal", onTokenServer, subjudul = "Asisten AI dan integrasi")
+                    BarisSetelan(Icons.Filled.Refresh, "Segarkan sekarang", subjudul = "Muat ulang percakapan", onClick = {
+                        onSegarkan()
+                        onTutup()
+                    })
+                    BarisSetelan(
+                        Icons.AutoMirrored.Filled.ExitToApp,
+                        "Keluar",
+                        onClick = { konfirmasiKeluar = true },
+                        warna = W_Bahaya,
+                    )
+                }
             }
         }
     }
@@ -2618,7 +2625,8 @@ private fun LayarProfilSaya(
     val ctx = LocalContext.current
     BackHandler(enabled = true) { onTutup() }
 
-    Surface(color = W_Padat.copy(alpha = 0.96f), modifier = Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize()) {
+        Latar()
         Column(
             Modifier.fillMaxSize().windowInsetsPadding(
                 WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -2782,7 +2790,7 @@ private fun BarisSetelan(
 ) {
     Surface(
         color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
     ) {
         Row(
             modifier = Modifier
@@ -2806,6 +2814,19 @@ private fun BarisSetelan(
                 modifier = Modifier.size(20.dp),
             )
         }
+    }
+}
+
+/** Satu kartu berisi sekelompok baris setelan, seperti rancangan. */
+@Composable
+internal fun KartuSetelan(konten: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    Surface(
+        color = W_KacaNaik,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, W_KacaTepi),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+    ) {
+        Column(Modifier.padding(vertical = 6.dp), content = konten)
     }
 }
 
@@ -8894,7 +8915,8 @@ internal fun PilihTujuan(
         onDismissRequest = onTutup,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = W_Padat.copy(alpha = 0.97f), modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            Latar()
             Column(
                 Modifier.fillMaxSize().windowInsetsPadding(
                     WindowInsets.systemBars.union(WindowInsets.displayCutout),
@@ -9125,7 +9147,8 @@ private fun LembarInfoGrup(
         onDismissRequest = onTutup,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(color = W_Padat.copy(alpha = 0.97f), modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
+            Latar()
             Column(
                 Modifier
                     .fillMaxSize()

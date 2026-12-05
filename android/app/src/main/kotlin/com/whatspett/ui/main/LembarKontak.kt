@@ -97,10 +97,8 @@ internal fun LembarInfoKontak(
         onDismissRequest = onTutup,
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        androidx.compose.material3.Surface(
-            color = W_Padat.copy(alpha = 0.97f),
-            modifier = Modifier.fillMaxSize(),
-        ) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+            Latar()
         Column(
             Modifier
                 .fillMaxSize()
