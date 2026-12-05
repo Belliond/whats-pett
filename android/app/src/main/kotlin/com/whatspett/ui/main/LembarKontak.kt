@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
@@ -194,20 +195,39 @@ internal fun LembarInfoKontak(
                     style = MaterialTheme.typography.bodySmall,
                     color = W_TeksRedup,
                 )
-                tab == 0 -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height((((isi.size + 2) / 3) * 92).coerceAtMost(380).dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    // Tinggi dikunci supaya tidak bentrok dengan gulir
-                    // lembar induk, jadi grid-nya sendiri yang digulir.
-                    // Dulu `false`: media ke-10 dan seterusnya tidak
-                    // bisa dijangkau sama sekali.
-                    userScrollEnabled = true,
-                ) {
-                    items(isi.distinctBy { it.id }, key = { it.id }) { p -> PetakMedia(p, onKetuk = { onKeMedia(p) }) }
+                tab == 0 -> {
+                    // Media dikelompokkan per bulan, seperti rancangan.
+                    val bulan = remember(isi) { kelompokBulan(isi) }
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(((((isi.size + 2) / 3) + bulan.size) * 96).coerceAtMost(420).dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        // Tinggi dikunci supaya tidak bentrok dengan gulir
+                        // lembar induk, jadi grid-nya sendiri yang digulir.
+                        // Dulu `false`: media ke-10 dan seterusnya tidak
+                        // bisa dijangkau sama sekali.
+                        userScrollEnabled = true,
+                    ) {
+                        bulan.forEach { (label, daftar) ->
+                            item(
+                                key = "judul-$label",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = W_TeksKedua,
+                                    modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                )
+                            }
+                            items(daftar.distinctBy { it.id }, key = { it.id }) { p ->
+                                PetakMedia(p, onKetuk = { onKeMedia(p) })
+                            }
+                        }
+                    }
                 }
                 else -> Column {
                     isi.take(60).forEach { p ->
@@ -261,6 +281,31 @@ internal fun LembarInfoKontak(
 private fun adaTautan(teks: String): Boolean {
     val t = teks.lowercase()
     return t.contains("http://") || t.contains("https://") || t.contains("www.")
+}
+
+/**
+ * Kelompokkan media per bulan (terbaru dulu) dengan label "Bulan ini",
+ * "Bulan lalu", atau nama bulan + tahun.
+ */
+private fun kelompokBulan(isi: List<Pesan>): List<Pair<String, List<Pesan>>> {
+    if (isi.isEmpty()) return emptyList()
+    val kunci = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US)
+    val nama = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("in", "ID"))
+    val sekarang = kunci.format(java.util.Date())
+    val lalu = kunci.format(
+        java.util.Calendar.getInstance().apply { add(java.util.Calendar.MONTH, -1) }.time,
+    )
+    return isi.groupBy { kunci.format(java.util.Date(it.waktu)) }
+        .entries
+        .sortedByDescending { it.key }
+        .map { (k, daftar) ->
+            val label = when (k) {
+                sekarang -> "Bulan ini"
+                lalu -> "Bulan lalu"
+                else -> nama.format(java.util.Date(daftar.first().waktu))
+            }
+            label to daftar
+        }
 }
 
 @Composable

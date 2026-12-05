@@ -1692,43 +1692,71 @@ private fun DaftarPesanLintas(
                                 })
                                 .padding(10.dp),
                         ) {
-                            // Nama percakapan asal: hasil pencarian
-                            // mencampur banyak percakapan, jadi tanpa
-                            // baris ini pengguna tidak tahu pesan ini
-                            // dari mana.
-                            Text(
-                                namaChat(p.chatJid).ifEmpty { nomorRapi(p.chatJid) },
-                                style = MaterialTheme.typography.labelLarge,
-                                color = W_Teks,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(Modifier.height(2.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    if (p.dariSaya) "Kamu" else p.nama.ifEmpty { nomorRapi(p.pengirim) },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = W_Langit,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f),
+                                Avatar(
+                                    nama = namaChat(p.chatJid).ifEmpty { nomorRapi(p.chatJid) },
+                                    jid = p.chatJid,
+                                    ukuran = 40.dp,
                                 )
-                                Text(
-                                    waktuRapi(p.waktu),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = W_TeksRedup,
-                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        namaChat(p.chatJid).ifEmpty { nomorRapi(p.chatJid) },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = W_Teks,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        // Kutipan bergaris aksen, seperti
+                                        // kutipan gelembung di rancangan.
+                                        Box(
+                                            Modifier
+                                                .width(3.dp)
+                                                .height(34.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(W_Langit),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                if (p.dariSaya) "Kamu" else p.nama.ifEmpty { nomorRapi(p.pengirim) },
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = W_Langit,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                // `teks` dari Go sudah berupa label untuk
+                                                // pesan sekali lihat, jadi aman ditampilkan.
+                                                p.teks.ifEmpty { "[" + labelJenis(p.jenis) + "]" },
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = W_Teks,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        waktuRapi(p.waktu),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = W_TeksRedup,
+                                    )
+                                    if (p.bintang) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Icon(
+                                            Icons.Filled.Star,
+                                            contentDescription = "Dibintangi",
+                                            tint = Color(0xFFF2C14E),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                }
                             }
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                // `teks` dari Go sudah berupa label untuk
-                                // pesan sekali lihat, jadi aman ditampilkan.
-                                p.teks.ifEmpty { "[" + labelJenis(p.jenis) + "]" },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = W_Teks,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
                     }
                 }
