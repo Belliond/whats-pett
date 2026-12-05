@@ -2338,14 +2338,14 @@ private fun LayarSetelan(
                                         Text(
                                             nama.take(1).uppercase(),
                                             style = MaterialTheme.typography.titleLarge,
-                                            color = W_Padat,
+                                            color = W_LangitTua,
                                         )
                                     }
                                 } else {
                                     Text(
                                         nama.take(1).uppercase(),
                                         style = MaterialTheme.typography.titleLarge,
-                                        color = W_Padat,
+                                        color = W_LangitTua,
                                     )
                                 }
                             }
@@ -2610,7 +2610,7 @@ private fun LayarProfilSaya(
                         if (bmp != null) {
                             Image(bmp, contentDescription = "Foto profil", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                         } else {
-                            Text(nama.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = W_Padat)
+                            Text(nama.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = W_LangitTua)
                         }
                     }
                     Box(
