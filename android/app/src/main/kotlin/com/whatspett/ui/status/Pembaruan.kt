@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,20 +13,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -52,7 +47,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -62,6 +56,7 @@ import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.main.AVATAR_ABU_GELAP
 import com.whatspett.ui.main.AVATAR_ABU_TERANG
 import com.whatspett.ui.main.AvatarSiluet
+import com.whatspett.ui.main.IkonKamera
 import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_Teks
@@ -71,9 +66,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * Layar "Pembaruan": kartu status horizontal + daftar Saluran.
- * Disusun mengikuti tab Pembaruan WhatsApp; tanpa bilah tab sendiri
- * karena aplikasi sudah punya pil navigasi di luar layar ini.
+ * Layar "Pembaruan": kartu "Status saya" + daftar "Pembaruan terkini"
+ * tegak seperti rancangan, lalu daftar Saluran.
  */
 @Composable
 fun Pembaruan(
@@ -95,116 +89,113 @@ fun Pembaruan(
 ) {
     // kelompok per pengirim; yang belum dilihat tampil lebih dulu.
     val kelompok = remember(status) { kelompokkan(status) }
-    // Status sendiri tidak pernah masuk daftar "orang lain": dulu
-    // status buatan pengguna ikut tampil sebagai kartu milik orang
-    // lain karena daftar ini tidak memisahkan pengirim = diri sendiri.
+    // Status sendiri tidak pernah masuk daftar "orang lain".
     val milikSendiri = remember(statusSaya) { statusSaya.sortedBy { it.waktu } }
     var ikut by remember { mutableStateOf(false) }
 
-    LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 96.dp),
-    ) {
-        item(key = "judul") {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Pembaruan",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = W_Teks,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
+    Box(modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(bottom = 110.dp),
+        ) {
+            item(key = "status-saya") {
+                BarisStatusSaya(
+                    nama = namaSaya,
+                    foto = fotoSaya,
+                    ada = milikSendiri.isNotEmpty(),
+                    onKlik = onBuatStatus,
                 )
-                IconButton(onClick = onCari) {
-                    Icon(Icons.Filled.Search, contentDescription = "Cari pembaruan", tint = W_TeksKedua)
-                }
-                IconButton(onClick = onMenu) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Menu lain", tint = W_TeksKedua)
-                }
             }
-        }
 
-        item(key = "kartu") {
-            LazyRow(
-                Modifier.fillMaxWidth().padding(top = 4.dp),
-                contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                item(key = "tambah") {
-                    KartuTambah(namaSaya, fotoSaya, onBuatStatus)
+            item(key = "kepala-terkini") {
+                Text(
+                    "Pembaruan terkini",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = W_TeksKedua,
+                    modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 6.dp),
+                )
+            }
+
+            if (kelompok.isEmpty()) {
+                item(key = "kosong-terkini") {
+                    Text(
+                        "Belum ada pembaruan dari kontak.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksRedup,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
                 }
-                if (milikSendiri.isNotEmpty()) {
-                    item(key = "saya") {
-                        val saya = Kelompok(
-                            jid = milikSendiri.last().pengirim.ifBlank { milikSendiri.last().chatJid },
-                            nama = "Status saya",
-                            // Cincin status sendiri tidak pernah hijau:
-                            // tidak ada "belum dilihat" untuk status kita.
-                            daftar = milikSendiri.map { it.copy(dibaca = true) },
-                        )
-                        KartuStatus(saya, fotoSaya.ifEmpty { fotoOrang["Status saya"].orEmpty() }) {
-                            onBukaStatus(milikSendiri, milikSendiri.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
-                        }
-                    }
-                }
+            } else {
                 items(kelompok, key = { it.jid }) { g ->
-                    KartuStatus(g, fotoOrang[g.jid] ?: fotoOrang[g.nama].orEmpty()) {
+                    BarisStatus(g, fotoOrang[g.jid] ?: fotoOrang[g.nama].orEmpty()) {
                         // Mulai dari status pertama yang belum dilihat.
                         onBukaStatus(g.daftar, g.daftar.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
                     }
                 }
             }
-        }
 
-        item(key = "kepala-saluran") {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 22.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "Saluran",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = W_Teks,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    "Ikuti",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = W_Langit,
-                    modifier = Modifier.clickable { ikut = true }.padding(horizontal = 10.dp, vertical = 6.dp),
-                )
-                IconButton(onClick = onSegarkanSaluran) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang saluran", tint = W_TeksKedua)
+            item(key = "kepala-saluran") {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp, top = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Saluran",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = W_Teks,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        "Ikuti",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = W_Langit,
+                        modifier = Modifier.clickable { ikut = true }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                    IconButton(onClick = onSegarkanSaluran) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang saluran", tint = W_TeksKedua)
+                    }
+                }
+            }
+
+            if (galatSaluran.isNotEmpty()) {
+                item(key = "galat") {
+                    Text(
+                        galatSaluran,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksRedup,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            if (saluran.isEmpty()) {
+                item(key = "kosong") {
+                    Text(
+                        "Belum mengikuti saluran",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksRedup,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
+                    )
+                }
+            } else {
+                items(saluran, key = { it.jid }) { s ->
+                    BarisSaluran(s, belumDibacaSaluran[s.jid] ?: 0)
                 }
             }
         }
 
-        if (galatSaluran.isNotEmpty()) {
-            item(key = "galat") {
-                Text(
-                    galatSaluran,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksRedup,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        if (saluran.isEmpty()) {
-            item(key = "kosong") {
-                Text(
-                    "Belum mengikuti saluran",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksRedup,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                )
-            }
-        } else {
-            items(saluran, key = { it.jid }) { s ->
-                BarisSaluran(s, belumDibacaSaluran[s.jid] ?: 0)
-            }
+        // Tombol kamera: jalan pintas membuat status, seperti rancangan.
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(20.dp)
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(W_KacaNaik)
+                .clickable(onClick = onBuatStatus),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(IkonKamera, contentDescription = "Buat status", tint = W_Teks, modifier = Modifier.size(26.dp))
         }
     }
 
@@ -237,145 +228,96 @@ private fun kelompokkan(status: List<Pesan>): List<Kelompok> =
 private fun namaJid(jid: String): String =
     if (jid.endsWith("@lid")) "Kontak tak dikenal" else jid.substringBefore('@')
 
-// ---------------- Kartu status ----------------
+/** "10 menit yang lalu" dari stempel waktu milidetik. */
+private fun sejak(waktu: Long): String {
+    if (waktu <= 0) return ""
+    val detik = ((System.currentTimeMillis() - waktu) / 1000).coerceAtLeast(0)
+    return when {
+        detik < 60 -> "Baru saja"
+        detik < 3_600 -> "${detik / 60} menit yang lalu"
+        detik < 86_400 -> "${detik / 3_600} jam yang lalu"
+        detik < 172_800 -> "Kemarin"
+        else -> "${detik / 86_400} hari yang lalu"
+    }
+}
+
+// ---------------- Baris status ----------------
 
 @Composable
-private fun KartuTambah(namaSaya: String, fotoSaya: String, onKlik: () -> Unit) {
-    Box(
-        Modifier.width(118.dp).height(210.dp)
-            .clip(RoundedCornerShape(16.dp))
+private fun BarisStatusSaya(nama: String, foto: String, ada: Boolean, onKlik: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(18.dp))
             .background(W_KacaNaik)
-            .clickable(onClick = onKlik),
+            .clickable(onClick = onKlik)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Box {
-                Avatar(namaSaya.ifBlank { "Saya" }, namaSaya, fotoSaya, 68.dp)
-                Box(
-                    Modifier.align(Alignment.BottomEnd).size(24.dp)
-                        .clip(CircleShape).background(Color(0xFF25D366)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                }
+        Box {
+            Avatar(nama.ifBlank { "Saya" }, nama, foto, 54.dp)
+            Box(
+                Modifier.align(Alignment.BottomEnd).size(20.dp)
+                    .clip(CircleShape).background(Color(0xFF25D366)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
             }
-            Spacer(Modifier.height(10.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                "Tambah status",
-                style = MaterialTheme.typography.labelLarge,
+                "Status saya",
+                style = MaterialTheme.typography.titleSmall,
                 color = W_Teks,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                if (ada) "Ketuk untuk melihat status" else "Ketuk untuk menambahkan status",
+                style = MaterialTheme.typography.bodySmall,
+                color = W_TeksKedua,
             )
         }
     }
 }
 
 @Composable
-private fun KartuStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
-    // Foto profil status dulu selalu kosong karena kolomnya diisi
-    // "" di sini. Kalau kontaknya belum punya foto tersimpan, minta
-    // unduhkan sekali — hasilnya mengalir balik lewat k.fotoOrang.
+private fun BarisStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
+    // Foto profil dulu selalu kosong karena kolomnya diisi "". Kalau
+    // kontaknya belum punya foto tersimpan, minta unduhkan sekali —
+    // hasilnya mengalir balik lewat k.fotoOrang.
     LaunchedEffect(g.jid, foto) {
         if (foto.isEmpty() && g.jid.isNotBlank() && !g.jid.endsWith("@broadcast")) {
             Whatspett.muatFotoOrang(g.jid)
         }
     }
-    val t = g.daftar.last()
-    Box(
-        Modifier.width(118.dp).height(210.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(onClick = onKlik),
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onKlik).padding(horizontal = 18.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        LatarKartu(t)
-
-        // Lapisan gelap hanya di bawah supaya nama tetap terbaca.
+        // Cincin status: hijau kalau masih ada yang belum dilihat,
+        // putih setelah semuanya dilihat — sama seperti di WhatsApp.
         Box(
-            Modifier.fillMaxSize().background(
-                Brush.verticalGradient(
-                    listOf(Color.Transparent, Color(0xCC000000), Color(0xF2000000)),
-                    startY = 260f,
-                ),
-            ),
-        )
-
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.padding(top = 10.dp), contentAlignment = Alignment.Center) {
-                // Cincin status: hijau kalau masih ada yang belum
-                // dilihat, putih setelah semuanya dilihat — sama
-                // seperti penanda di WhatsApp.
-                Box(
-                    Modifier.size(34.dp).clip(CircleShape)
-                        .background(if (g.baru) Color(0xFF25D366) else Color(0xCCFFFFFF))
-                        .padding(2.dp),
-                ) {
-                    Avatar(g.nama, g.jid, foto, 30.dp)
-                }
-            }
-            Spacer(Modifier.weight(1f))
+            Modifier.size(58.dp).clip(CircleShape)
+                .background(if (g.baru) Color(0xFF25D366) else Color(0x33FFFFFF))
+                .padding(3.dp),
+        ) {
+            Avatar(g.nama, g.jid, foto, 52.dp)
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
             Text(
                 g.nama,
-                style = MaterialTheme.typography.labelLarge,
-                color = Color.White,
-                maxLines = 2,
+                style = MaterialTheme.typography.bodyLarge,
+                color = W_Teks,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Start,
-                modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
             )
-        }
-    }
-}
-
-/** Isi kartu: gambar status kalau ada, selain itu gradasi + teks. */
-@Composable
-private fun LatarKartu(p: Pesan) {
-    val media = p.mediaBerkas
-    // LocalContext dibaca di sini, bukan di dalam coroutine: blok
-    // produceState bukan komposisi dan tidak bisa memakai CompositionLocal.
-    val ctx = LocalContext.current
-    val gambar by produceState<ImageBitmap?>(null, media) {
-        value = if (media.isEmpty()) null else withContext(Dispatchers.IO) {
-            dekodeGambar(ctx, media, 360)
-        }
-    }
-    val bmp = gambar
-    when {
-        bmp != null -> Image(
-            bmp,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-
-        p.jenis == "teks" || p.jenis == "sistem" -> {
-            val (a, b) = warnaKartu(p.pengirim.ifBlank { p.chatJid })
-            Box(
-                Modifier.fillMaxSize().background(Brush.linearGradient(listOf(a, b))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    p.teks.ifBlank { "(status tanpa teks)" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color.White,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(10.dp),
-                )
-            }
-        }
-
-        else -> Box(
-            Modifier.fillMaxSize().background(W_KacaNaik),
-            contentAlignment = Alignment.Center,
-        ) {
             Text(
-                labelJenis(p.jenis),
-                style = MaterialTheme.typography.labelMedium,
-                color = W_TeksRedup,
+                sejak(g.daftar.last().waktu),
+                style = MaterialTheme.typography.bodySmall,
+                color = W_TeksKedua,
             )
         }
     }
@@ -498,40 +440,4 @@ private fun dekodeGambar(ctx: Context, berkas: String, maksSisi: Int): ImageBitm
         bmp
     }
     return pas.asImageBitmap()
-}
-
-private val PaletKartu = listOf(
-    Color(0xFF2A4A72) to Color(0xFF5C8FC2),
-    Color(0xFF20455E) to Color(0xFF4C8AA0),
-    Color(0xFF3B3462) to Color(0xFF7166A8),
-    Color(0xFF1E4A4A) to Color(0xFF4A8F86),
-    Color(0xFF4A3352) to Color(0xFF94688C),
-)
-
-private fun warnaKartu(kunci: String): Pair<Color, Color> {
-    var h = 7
-    for (c in kunci) h = (h * 31 + c.code) and 0x7FFFFFFF
-    return PaletKartu[h % PaletKartu.size]
-}
-
-private fun inisial(nama: String): String {
-    val kata = nama.trim().split(" ").filter { it.isNotEmpty() }
-    if (kata.isEmpty()) return "?"
-    return if (kata.size >= 2) {
-        "${kata[0].first().uppercaseChar()}${kata[1].first().uppercaseChar()}"
-    } else {
-        kata[0].take(2).uppercase()
-    }
-}
-
-private fun labelJenis(jenis: String): String = when (jenis) {
-    "gambar" -> "Gambar"
-    "video" -> "Video"
-    "ptv" -> "Video bulat"
-    "gif" -> "GIF"
-    "audio" -> "Suara"
-    "dokumen" -> "Dokumen"
-    "stiker" -> "Stiker"
-    "lokasi" -> "Lokasi"
-    else -> "Media"
 }

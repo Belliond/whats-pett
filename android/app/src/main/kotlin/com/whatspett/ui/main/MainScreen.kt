@@ -99,6 +99,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -2273,7 +2274,7 @@ private fun LayarSetelan(
                     )
                 }
                 Text(
-                    "Setelan",
+                    "Pengaturan",
                     style = MaterialTheme.typography.titleLarge,
                     color = W_Teks,
                     modifier = Modifier.padding(start = 4.dp),
@@ -2369,15 +2370,15 @@ private fun LayarSetelan(
                 }
 
                 JudulSetelan("Akun")
-                BarisSetelan(Icons.Filled.Person, "Akun", onAkun)
-                BarisSetelan(Icons.Filled.Person, "Kontak", onKontak)
-                BarisSetelan(Icons.Filled.Lock, "Privasi", onPrivasi)
-                BarisSetelan(Icons.Filled.Star, "Pesan berbintang", onBintang)
+                BarisSetelan(Icons.Filled.Person, "Akun", onAkun, subjudul = "Privasi, keamanan, nomor")
+                BarisSetelan(Icons.Filled.Person, "Kontak", onKontak, subjudul = "Buku telepon, tersimpan")
+                BarisSetelan(Icons.Filled.Lock, "Privasi", onPrivasi, subjudul = "Blokir, laporan, grup")
+                BarisSetelan(Icons.Filled.Star, "Pesan berbintang", onBintang, subjudul = "Pesan yang disimpan")
 
                 JudulSetelan("Obrolan")
-                BarisSetelan(Icons.Filled.PlayArrow, "Saluran", onSaluran)
-                BarisSetelan(Icons.Filled.Share, "Komunitas", onKomunitas)
-                BarisSetelan(Icons.Filled.KeyboardArrowDown, "Unduh otomatis", onClick = {
+                BarisSetelan(Icons.Filled.PlayArrow, "Saluran", onSaluran, subjudul = "Ikuti dan kelola")
+                BarisSetelan(Icons.Filled.Share, "Komunitas", onKomunitas, subjudul = "Grup dan pengumuman")
+                BarisSetelan(Icons.Filled.KeyboardArrowDown, "Unduh otomatis", subjudul = "Media yang masuk", onClick = {
                     Whatspett.muatUnduhOtomatis()
                     aturUnduh = true
                 })
@@ -2388,7 +2389,7 @@ private fun LayarSetelan(
 
                 JudulSetelan("Aplikasi")
                 val ctx = LocalContext.current
-                BarisSetelan(Icons.Filled.Notifications, "Notifikasi", onClick = {
+                BarisSetelan(Icons.Filled.Notifications, "Notifikasi", subjudul = "Pesan, grup, panggilan", onClick = {
                     // Membuka setelan notifikasi sistem untuk WhatsPett.
                     runCatching {
                         ctx.startActivity(
@@ -2419,9 +2420,9 @@ private fun LayarSetelan(
                     if (kunciAplikasi) "Kunci aplikasi: aktif" else "Kunci aplikasi: nonaktif",
                     onClick = { onKunciAplikasi(!kunciAplikasi) },
                 )
-                BarisSetelan(Icons.Filled.Info, "Penyimpanan", onPenyimpanan)
-                BarisSetelan(Icons.Filled.Lock, "Token server lokal", onTokenServer)
-                BarisSetelan(Icons.Filled.Refresh, "Segarkan sekarang", onClick = {
+                BarisSetelan(Icons.Filled.Info, "Penyimpanan", onPenyimpanan, subjudul = "Penggunaan data, cadangan")
+                BarisSetelan(Icons.Filled.Lock, "Token server lokal", onTokenServer, subjudul = "Asisten AI dan integrasi")
+                BarisSetelan(Icons.Filled.Refresh, "Segarkan sekarang", subjudul = "Muat ulang percakapan", onClick = {
                     onSegarkan()
                     onTutup()
                 })
@@ -2538,6 +2539,7 @@ private fun BarisSetelan(
     judul: String,
     onClick: () -> Unit,
     warna: Color = W_Teks,
+    subjudul: String = "",
 ) {
     Surface(
         color = Color.Transparent,
@@ -2552,11 +2554,17 @@ private fun BarisSetelan(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(ikon, contentDescription = null, tint = warna)
-            Text(
-                judul,
-                style = MaterialTheme.typography.bodyLarge,
-                color = warna,
-                modifier = Modifier.padding(start = 16.dp),
+            Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                Text(judul, style = MaterialTheme.typography.bodyLarge, color = warna)
+                if (subjudul.isNotEmpty()) {
+                    Text(subjudul, style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
+                }
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = W_TeksRedup,
+                modifier = Modifier.size(20.dp),
             )
         }
     }
