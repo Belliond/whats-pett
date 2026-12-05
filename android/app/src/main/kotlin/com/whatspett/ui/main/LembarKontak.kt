@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import com.whatspett.bridge.Pesan
 import com.whatspett.ui.theme.W_Kaca
 import com.whatspett.ui.theme.W_KacaNaik
-import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_Padat
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
@@ -155,14 +154,14 @@ internal fun LembarInfoKontak(
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(if (aktif) W_Langit else W_Kaca)
+                            .background(if (aktif) W_KacaNaik else W_Kaca)
                             .clickable { tab = i }
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
                         Text(
                             label,
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (aktif) Color(0xFF152238) else W_TeksKedua,
+                            color = if (aktif) W_Teks else W_TeksKedua,
                         )
                     }
                 }
