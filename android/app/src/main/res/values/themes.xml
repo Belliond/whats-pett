@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <!-- Gelap dari awal supaya tidak ada kilatan putih saat aplikasi dibuka. -->
+    <!-- Warna awal = puncak lanskap pada tema TERANG (bawaan), supaya
+         tidak ada kilatan gelap saat aplikasi dibuka. -->
     <style name="Theme.WhatsPett" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">#0A101C</item>
+        <item name="android:windowBackground">#5D6F93</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>

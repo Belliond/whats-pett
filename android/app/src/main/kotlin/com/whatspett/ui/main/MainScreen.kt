@@ -723,7 +723,7 @@ private fun LogoWordmark() {
         contentScale = ContentScale.Fit,
     )
     Spacer(Modifier.width(9.dp))
-    Text("WhatsPett", style = MaterialTheme.typography.headlineSmall, color = W_Teks)
+    Text("WhatsPett", style = MaterialTheme.typography.headlineSmall, color = W_OnLatar)
 }
 
 @Composable
@@ -833,9 +833,6 @@ private enum class Saring(val label: String) {
     BELUM("Belum dibaca"),
     GRUP("Grup"),
     FAVORIT("Favorit"),
-    // Saluran punya pil sendiri, bukan ikut di "Semua": WhatsApp
-    // menaruh kanal di tab terpisah, bukan di daftar chat pribadi.
-    SALURAN("Saluran"),
 }
 
 @Composable
@@ -1987,7 +1984,6 @@ private fun DaftarChat(
         .let { cs ->
             cs.sumOf { it.belumDibaca } + cs.count { it.belumDibaca == 0 && it.jid in belumLokal }
         }
-    val belumSaluran = chats.filter { it.jid.endsWith("@newsletter") }.sumOf { it.belumDibaca }
 
     fun simpanKunci(s: Set<String>) {
         prefKunci.edit().putStringSet("jid", s).apply()
@@ -2068,19 +2064,15 @@ private fun DaftarChat(
         when {
             arsipTerbuka -> c.diarsip && !kanal
             c.diarsip -> false
-            Saring.entries[saring] == Saring.SALURAN -> kanal
-            kanal -> {
-                // Kanal HANYA muncul di pil Saluran. Dulu pesannya ikut
-                // masuk daftar chat sebagai baris berangka karena nama
-                // saluran tidak pernah diambil dari server.
-                false
-            }
+            // Kanal tidak pernah muncul di daftar chat: namanya tidak
+            // pernah diambil dari server, jadi barisnya dulu berangka.
+            // Saluran dibuka lewat Setelan → Saluran.
+            kanal -> false
             else -> when (Saring.entries[saring]) {
                 Saring.SEMUA -> true
                 Saring.BELUM -> c.belumDibaca > 0 || c.jid in belumLokal
                 Saring.GRUP -> c.jid.endsWith("@g.us")
                 Saring.FAVORIT -> c.disematkan
-                Saring.SALURAN -> false
             }
         }
     }
@@ -2272,7 +2264,6 @@ private fun DaftarChat(
                     val label = when (s) {
                         Saring.BELUM -> if (belumTotal > 0) "Belum dibaca ($belumTotal)" else s.label
                         Saring.FAVORIT -> "Favorit ★"
-                        Saring.SALURAN -> if (belumSaluran > 0) "Saluran ($belumSaluran)" else s.label
                         else -> s.label
                     }
                     Surface(
@@ -2294,17 +2285,10 @@ private fun DaftarChat(
         }
 
         if (tampil.isEmpty()) {
-            if (Saring.entries[saring] == Saring.SALURAN) {
-                KosongKaca(
-                    judul = "Belum mengikuti saluran",
-                    isi = "Ikuti saluran lewat menu \u22ee \u2192 Saluran, lalu tempel tautan undangannya. Pesan saluran hanya bisa dibaca.",
-                )
-            } else {
-                KosongKaca(
-                    judul = "Belum ada percakapan",
-                    isi = "Pesan baru akan muncul di sini. Tarik tombol muat ulang kalau chat lama belum tampil.",
-                )
-            }
+            KosongKaca(
+                judul = "Belum ada percakapan",
+                isi = "Pesan baru akan muncul di sini. Tarik tombol muat ulang kalau chat lama belum tampil.",
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -4150,7 +4134,7 @@ private fun TabPanggilan(
                 Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onMuatPanggilan),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang panggilan", tint = W_TeksKedua, modifier = Modifier.size(20.dp))
+                Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang panggilan", tint = W_OnLatar, modifier = Modifier.size(20.dp))
             }
         }
 
@@ -4163,7 +4147,7 @@ private fun TabPanggilan(
         Text(
             "Panggilan hanya bisa diangkat dari HP utama. Perangkat tertaut ini menampilkan riwayatnya.",
             style = MaterialTheme.typography.bodySmall,
-            color = W_TeksRedup,
+            color = W_OnLatarRedup,
             modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
         )
 
@@ -4190,9 +4174,10 @@ private fun TabPanggilan(
 @Composable
 private fun PilihanPil(label: String, aktif: Boolean, onPilih: () -> Unit) {
     Surface(
-        color = if (aktif) W_Langit else W_KacaNaik,
-        contentColor = if (aktif) W_LangitTua else W_TeksKedua,
+        color = if (aktif) W_KacaNaik else Color.Transparent,
+        contentColor = if (aktif) W_Teks else W_OnLatar,
         shape = CircleShape,
+        border = if (aktif) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),
         modifier = Modifier.clip(CircleShape).clickable(onClick = onPilih),
     ) {
         Text(
