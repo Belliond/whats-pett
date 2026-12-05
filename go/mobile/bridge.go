@@ -1442,6 +1442,11 @@ func laguPesan(m *waE2E.Message) (string, string) {
 			return j, a
 		}
 	}
+	// Sebagian klien mengirim lagu sebagai pesan musik tersendiri
+	// (MusicMessage), bukan menempelkannya di pesan teks.
+	if j, a := musikEmbed(m.GetMusicMessage().GetEmbeddedMusic()); j != "" || a != "" {
+		return j, a
+	}
 	return atribusiMusik(m)
 }
 
@@ -1470,6 +1475,7 @@ func atribusiMusik(m *waE2E.Message) (string, string) {
 		m.GetPtvMessage().GetContextInfo(),
 		m.GetAudioMessage().GetContextInfo(),
 		m.GetDocumentMessage().GetContextInfo(),
+		m.GetMusicMessage().GetContextInfo(),
 	} {
 		if c == nil {
 			continue

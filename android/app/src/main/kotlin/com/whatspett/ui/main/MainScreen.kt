@@ -4986,6 +4986,7 @@ private fun Percakapan(
     teruskanPilih?.let { p ->
         PilihTujuan(
             chats = k.chats.filter { it.jid != jid },
+            kontak = k.kontak,
             onTutup = { teruskanPilih = null },
             onPilih = { tujuan -> onTeruskan(p, tujuan); teruskanPilih = null },
         )
@@ -5147,6 +5148,7 @@ private fun Percakapan(
             p,
             sedangUnduh = k.unduhMedia.contains(p.id),
             onUnduh = { onUnduhMedia(jid, p.id) },
+            onTeruskan = { teruskanPilih = p; penuh = null },
         ) { penuh = null }
     }
 
@@ -5154,6 +5156,7 @@ private fun Percakapan(
         val dipilihPesan = k.pesan.filter { terpilih.contains(it.id) }
         PilihTujuan(
             chats = k.chats.filter { it.jid != jid },
+            kontak = k.kontak,
             onTutup = { teruskanBanyak = false },
             onPilih = { tujuan ->
                 dipilihPesan
@@ -8113,8 +8116,15 @@ private fun DialogNama(awal: String, onTutup: () -> Unit, onSimpan: (String) -> 
  * dan dilepas bersama composable-nya.
  */
 @Composable
-internal fun PemutarVideo(berkas: String, modifier: Modifier = Modifier) {
+internal fun PemutarVideo(berkas: String, modifier: Modifier = Modifier, jeda: Boolean = false) {
     var pemutar by remember(berkas) { mutableStateOf<VideoView?>(null) }
+    // Status: menahan jari = video berhenti di tempatnya, melepas = lanjut
+    // dari detik yang sama (seperti WhatsApp). Dipakai halaman status yang
+    // sedang ditonton saja; gelembung di chat memakai nilai bawaan false.
+    LaunchedEffect(jeda, pemutar) {
+        val vv = pemutar ?: return@LaunchedEffect
+        runCatching { if (jeda) vv.pause() else if (!vv.isPlaying) vv.start() }
+    }
     // key(berkas): komposisi yang sama dipakai ulang saat status berganti
     // (satu pemutar untuk halaman yang sama). Tanpa key, VideoView tetap
     // memutar berkas LAMA — gambar/video status tampak "nyangkut" walau
@@ -8145,6 +8155,7 @@ private fun MediaPenuh(
     p: Pesan,
     sedangUnduh: Boolean = false,
     onUnduh: (() -> Unit)? = null,
+    onTeruskan: (() -> Unit)? = null,
     onTutup: () -> Unit,
 ) {
     val ctxP = LocalContext.current
@@ -8269,6 +8280,14 @@ private fun MediaPenuh(
                         }
                         IconButton(onClick = { bagikan() }) {
                             Icon(Icons.Filled.Share, contentDescription = "Bagikan", tint = Color.White)
+                        }
+                    }
+                    // Teruskan membuka pemilih tujuan (seluruh kontak +
+                    // pencarian). Dialog ini ditutup dulu oleh pemanggil
+                    // supaya dua dialog tidak menumpuk.
+                    if (onTeruskan != null) {
+                        IconButton(onClick = onTeruskan) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Teruskan", tint = Color.White)
                         }
                     }
                     IconButton(onClick = onTutup) {
@@ -8574,28 +8593,83 @@ private fun DialogPoll(
     )
 }
 
-/** Daftar tujuan untuk meneruskan pesan. */
+/**
+ * Daftar tujuan untuk meneruskan pesan: SELURUH percakapan digabung
+ * dengan seluruh kontak (dedup per JID), lengkap dengan kotak pencarian
+ * seperti WhatsApp. Sebelumnya hanya percakapan yang pernah ada yang
+ * muncul, jadi kontak yang belum pernah dihubungi tidak bisa dipilih.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun PilihTujuan(
     chats: List<Chat>,
+    kontak: List<Kontak> = emptyList(),
     onTutup: () -> Unit,
     onPilih: (String) -> Unit,
 ) {
+    var cari by remember { mutableStateOf("") }
+    // Percakapan didahulukan supaya nama yang sudah dipakai di daftar
+    // chat menang atas nama buku telepon.
+    val tujuan = remember(chats, kontak) {
+        (chats.map { it.jid to it.nama } + kontak.map { it.jid to it.nama })
+            .filter { it.first.isNotBlank() && it.first != "status@broadcast" }
+            .distinctBy { it.first }
+            .sortedBy { it.second.ifBlank { nomorRapi(it.first) }.lowercase() }
+    }
+    val hasil = if (cari.isBlank()) tujuan else tujuan.filter {
+        it.second.contains(cari, ignoreCase = true) || nomorRapi(it.first).contains(cari)
+    }
     val lembar = rememberModalBottomSheetState()
     ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
             Text("Teruskan ke", style = MaterialTheme.typography.titleMedium, color = W_Teks)
             Spacer(Modifier.height(10.dp))
-            if (chats.isEmpty()) {
-                Text("Belum ada percakapan lain.", style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
+            Surface(
+                color = W_KacaNaik,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, W_KacaTepi),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Filled.Search,
+                        contentDescription = null,
+                        tint = W_TeksRedup,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (cari.isEmpty()) {
+                            Text("Cari kontak", style = MaterialTheme.typography.bodyMedium, color = W_TeksRedup)
+                        }
+                        BasicTextField(
+                            value = cari,
+                            onValueChange = { cari = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
+                            cursorBrush = SolidColor(W_Langit),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (hasil.isEmpty()) {
+                Text(
+                    if (cari.isBlank()) "Belum ada tujuan." else "Tidak ada yang cocok.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksKedua,
+                )
             } else {
                 LazyColumn(Modifier.height(320.dp)) {
-                    items(chats, key = { it.jid }) { c ->
+                    items(hasil, key = { it.first }) { (jid, nama) ->
                         ItemMenu(
                             ikon = Icons.AutoMirrored.Filled.Send,
-                            teks = c.nama.ifEmpty { nomorRapi(c.jid) },
-                        ) { onPilih(c.jid) }
+                            teks = nama.ifEmpty { nomorRapi(jid) },
+                        ) { onPilih(jid) }
                     }
                 }
             }

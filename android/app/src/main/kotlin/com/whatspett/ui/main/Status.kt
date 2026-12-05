@@ -47,7 +47,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -765,7 +766,7 @@ internal fun StatusPenuh(
                                 )
                             },
                     ) {
-                        LatarStatus(s, aktif = halaman == io)
+                        LatarStatus(s, aktif = halaman == io, jeda = jeda)
 
                         // Bilah progres tersegmen.
                         Row(
@@ -1116,6 +1117,7 @@ internal fun StatusPenuh(
     teruskanPesan?.let { st ->
         PilihTujuan(
             chats = k.chats.filter { it.jid != "status@broadcast" },
+            kontak = k.kontak,
             onTutup = { teruskanPesan = null },
             onPilih = { jid ->
                 onKirimTeks(jid, st.teks.ifBlank { "(status)" })
@@ -1133,22 +1135,84 @@ private fun waktuPenonton(ms: Long): String {
 }
 
 /**
- * Baris kecil di bawah nama penonton: waktu + "dilihat N×".
- * Hitungan selalu ditampilkan (minimal 1×) supaya berapa kali orang
- * yang sama membuka status langsung terlihat.
+ * Baris kecil di bawah nama penonton: waktu, ditambah "dilihat N×" HANYA
+ * bila benar-benar lebih dari sekali.
+ *
+ * WhatsApp mengirim SATU laporan "dibaca" per penonton, jadi angka 1
+ * berarti "sudah dilihat", bukan sekali tayangan. Menampilkannya sebagai
+ * "dilihat 1×" membuat hitungannya tampak rusak.
  */
 private fun penontonSubjudul(t: TandaTerima): String {
     val waktu = waktuPenonton(t.waktu)
     return when {
-        t.kali >= 1 && waktu.isNotEmpty() -> "$waktu · dilihat ${t.kali}×"
-        t.kali >= 1 -> "dilihat ${t.kali}×"
+        t.kali > 1 && waktu.isNotEmpty() -> "$waktu · dilihat ${t.kali}×"
+        t.kali > 1 -> "dilihat ${t.kali}×"
         else -> waktu
     }
 }
 
-/** Isi status: video, gambar, atau teks di atas warna/gradasi. */
+/**
+ * Cubit-zoom untuk isi status: dua jari memperbesar (maksimal 6×), satu
+ * jari menggeser saat sudah diperbesar; zoom kembali ke 1× saat status
+ * berganti. Detektornya SENGAJA hanya memakan sentuhan sejak cubitan dua
+ * jari terdeteksi — kalau tidak, ketukan maju/mundur, usap vertikal
+ * pembuka penonton, dan geser pager akan ikut tertelan.
+ */
 @Composable
-internal fun LatarStatus(p: Pesan, aktif: Boolean = true) {
+private fun ZoomStatus(berkas: String, isi: @Composable () -> Unit) {
+    var skala by remember(berkas) { mutableFloatStateOf(1f) }
+    var geserX by remember(berkas) { mutableFloatStateOf(0f) }
+    var geserY by remember(berkas) { mutableFloatStateOf(0f) }
+    Box(
+        Modifier.fillMaxSize()
+            .graphicsLayer {
+                scaleX = skala
+                scaleY = skala
+                translationX = geserX
+                translationY = geserY
+            }
+            .pointerInput(berkas) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    var cubit = false
+                    while (true) {
+                        val ev = awaitPointerEvent()
+                        if (ev.changes.count { it.pressed } >= 2) cubit = true
+                        // Setelah diperbesar, satu jari menggeser gambar
+                        // (bukan pindah status). Sentuhan yang hanya
+                        // menekan tanpa bergerak TIDAK dimakan, supaya
+                        // ketukan maju/mundur tetap bekerja.
+                        if (cubit || skala > 1f) {
+                            val baru = (skala * ev.calculateZoom()).coerceIn(1f, 6f)
+                            val pan = ev.calculatePan()
+                            skala = baru
+                            if (baru <= 1f) {
+                                geserX = 0f
+                                geserY = 0f
+                            } else {
+                                geserX += pan.x
+                                geserY += pan.y
+                            }
+                            ev.changes.forEach {
+                                if (it.position != it.previousPosition) it.consume()
+                            }
+                        }
+                        if (ev.changes.none { it.pressed }) break
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { isi() }
+}
+
+/**
+ * Isi status: video, gambar, atau teks di atas warna/gradasi.
+ *
+ * [jeda] menahan video di tempatnya saat pengguna menahan jari (seperti
+ * WhatsApp); bilah progres sudah ditahan di luar sini.
+ */
+@Composable
+internal fun LatarStatus(p: Pesan, aktif: Boolean = true, jeda: Boolean = false) {
     when {
         // Video bulat di status dulu berputar selamanya di spinner karena
         // hanya "video" yang diputar. Keduanya kini memakai pemutar sama.
@@ -1158,15 +1222,19 @@ internal fun LatarStatus(p: Pesan, aktif: Boolean = true) {
         // diam, supaya dua video tidak berbunyi bersamaan (musik tumpang
         // tindih).
         (p.jenis == "video" || p.jenis == "ptv") && p.mediaBerkas.isNotEmpty() ->
-            if (aktif) PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize())
-            else PosterVideoStatus(p.mediaBerkas)
+            ZoomStatus(p.mediaBerkas) {
+                if (aktif) PemutarVideo(p.mediaBerkas, Modifier.fillMaxSize(), jeda)
+                else PosterVideoStatus(p.mediaBerkas)
+            }
 
         p.jenis == "gif" && p.mediaBerkas.isNotEmpty() ->
-            if (aktif) VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
-            else PosterVideoStatus(p.mediaBerkas)
+            ZoomStatus(p.mediaBerkas) {
+                if (aktif) VideoBisu(p.mediaBerkas, Modifier.fillMaxSize())
+                else PosterVideoStatus(p.mediaBerkas)
+            }
 
         p.jenis == "gambar" && p.mediaBerkas.isNotEmpty() ->
-            GambarStatusPenuh(p.mediaBerkas)
+            ZoomStatus(p.mediaBerkas) { GambarStatusPenuh(p.mediaBerkas) }
 
         p.jenis == "gambar" || p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif" ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
