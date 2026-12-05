@@ -41,6 +41,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -8200,7 +8201,11 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
                     // keluar" tanpa pernah menampilkan progres. Sekarang
                     // ada bilah progres yang bisa digeser, waktu
                     // berjalan/mundur, dan jeda — ketukan tidak menutup.
-                    PemutarVideoKendali(p.mediaBerkas)
+                    PemutarVideoKendali(
+                        p.mediaBerkas,
+                        tampilKontrol = kontrol,
+                        onKetuk = { kontrol = !kontrol },
+                    )
                 }
             } else {
                 GambarZoom(p.mediaBerkas) { kontrol = !kontrol }
@@ -8232,7 +8237,11 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
  * MediaController sistem yang menutupi layar.
  */
 @Composable
-private fun PemutarVideoKendali(berkas: String) {
+private fun PemutarVideoKendali(
+    berkas: String,
+    tampilKontrol: Boolean = true,
+    onKetuk: () -> Unit = {},
+) {
     var pemutar by remember(berkas) { mutableStateOf<MediaPlayer?>(null) }
     var permukaan by remember(berkas) { mutableStateOf<Surface?>(null) }
     var siap by remember(berkas) { mutableStateOf(false) }
@@ -8304,80 +8313,78 @@ private fun PemutarVideoKendali(berkas: String) {
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Ketukan di tengah = putar/jeda.
+        // Satu ketuk = sembunyikan/tampilkan SELURUH simbol (bilah
+        // progres, tombol Simpan/Bagikan/Tutup), seperti pada gambar.
+        // Dulu ketukan menyalakan/mematikan video, sehingga layar video
+        // tidak pernah bisa benar-benar bersih. Putar/jeda kini lewat
+        // tombol di bilah bawah.
         Box(
             Modifier
                 .fillMaxSize()
-                .clickable {
-                    val mp = pemutar ?: return@clickable
-                    if (!siap) return@clickable
-                    if (jalan) {
-                        runCatching { mp.pause() }
-                        jalan = false
-                    } else {
-                        if (total > 0 && posisi >= total - 200) runCatching { mp.seekTo(0) }
-                        runCatching { mp.start() }
-                        jalan = true
-                    }
-                },
+                .clickable(
+                    indication = null,
+                    interactionSource = remember { MutableInteractionSource() },
+                ) { onKetuk() },
         )
 
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color(0x99000000))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = {
-                        val mp = pemutar ?: return@IconButton
-                        if (!siap) return@IconButton
-                        if (jalan) {
-                            runCatching { mp.pause() }
-                            jalan = false
-                        } else {
-                            if (total > 0 && posisi >= total - 200) runCatching { mp.seekTo(0) }
-                            runCatching { mp.start() }
-                            jalan = true
-                        }
-                    },
-                ) {
-                    Icon(
-                        if (jalan) IkonJeda else IkonPutar,
-                        contentDescription = if (jalan) "Jeda" else "Putar",
-                        tint = Color.White,
+        if (tampilKontrol) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color(0x99000000))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = {
+                            val mp = pemutar ?: return@IconButton
+                            if (!siap) return@IconButton
+                            if (jalan) {
+                                runCatching { mp.pause() }
+                                jalan = false
+                            } else {
+                                if (total > 0 && posisi >= total - 200) runCatching { mp.seekTo(0) }
+                                runCatching { mp.start() }
+                                jalan = true
+                            }
+                        },
+                    ) {
+                        Icon(
+                            if (jalan) IkonJeda else IkonPutar,
+                            contentDescription = if (jalan) "Jeda" else "Putar",
+                            tint = Color.White,
+                        )
+                    }
+                    Text(
+                        durasiJam((geser ?: posisi.toFloat()).toLong() / 1000),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                    )
+                    Slider(
+                        value = (geser ?: posisi.toFloat()).coerceIn(0f, total.toFloat().coerceAtLeast(1f)),
+                        onValueChange = { geser = it },
+                        onValueChangeFinished = {
+                            val t = geser
+                            geser = null
+                            val mp = pemutar ?: return@Slider
+                            if (t != null) {
+                                runCatching { mp.seekTo(t.toInt()) }
+                                posisi = t.toInt()
+                                if (jalan) runCatching { mp.start() }
+                            }
+                        },
+                        valueRange = 0f..(if (total > 0) total.toFloat() else 1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp),
+                    )
+                    Text(
+                        durasiJam(total.toLong() / 1000),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
                     )
                 }
-                Text(
-                    durasiJam((geser ?: posisi.toFloat()).toLong() / 1000),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                )
-                Slider(
-                    value = (geser ?: posisi.toFloat()).coerceIn(0f, total.toFloat().coerceAtLeast(1f)),
-                    onValueChange = { geser = it },
-                    onValueChangeFinished = {
-                        val t = geser
-                        geser = null
-                        val mp = pemutar ?: return@Slider
-                        if (t != null) {
-                            runCatching { mp.seekTo(t.toInt()) }
-                            posisi = t.toInt()
-                            if (jalan) runCatching { mp.start() }
-                        }
-                    },
-                    valueRange = 0f..(if (total > 0) total.toFloat() else 1f),
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp),
-                )
-                Text(
-                    durasiJam(total.toLong() / 1000),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White,
-                )
             }
         }
     }
@@ -9074,7 +9081,11 @@ private fun SekaliOverlay(s: SekaliTampil, onTutup: () -> Unit) {
                 adaMedia && s.jenis == "video" ->
                     // Pemutar ber-kendali: ada bilah progres, indikator
                     // detik, dan bisa dijedakan seperti video biasa.
-                    PemutarVideoKendali(s.berkas)
+                    PemutarVideoKendali(
+                        s.berkas,
+                        tampilKontrol = kontrol,
+                        onKetuk = { kontrol = !kontrol },
+                    )
                 adaMedia ->
                     // Sebelumnya gambar sekali-lihat hanya `Image` biasa:
                     // tidak bisa dicubit, tidak bisa diketuk untuk
