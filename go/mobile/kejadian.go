@@ -214,15 +214,11 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 	}
 
 	// Penonton status: tanda terima untuk status KITA bisa datang
-	// dengan chat = JID penontonnya, bukan status@broadcast. Karena itu
-	// pesannya dikenali dari ID-nya. Dulu hanya chat == status@broadcast
-	// yang diterima, sehingga daftar penonton selalu kosong (0) walau
-	// statusnya sudah ditonton banyak orang.
-	if chat == chatStatus {
-		// Jejak ringkas di /status: tanpa ini tidak ada cara melihat
-		// apakah server benar-benar mengirim tanda terima penonton.
-		b.catat("status: " + string(v.Type) + " dari " + v.Sender.String())
-	}
+	// dengan chat = status@broadcast (bentuk baru) atau JID penontonnya
+	// (bentuk lama). Karena itu pesannya dikenali dari ID-nya. Dulu
+	// hanya chat == status@broadcast yang diterima, sehingga daftar
+	// penonton selalu kosong (0) walau statusnya sudah ditonton.
+	statusBerubah := false
 	if v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed {
 		penonton := v.Sender.String()
 		if penonton == "" || penonton == chatStatus {
@@ -231,11 +227,15 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 		if penonton != "" && penonton != chatStatus && penonton != b.MyJID() {
 			for _, id := range v.MessageIDs {
 				if b.store.pesanMilikSaya(chatStatus, string(id)) {
+					// Jejak /status: membuktikan apakah server mengirim
+					// ulang laporan "dibaca" tiap kali orang yang sama
+					// membuka status — dasar hitungan "dilihat N×".
+					b.catat(fmt.Sprintf("status %s oleh %s", v.Type, penonton))
 					if err := b.store.simpanTandaTerima(
 						chatStatus, string(id), penonton, 3,
 					); err == nil {
 						berubah = true
-						b.catat("penonton: " + penonton)
+						statusBerubah = true
 					}
 				}
 			}
@@ -264,7 +264,14 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 		}
 	}
 
-	if berubah {
+	// JID pada kejadian status bisa JID penonton, bukan
+	// status@broadcast. Tanpa cabang ini tab Status (dan lembar
+	// "dilihat N×" yang terbuka) tidak pernah menyegarkan diri walau
+	// penonton baru sudah tercatat di basis data.
+	if statusBerubah {
+		b.emitUpdate(chatStatus)
+	}
+	if berubah && !statusBerubah {
 		b.emitUpdate(chat)
 	}
 }

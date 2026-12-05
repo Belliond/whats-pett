@@ -1892,7 +1892,15 @@ object Whatspett : Listener {
     /** Siapa yang menonton status kita; kosong = belum ada/belum termuat. */
     fun muatPenontonStatus(id: String) {
         val b = jembatan ?: return
-        _keadaan.update { it.copy(penontonStatusId = id, penontonStatus = emptyList()) }
+        // Jangan dikosongkan bila masih status yang sama: penyegaran
+        // berkala (tiap ada penonton baru) tidak boleh membuat daftar
+        // berkedip.
+        _keadaan.update {
+            it.copy(
+                penontonStatusId = id,
+                penontonStatus = if (it.penontonStatusId == id) it.penontonStatus else emptyList(),
+            )
+        }
         scope.launch {
             val hasil = runCatching {
                 json.decodeFromString<List<TandaTerima>>(b.penontonStatus(id))
@@ -1997,6 +2005,9 @@ object Whatspett : Listener {
         val ps = runCatching { json.decodeFromString<List<Pesan>>(b.daftarStatus()) }
             .getOrDefault(emptyList())
         _keadaan.value = _keadaan.value.copy(status = jalanMedia(ps))
+        // Lembar penonton yang sedang terbuka ikut disegarkan supaya
+        // "dilihat N×" naik tanpa perlu ditutup-buka.
+        _keadaan.value.penontonStatusId.takeIf { it.isNotEmpty() }?.let { muatPenontonStatus(it) }
     }
 
     /** Muat riwayat panggilan (tab Panggilan). */

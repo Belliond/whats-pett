@@ -165,6 +165,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -4543,7 +4544,9 @@ private fun Percakapan(
                             Gelembung(
                                 p = b.p,
                                 tampilkanNama = b.nama,
-                                awalRentetan = b.awal,
+                                // Ekor di ujung tempat ia menempel: keluar
+                                // di atas (awal), masuk di bawah (akhir).
+                                ekorRentetan = if (b.p.dariSaya) b.awal else b.akhir,
                                 saya = k.saya,
                                 grup = grup,
                                 foto = if (grup && !b.p.dariSaya) fotoUntuk(b.p) else "",
@@ -5469,7 +5472,12 @@ private fun BarisPilih(
 
 internal sealed interface Baris {
     data class Hari(val label: String) : Baris
-    data class Isi(val p: Pesan, val nama: Boolean, val awal: Boolean = false) : Baris
+    data class Isi(
+        val p: Pesan,
+        val nama: Boolean,
+        val awal: Boolean = false,
+        val akhir: Boolean = false,
+    ) : Baris
 }
 
 /**
@@ -5515,10 +5523,15 @@ private fun susunBaris(ps: List<Pesan>): List<Baris> {
             hariLalu = label
         }
         val sebelum = ps.getOrNull(i - 1)
+        val sesudah = ps.getOrNull(i + 1)
         val awal = sebelum == null || sebelum.pengirim != p.pengirim ||
             p.waktu - sebelum.waktu > 5 * 60_000
+        // Pesan masuk berekor di ujung BAWAH rentetan, pesan keluar di
+        // ujung ATAS. Keduanya butuh tahu ujung rentetan masing-masing.
+        val akhir = sesudah == null || sesudah.pengirim != p.pengirim ||
+            sesudah.waktu - p.waktu > 5 * 60_000
         val nama = !p.dariSaya && awal
-        hasil += Baris.Isi(p, nama, awal)
+        hasil += Baris.Isi(p, nama, awal, akhir)
     }
     return hasil
 }
@@ -5561,16 +5574,14 @@ private fun PemisahBelumDibaca() {
 }
 
 /**
- * Bentuk gelembung ala WhatsApp dengan ekor melengkung:
- * - pesan masuk: ekor di kiri-ATAS, menjorok ke arah foto profil
- *   pengirim di rentetan grup (dulu ekornya di kiri-bawah dan
- *   meleset dari avatar);
- * - pesan keluar: ekor cermin di kanan-atas, yang sebelumnya tidak
- *   ada sama sekali.
+ * Bentuk gelembung dengan ekor melengkung halus seperti rancangan di
+ * folder `design`:
+ * - pesan masuk: ekor kecil di kiri-BAWAH, ujungnya menukik turun;
+ * - pesan keluar: cerminannya di kanan-ATAS.
  *
- * `ekor = false` (pesan lanjutan dalam satu rentetan) memakai sudut
- * membulat penuh, sama seperti WhatsApp: hanya pesan pertama yang
- * berekor.
+ * Bentuk keluar adalah cerminan dua sumbu dari bentuk masuk, jadi
+ * hanya satu jalur yang digambar. `ekor = false` (pesan lanjutan satu
+ * rentetan) memakai sudut membulat penuh tanpa ekor.
  */
 private class BentukGelembung(
     private val masuk: Boolean,
@@ -5593,48 +5604,37 @@ private class BentukGelembung(
             return Outline.Generic(p)
         }
 
-        // Ekor seperti WhatsApp: sisi luar tegak di tepi (x = 0) dari
-        // atas sampai ujung, lalu ujung runcing di BAWAH ekor (bukan di
-        // pojok atas), dan sisi dalam melengkung CEKUNG naik ke tepi
-        // badan. Inilah yang membuatnya tampak seperti "keris": bilah
-        // tipis menukik, bukan bonggol segitiga seperti batu.
-        //
-        //   ╭──────────────
-        //   │╲                ← sisi luar tegak
-        //   │ ╲___            ← lengkung cekung (sisi dalam)
-        //   │     ╲
-        //   │      •          ← ujung
-        val tl = with(density) { 8.dp.toPx() }.coerceAtMost(w * 0.3f)
-        val th = with(density) { 13.dp.toPx() }.coerceAtMost(h * 0.45f)
-        // Titik tempat sisi dalam ekor bertemu tepi badan; dekat tepi
-        // atas supaya ekor tetap tipis (bukan segitiga gemuk).
-        val tj = with(density) { 2.dp.toPx() }.coerceAtMost(th * 0.4f)
-        val rr = r.coerceAtMost(minOf((w - tl) / 2f, h / 2f)).coerceAtLeast(1f)
+        // `th` tidak boleh melebihi padding atas/bawah gelembung (8dp),
+        // kalau tidak isi di sisi ekor ikut terpotong bentuk.
+        val th = with(density) { 8.dp.toPx() }.coerceAtMost(h * 0.35f)
+        val tl = with(density) { 11.dp.toPx() }.coerceAtMost(w * 0.3f)
+        val rr = r.coerceAtMost(minOf((w - tl) / 2f, (h - th) / 2f)).coerceAtLeast(1f)
 
-        // Semua koordinat x dilewatkan lewat sini supaya bentuk keluar
-        // cukup menjadi cerminan bentuk masuk.
+        // Cermin dua sumbu memindahkan ekor kiri-bawah ke kanan-atas.
         fun x(v: Float) = if (masuk) v else w - v
+        fun y(v: Float) = if (masuk) v else h - v
 
         val p = Path()
-        // Mulai dari ujung ekor.
-        p.moveTo(x(0f), th)
-        // Sisi luar: tegak ke atas.
-        p.lineTo(x(0f), 0f)
-        // Tepi atas badan.
-        p.lineTo(x(w - rr), 0f)
-        p.quadraticTo(x(w), 0f, x(w), rr)
-        p.lineTo(x(w), h - rr)
-        p.quadraticTo(x(w), h, x(w - rr), h)
-        p.lineTo(x(tl + rr), h)
-        p.quadraticTo(x(tl), h, x(tl), h - rr)
-        // Tepi kiri badan naik sampai pangkal ekor.
-        p.lineTo(x(tl), tj)
-        // Sisi dalam ekor: cekung, menukik ke ujung di bawah.
+        // Tepi kiri, tepat di bawah busur kiri-atas.
+        p.moveTo(x(0f), y(rr))
+        p.quadraticTo(x(0f), y(0f), x(rr), y(0f))
+        // Tepi atas.
+        p.lineTo(x(w - rr), y(0f))
+        p.quadraticTo(x(w), y(0f), x(w), y(rr))
+        // Tepi kanan.
+        p.lineTo(x(w), y(h - th - rr))
+        p.quadraticTo(x(w), y(h - th), x(w - rr), y(h - th))
+        // Tepi bawah sampai pangkal ekor.
+        p.lineTo(x(tl), y(h - th))
+        // Sisi dalam ekor: cekung, menukik ke ujung di (0, h). Cekungan
+        // inilah yang membuatnya seperti kibasan, bukan segitiga batu.
         p.cubicTo(
-            x(tl * 0.82f), th * 0.18f,
-            x(tl * 0.46f), th * 0.66f,
-            x(0f), th,
+            x(tl * 0.60f), y(h - th),
+            x(tl * 0.25f), y(h - th * 0.75f),
+            x(0f), y(h),
         )
+        // Tepi luar ekor: lurus kembali ke atas sepanjang sisi kiri.
+        p.lineTo(x(0f), y(rr))
         p.close()
         return Outline.Generic(p)
     }
@@ -5644,7 +5644,7 @@ private class BentukGelembung(
 private fun Gelembung(
     p: Pesan,
     tampilkanNama: Boolean,
-    awalRentetan: Boolean = true,
+    ekorRentetan: Boolean = true,
     saya: String,
     grup: Boolean,
     foto: String,
@@ -5748,7 +5748,7 @@ private fun Gelembung(
     // Berfungsi untuk pesan masuk (ekor ke avatar) maupun pesan kita.
     // Media (foto/video/GIF) TIDAK berekor, seperti WhatsApp: ekor akan
     // memotong pojok bingkai. Hanya gelembung teks yang berekor.
-    val ekorIni = awalRentetan && !tanpaGelembung && !tampilMedia
+    val ekorIni = ekorRentetan && !tanpaGelembung && !tampilMedia
     val bentuk = remember(sendiri, ekorIni) {
         BentukGelembung(masuk = !sendiri, ekor = ekorIni)
     }
@@ -5854,24 +5854,15 @@ private fun Gelembung(
                             if (kutipanLebar) Modifier.width(IntrinsicSize.Max) else Modifier,
                         )
                         .padding(
-                        // Sisi ekor butuh ruang: ekor memakan ~8dp di
-                        // tepi atas. Tanpa ini tulisan/gambar di pojok
-                        // itu terpotong bentuk gelembung.
+                        // Ekor kini berada di dalam 8dp dasar gelembung,
+                        // jadi tidak perlu ruang tepi tambahan. Padding
+                        // disamakan supaya teks satu rentetan tetap rata.
                         start = when {
-                            ekorIni && !sendiri -> maxOf(
-                                if (stiker) 4.dp else if (tampilMedia) 3.dp else 14.dp,
-                                12.dp,
-                            )
                             stiker -> 4.dp
                             tampilMedia -> 3.dp
-                            sendiri -> 14.dp
-                            else -> 22.dp
+                            else -> 14.dp
                         },
                         end = when {
-                            ekorIni && sendiri -> maxOf(
-                                if (stiker) 4.dp else if (tampilMedia) 3.dp else 14.dp,
-                                12.dp,
-                            )
                             stiker -> 4.dp
                             tampilMedia -> 3.dp
                             else -> 14.dp
@@ -6899,17 +6890,30 @@ private fun BarisMeta(p: Pesan, sendiri: Boolean, warnaPaksa: Color? = null) {
         Text(formatJam(p.waktu), style = MaterialTheme.typography.labelSmall, color = warna)
         if (sendiri) {
             Spacer(Modifier.width(5.dp))
-            // Centang sesuai status: 0 menunggu, 1 terkirim,
-            // 2 diterima, 3 dibaca.
+            // Lambang status kustom: ∞ belum terkirim, α terkirim,
+            // ε diterima, δ dibaca. α/ε putih dengan bayangan tipis
+            // supaya tetap terbaca di gelembung terang.
+            val putih = warnaPaksa == null && p.status in 1..2
             Text(
                 when {
-                    p.status >= 3 -> "✓✓"
-                    p.status == 2 -> "✓✓"
-                    p.status == 1 -> "✓"
-                    else -> "🕘"
+                    p.status >= 3 -> "δ"
+                    p.status == 2 -> "ε"
+                    p.status == 1 -> "α"
+                    else -> "∞"
                 },
-                style = MaterialTheme.typography.labelSmall,
-                color = warnaPaksa ?: if (p.status >= 3) W_Langit else g.centang,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    shadow = if (putih) {
+                        Shadow(Color(0x99000000), Offset(0.6f, 0.6f), blurRadius = 2f)
+                    } else {
+                        null
+                    },
+                ),
+                color = warnaPaksa ?: when {
+                    p.status >= 3 -> W_Langit
+                    p.status >= 1 -> Color.White
+                    else -> g.centang
+                },
             )
         }
     }
@@ -8127,6 +8131,10 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
     val video = p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif"
     val nama = p.mediaNama.ifEmpty { File(p.mediaBerkas).name }
     val mime = p.mediaMime.ifEmpty { if (video) "video/mp4" else "image/*" }
+    // Simbol Simpan/Bagikan/Tutup bisa disembunyikan dengan satu ketuk
+    // pada foto, dan muncul lagi dengan satu ketukan berikutnya. Zoom
+    // tidak mengubahnya, jadi tetap hilang sampai diketuk lagi.
+    var kontrol by remember(p.id) { mutableStateOf(true) }
 
     // Bagikan: berkas media ada di penyimpanan privat app, sedangkan
     // FileProvider hanya membuka cache. Jadi salin dulu ke cache, baru
@@ -8211,19 +8219,21 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
                     PemutarVideoKendali(p.mediaBerkas)
                 }
             } else {
-                GambarZoom(p.mediaBerkas)
+                GambarZoom(p.mediaBerkas) { kontrol = !kontrol }
             }
-            Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                if (p.mediaBerkas.isNotEmpty()) {
-                    IconButton(onClick = { simpan() }) {
-                        Icon(Icons.Filled.Star, contentDescription = "Simpan ke galeri", tint = Color.White)
+            if (kontrol) {
+                Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
+                    if (p.mediaBerkas.isNotEmpty()) {
+                        IconButton(onClick = { simpan() }) {
+                            Icon(Icons.Filled.Star, contentDescription = "Simpan ke galeri", tint = Color.White)
+                        }
+                        IconButton(onClick = { bagikan() }) {
+                            Icon(Icons.Filled.Share, contentDescription = "Bagikan", tint = Color.White)
+                        }
                     }
-                    IconButton(onClick = { bagikan() }) {
-                        Icon(Icons.Filled.Share, contentDescription = "Bagikan", tint = Color.White)
+                    IconButton(onClick = onTutup) {
+                        Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
                     }
-                }
-                IconButton(onClick = onTutup) {
-                    Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
                 }
             }
         }
@@ -8413,7 +8423,7 @@ private fun VideoBulatLayar(berkas: String) {
  * layar tanpa bisa diperbesar.
  */
 @Composable
-private fun GambarZoom(berkas: String) {
+private fun GambarZoom(berkas: String, onTap: () -> Unit = {}) {
     val bmp by produceState<ImageBitmap?>(initialValue = null, berkas) {
         value = withContext(Dispatchers.IO) { muatGambar(berkas, 2048) }
     }
@@ -8450,6 +8460,10 @@ private fun GambarZoom(berkas: String) {
                     }
                     .pointerInput(berkas) {
                         detectTapGestures(
+                            // Ketuk tunggal = sembunyikan/tampilkan simbol
+                            // (Simpan/Bagikan/Tutup). Ketuk dua kali tetap
+                            // untuk zoom cepat.
+                            onTap = { onTap() },
                             onDoubleTap = {
                                 if (skala > 1f) {
                                     skala = 1f

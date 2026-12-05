@@ -313,45 +313,22 @@ func (b *Bridge) HapusStatus(id string) error {
 	return nil
 }
 
-// TandaiStatusDibaca mencatat satu pembaruan sudah ditonton dan
-// mengirim tanda "sudah dilihat" ke pengirimnya.
+// TandaiStatusDibaca mencatat satu pembaruan sudah ditonton, LOKAL
+// saja. Tidak ada tanda "sudah dilihat" yang dikirim ke pengirim.
 //
-// Tanda lokal ditulis lebih dulu: cincin di tab langsung berubah
-// tanpa menunggu server. Kalau pengiriman tanda gagal, pembuat
-// status memang tidak melihat "sudah dilihat" — tetapi pengguna
-// tetap sudah menontonnya, jadi status lokal itu yang benar.
+// Akibatnya nama kita tidak pernah muncul di daftar penonton status
+// orang lain. Arah sebaliknya tidak terpengaruh: laporan baca dari
+// orang yang menonton status KITA tetap diterima dan ditampilkan,
+// karena itu ditangani di kejadian.go, bukan di sini.
 func (b *Bridge) TandaiStatusDibaca(pengirim, id string) error {
-	if id == "" {
-		return nil
-	}
-	if pengirim == "" {
+	if id == "" || pengirim == "" {
 		return nil
 	}
 	if err := b.store.tandaiStatusDibaca(pengirim, id); err != nil {
 		return err
 	}
 	b.emitUpdate(chatStatus)
-
-	c := b.klien()
-	if c == nil || !c.IsLoggedIn() {
-		return nil
-	}
-	// Centang dibaca dimatikan: tandai sudah ditonton LOKAL saja
-	// (cincin berubah), jangan kirim MarkRead ke status@broadcast.
-	// Itu yang menahan nama muncul di daftar penonton status orang
-	// lain; WhatsApp mengikuti setelan centang dibaca yang sama.
-	if b.centangDibacaTersembunyi() {
-		return nil
-	}
-	pengirimJID, err := types.ParseJID(pengirim)
-	if err != nil {
-		return nil
-	}
-	ctx, batal := konteksKirim()
-	defer batal()
-	return c.MarkRead(ctx,
-		[]types.MessageID{types.MessageID(id)}, time.Now(),
-		types.StatusBroadcastJID, pengirimJID)
+	return nil
 }
 
 // bersihkanStatusLama membuang status yang lewat 24 jam beserta

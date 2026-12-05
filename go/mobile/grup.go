@@ -1097,39 +1097,12 @@ func (b *Bridge) BerlanggananKehadiran(jid string) error {
 	return c.SubscribePresence(context.Background(), tujuan)
 }
 
-// centangDibacaTersembunyi melaporkan apakah pengguna memilih
-// "none" untuk centang dibaca.
-//
-// Dipakai bersama oleh TandaiDibaca dan TandaiStatusDibaca supaya
-// aturannya cuma ada di satu tempat. whatsmeow versi ini tidak
-// menyimpan PrivacySettings di c.Store, jadi GetPrivacySettings yang
-// dipakai; ia membaca cache di memori lebih dulu sehingga panggilan
-// ini tidak menambah permintaan jaringan di tiap pesan.
-func (b *Bridge) centangDibacaTersembunyi() bool {
-	c := b.klien()
-	if c == nil {
-		return false
-	}
-	return string(c.GetPrivacySettings(context.Background()).ReadReceipts) == "none"
-}
-
-// KirimKetik mengirim indikator "sedang mengetik".
+// KirimKetik sengaja tidak mengirim apa pun: indikator "sedang
+// mengetik" kita disembunyikan dari lawan bicara. Membaca indikator
+// MEREKA tetap jalan lewat kejadian ChatPresence (kejadian.go),
+// sehingga arahnya asimetris seperti yang diinginkan.
 func (b *Bridge) KirimKetik(jid string, mengetik bool) error {
-	// Indikator mengetik dimatikan: jangan panggil server sama sekali.
-	// Tanpa ini lawan bicara tetap melihat "sedang mengetik" walau
-	// setelannya sudah "none".
-	if b.store.bacaSetelan("ketikan", "none") != "all" {
-		return nil
-	}
-	c, tujuan, err := b.siapkanKirim(jid)
-	if err != nil {
-		return err
-	}
-	status := types.ChatPresencePaused
-	if mengetik {
-		status = types.ChatPresenceComposing
-	}
-	return c.SendChatPresence(context.Background(), tujuan, status, types.ChatPresenceMediaText)
+	return nil
 }
 
 // TandaiDibaca mengirim tanda "sudah dibaca" untuk pesan-pesan
@@ -1142,16 +1115,6 @@ func (b *Bridge) TandaiDibaca(chat string) error {
 	c, tujuan, err := b.siapkanKirim(chat)
 	if err != nil {
 		return err
-	}
-
-	// Centang dibaca dimatikan: jangan kirim MarkRead ke server,
-	// tetapi lencana belum-dibaca tetap dibersihkan secara lokal.
-	// Yang dilarang hanya memberi TAHU lawan bicara, bukan membaca
-	// pesannya di perangkat ini.
-	if b.centangDibacaTersembunyi() {
-		b.store.nolkanBelumDibacaGabungan(chat)
-		b.emitUpdate(chat)
-		return nil
 	}
 
 	ps, err := b.store.ambilPesanGabungan(chat, 50)
@@ -1189,7 +1152,12 @@ func (b *Bridge) TandaiDibaca(chat string) error {
 
 	ctx, batal := konteksKirim()
 	defer batal()
-	if err := c.MarkRead(ctx, ids, terakhir, tujuan, sender); err != nil {
+	// ReadSelf: pesan ditandai terbaca (dan tersinkron ke perangkat
+	// kita yang lain) TANPA memberi tahu pengirim. Kita tetap melihat
+	// centang biru orang lain, tetapi mereka hanya melihat pesan kita
+	// sampai centang dua abu-abu. Setelan centang dibaca akun tidak
+	// diubah, jadi laporan baca dari mereka tetap masuk.
+	if err := c.MarkRead(ctx, ids, terakhir, tujuan, sender, types.ReceiptTypeReadSelf); err != nil {
 		return err
 	}
 	b.store.nolkanBelumDibacaGabungan(chat)

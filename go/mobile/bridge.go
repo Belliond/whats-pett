@@ -37,7 +37,6 @@ import (
 	"go.mau.fi/whatsmeow/proto/waCompanionReg"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/proto/waHistorySync"
-	"go.mau.fi/whatsmeow/proto/waStatusAttributions"
 	"go.mau.fi/whatsmeow/proto/waWa6"
 	"go.mau.fi/whatsmeow/proto/waWeb"
 	wastore "go.mau.fi/whatsmeow/store"
@@ -1432,42 +1431,63 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 // Keduanya dibaca supaya judul lagu tidak hilang di salah satu klien.
 func laguPesan(m *waE2E.Message) (string, string) {
 	if e := m.GetExtendedTextMessage(); e != nil {
-		if mus := e.GetMusicMetadata(); mus != nil &&
-			(mus.GetTitle() != "" || mus.GetAuthor() != "") {
-			return mus.GetTitle(), mus.GetAuthor()
+		if j, a := musikEmbed(e.GetMusicMetadata()); j != "" || a != "" {
+			return j, a
 		}
-		if lp := e.GetLinkPreviewMetadata(); lp != nil {
-			if mus := lp.GetMusicMetadata(); mus != nil &&
-				(mus.GetTitle() != "" || mus.GetAuthor() != "") {
-				return mus.GetTitle(), mus.GetAuthor()
-			}
+		if j, a := musikEmbed(e.GetLinkPreviewMetadata().GetMusicMetadata()); j != "" || a != "" {
+			return j, a
 		}
 	}
-	if mus := atribusiMusik(m); mus != nil {
-		return mus.GetTitle(), mus.GetAuthor()
-	}
-	return "", ""
+	return atribusiMusik(m)
 }
 
-// atribusiMusik membaca lagu dari ContextInfo.StatusAttributions
-// pada teks, gambar, atau video status.
-func atribusiMusik(m *waE2E.Message) *waStatusAttributions.StatusAttribution_Music {
+// musikEmbed membaca EmbeddedMusic. Artis jatuh ke artistAttribution
+// karena sebagian klien hanya mengisi itu (author kosong).
+func musikEmbed(m *waE2E.EmbeddedMusic) (string, string) {
+	if m == nil {
+		return "", ""
+	}
+	artis := m.GetAuthor()
+	if artis == "" {
+		artis = m.GetArtistAttribution()
+	}
+	return m.GetTitle(), artis
+}
+
+// atribusiMusik membaca lagu dari ContextInfo.StatusAttributions.
+// Semua jenis pesan yang bisa menjadi status diperiksa (teks, gambar,
+// video, video bulat, audio, dokumen) supaya judul tidak hilang hanya
+// karena jenis statisnya lain.
+func atribusiMusik(m *waE2E.Message) (string, string) {
 	for _, c := range []*waE2E.ContextInfo{
 		m.GetExtendedTextMessage().GetContextInfo(),
 		m.GetImageMessage().GetContextInfo(),
 		m.GetVideoMessage().GetContextInfo(),
+		m.GetPtvMessage().GetContextInfo(),
+		m.GetAudioMessage().GetContextInfo(),
+		m.GetDocumentMessage().GetContextInfo(),
 	} {
 		if c == nil {
 			continue
 		}
 		for _, at := range c.GetStatusAttributions() {
-			if mus := at.GetMusic(); mus != nil &&
-				(mus.GetTitle() != "" || mus.GetAuthor() != "") {
-				return mus
+			mus := at.GetMusic()
+			if mus == nil {
+				continue
+			}
+			artis := mus.GetAuthor()
+			if artis == "" {
+				artis = mus.GetArtistAttribution()
+			}
+			if artis == "" {
+				artis = mus.GetAuthorName()
+			}
+			if mus.GetTitle() != "" || artis != "" {
+				return mus.GetTitle(), artis
 			}
 		}
 	}
-	return nil
+	return "", ""
 }
 
 // mediaViewOnce melaporkan penanda "sekali lihat" yang menempel di

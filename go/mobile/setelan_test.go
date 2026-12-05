@@ -29,22 +29,20 @@ func TestSetelanBolakBalik(t *testing.T) {
 	}
 }
 
-// KirimKetik dengan setelan "none" harus berhenti SEBELUM menyentuh
-// klien. Klien di sini nil, jadi kalau ia sampai memanggil server
-// fungsinya akan gagal — bukan diam.
-func TestKirimKetikDiamSaatNone(t *testing.T) {
+// KirimKetik sekarang selalu diam: indikator "sedang mengetik" kita
+// tidak pernah dikirim, apa pun setelannya. Ini privasi satu arah —
+// indikator MEREKA tetap diterima lewat kejadian ChatPresence.
+func TestKirimKetikSelaluDiam(t *testing.T) {
 	b := bridgeUji(t)
 
 	if err := b.KirimKetik("628111@s.whatsapp.net", true); err != nil {
-		t.Fatalf("setelan none harus diam, dapat %v", err)
+		t.Fatalf("harus diam, dapat %v", err)
 	}
-
-	// "all" membalik perilakunya: tanpa klien, ia mencoba kirim dan gagal.
 	if err := b.store.tulisSetelan("ketikan", "all"); err != nil {
 		t.Fatalf("tulisSetelan: %v", err)
 	}
-	if err := b.KirimKetik("628111@s.whatsapp.net", true); err == nil {
-		t.Fatal("setelan all seharusnya mencoba kirim dan gagal tanpa klien")
+	if err := b.KirimKetik("628111@s.whatsapp.net", true); err != nil {
+		t.Fatalf("setelan all pun harus diam, dapat %v", err)
 	}
 }
 
