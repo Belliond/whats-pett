@@ -2655,6 +2655,23 @@ private fun LayarProfilSaya(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                // Chip "tentang" di bawah nama, seperti rancangan.
+                Surface(
+                    color = W_KacaNaik,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, W_KacaTepi),
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 10.dp)
+                        .clickable { ubahTentang = true },
+                ) {
+                    Text(
+                        tentang.ifBlank { "Tulis tentang kamu" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_Teks,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
 
                 Spacer(Modifier.height(24.dp))
                 BarisProfil("Nama", nama.ifBlank { "—" }) { ubahNama = true }
@@ -3853,6 +3870,12 @@ private fun TabPanggilan(
         }
 
         Text(
+            "Panggilan terkini",
+            style = MaterialTheme.typography.titleMedium,
+            color = W_Teks,
+            modifier = Modifier.padding(start = 18.dp, top = 10.dp, bottom = 2.dp),
+        )
+        Text(
             "Panggilan hanya bisa diangkat dari HP utama. Perangkat tertaut ini menampilkan riwayatnya.",
             style = MaterialTheme.typography.bodySmall,
             color = W_TeksRedup,
@@ -3912,12 +3935,14 @@ private fun BarisPanggilan(p: Panggilan, foto: String, onBuka: () -> Unit) {
         else -> p.status
     }
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onBuka).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(nama = p.nama.ifEmpty { nomorRapi(p.jid) }, jid = p.jid, ukuran = 46.dp, foto = foto)
+        Box(Modifier.clip(CircleShape).clickable(onClick = onBuka)) {
+            Avatar(nama = p.nama.ifEmpty { nomorRapi(p.jid) }, jid = p.jid, ukuran = 46.dp, foto = foto)
+        }
         Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).clickable(onClick = onBuka)) {
             Text(
                 p.nama.ifEmpty { nomorRapi(p.jid) },
                 style = MaterialTheme.typography.bodyLarge,
@@ -3935,17 +3960,27 @@ private fun BarisPanggilan(p: Panggilan, foto: String, onBuka: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (p.media == "video") {
-                    Text("· Video", style = MaterialTheme.typography.bodySmall, color = W_TeksRedup)
-                }
+                Text("· ${waktuRapi(p.waktu)}", style = MaterialTheme.typography.bodySmall, color = W_TeksRedup)
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            waktuRapi(p.waktu),
-            style = MaterialTheme.typography.labelSmall,
-            color = W_TeksRedup,
-        )
+        // Tombol bulat jenis panggilan di kanan, seperti rancangan.
+        Surface(
+            onClick = onBuka,
+            shape = CircleShape,
+            color = W_KacaNaik,
+            contentColor = W_Langit,
+            border = BorderStroke(1.dp, W_KacaTepi),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    if (p.media == "video") IkonVideo else Icons.Filled.Phone,
+                    contentDescription = if (p.media == "video") "Panggilan video" else "Panggilan suara",
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
     }
 }
 
@@ -8987,6 +9022,39 @@ private fun ItemMenu(
 
 // ---------------- Lembar info grup ----------------
 
+/** Tombol aksi kotak terang (ikon di atas, label di bawah), seperti rancangan. */
+@Composable
+private fun TombolAksiGrup(
+    ikon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = W_KacaNaik,
+        contentColor = W_Langit,
+        border = BorderStroke(1.dp, W_KacaTepi),
+        modifier = modifier,
+    ) {
+        Column(
+            Modifier.padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Icon(ikon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = W_Teks,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
 /**
  * Lembar info grup: nama, deskripsi, pengaturan admin, tautan
  * undangan, dan daftar anggota.
@@ -9076,21 +9144,13 @@ private fun LembarInfoGrup(
                 // perangkat tertaut, jadi sengaja tidak ditampilkan
                 // daripada menaruh tombol yang tidak bekerja.
                 Row(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onCari) {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = W_Langit, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Cari", color = W_Langit)
-                    }
+                    TombolAksiGrup(Icons.Filled.Search, "Cari", Modifier.weight(1f), onCari)
                     if (info.sayaAdmin) {
-                        TextButton(onClick = { tambahAnggota = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = null, tint = W_Langit, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Tambah anggota", color = W_Langit)
-                        }
+                        TombolAksiGrup(Icons.Filled.Add, "Tambah", Modifier.weight(1f)) { tambahAnggota = true }
                     }
                 }
 
