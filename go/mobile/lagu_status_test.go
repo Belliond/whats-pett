@@ -67,3 +67,29 @@ func TestLaguKosongBilaTidakAda(t *testing.T) {
 		t.Fatalf("lagu = %q / %q, mau kosong", p.pesan.Lagu, p.pesan.LaguArtis)
 	}
 }
+
+// Status yang sama bisa datang lebih dari sekali: pertama tanpa metadata
+// lagu, lalu lagi membawa atribusi lagunya (mis. setelah media/atribusi
+// selesai diurai). Barisnya sudah ada, jadi judul lagu susulan tidak
+// boleh hilang di telan upsert yang dibatasi `where`.
+func TestLaguStatusMenyusulTersimpan(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "orang", Jenis: "video", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus pertama: %v", err)
+	}
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "orang", Jenis: "video", Waktu: 1,
+		Lagu: "Hati-Hati di Jalan", LaguArtis: "Tulus",
+	}); err != nil {
+		t.Fatalf("simpanStatus kedua: %v", err)
+	}
+	ps, err := st.daftarStatus(0)
+	if err != nil || len(ps) != 1 {
+		t.Fatalf("daftarStatus: n=%d err=%v", len(ps), err)
+	}
+	if ps[0].Lagu != "Hati-Hati di Jalan" || ps[0].LaguArtis != "Tulus" {
+		t.Fatalf("lagu susulan hilang: %q / %q", ps[0].Lagu, ps[0].LaguArtis)
+	}
+}

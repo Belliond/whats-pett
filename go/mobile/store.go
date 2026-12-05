@@ -769,7 +769,27 @@ func (s *Store) daftarChat() ([]Chat, error) {
 // status tanpa jalur kedua yang harus dijaga terpisah.
 func (s *Store) simpanStatus(p Pesan) (bool, error) {
 	p.ChatJID = chatStatus
-	return s.simpanPesan(p, p.Diteruskan)
+	ubah, err := s.simpanPesan(p, p.Diteruskan)
+	if err != nil {
+		return ubah, err
+	}
+	// `simpanPesan` sengaja MENAHAN pembaruan baris yang sudah ada
+	// (penjaga sekali-lihat / pesan belum terbaca). Untuk status, itu
+	// ikut menutup pintu bagi metadata lagu yang baru menyusul pada
+	// kedatangan berikutnya — akibatnya judul musik status tidak
+	// pernah muncul walau lagunya ada. Dua kolom ini diperbarui
+	// langsung, di luar penjaga itu.
+	if p.Lagu != "" || p.LaguArtis != "" {
+		if _, err := s.db.Exec(`
+			update pesan
+			   set lagu = coalesce(nullif(?, ''), lagu),
+			       lagu_artis = coalesce(nullif(?, ''), lagu_artis)
+			 where chat_jid = ? and id = ?`,
+			p.Lagu, p.LaguArtis, chatStatus, p.ID); err != nil {
+			return ubah, err
+		}
+	}
+	return ubah, nil
 }
 
 // chatStatus adalah ID percakapan semu tempat WhatsApp mengirim
