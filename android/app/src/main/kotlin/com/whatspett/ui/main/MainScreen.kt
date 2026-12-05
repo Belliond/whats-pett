@@ -5476,8 +5476,8 @@ internal sealed interface Baris {
     data class Isi(
         val p: Pesan,
         val nama: Boolean,
+        /** Pesan pertama satu rentetan (pengirim & waktu sama). */
         val awal: Boolean = false,
-        val akhir: Boolean = false,
     ) : Baris
 }
 
@@ -5524,15 +5524,13 @@ private fun susunBaris(ps: List<Pesan>): List<Baris> {
             hariLalu = label
         }
         val sebelum = ps.getOrNull(i - 1)
-        val sesudah = ps.getOrNull(i + 1)
+        // Rentetan = pesan berurutan dari pengirim yang sama dalam 5
+        // menit. Hanya pesan PERTAMA rentetan yang diberi nama/avatar
+        // dan ekor, jadi keduanya memakai penanda `awal` yang sama.
         val awal = sebelum == null || sebelum.pengirim != p.pengirim ||
             p.waktu - sebelum.waktu > 5 * 60_000
-        // Pesan masuk berekor di ujung BAWAH rentetan, pesan keluar di
-        // ujung ATAS. Keduanya butuh tahu ujung rentetan masing-masing.
-        val akhir = sesudah == null || sesudah.pengirim != p.pengirim ||
-            sesudah.waktu - p.waktu > 5 * 60_000
         val nama = !p.dariSaya && awal
-        hasil += Baris.Isi(p, nama, awal, akhir)
+        hasil += Baris.Isi(p, nama, awal)
     }
     return hasil
 }
