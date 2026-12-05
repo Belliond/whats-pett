@@ -249,23 +249,35 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 	// namanya menempel di JID nomor (atau sebaliknya). Tanpa
 	// penelusuran ini daftar "Dilihat oleh" hanya berisi angka.
 	hasil := make([]TandaTerima, 0, len(ts))
-	ada := make(map[string]bool, len(ts))
+	ada := make(map[string]int, len(ts))
 	dicari := 0
 	for _, t := range ts {
 		if t.Nama == "" && dicari < 12 {
 			t.Nama = b.namaTerbaik(t.JID)
 			dicari++
 		}
-		// Satu orang bisa melapor dari dua perangkat/JID; tampilkan
-		// sekali saja seperti WhatsApp.
+		// Satu orang bisa melapor dari dua perangkat/JID (LID dan nomor
+		// teleponnya); tampilkan sekali saja seperti WhatsApp — tetapi
+		// hitungan "dilihat N×" dari baris kembar itu DIGABUNG, bukan
+		// dibuang. Dulu baris kedua dilewati begitu saja, sehingga
+		// hitungan selalu 1 walau laporan datang berkali-kali dari dua
+		// JID milik orang yang sama.
 		kunci := strings.ToLower(t.Nama)
 		if kunci == "" {
 			kunci = kunciKontak(t.JID)
 		}
-		if ada[kunci] {
+		if i, sudah := ada[kunci]; sudah {
+			// Gabungkan, jangan buang: hitungan tertinggi menang,
+			// waktu terbaru menang.
+			if t.Kali > hasil[i].Kali {
+				hasil[i].Kali = t.Kali
+			}
+			if t.Waktu > hasil[i].Waktu {
+				hasil[i].Waktu = t.Waktu
+			}
 			continue
 		}
-		ada[kunci] = true
+		ada[kunci] = len(hasil)
 		hasil = append(hasil, t)
 	}
 	// WhatsApp menampilkan penonton terbaru di atas; daftar dari

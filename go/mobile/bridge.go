@@ -1422,13 +1422,17 @@ func petakanPesan(v *events.Message) *pesanMasuk {
 }
 
 // laguPesan mengembalikan judul & artis lagu yang dipakai pembuat
-// status, kosong bila tidak ada. WhatsApp menaruhnya di dua tempat
-// menurut versi klien:
-//   - `ExtendedTextMessage.MusicMetadata` / `LinkPreviewMetadata.
-//     MusicMetadata` (EmbeddedMusic) — bentuk baru;
-//   - `ContextInfo.StatusAttributions[].Music` — bentuk lama.
+// status, kosong bila tidak ada.
 //
-// Keduanya dibaca supaya judul lagu tidak hilang di salah satu klien.
+// WhatsApp menaruh metadata lagu di dua tempat berbeda menurut versi
+// klien, dan keduanya dibaca supaya judul tidak hilang:
+//  1. `ExtendedTextMessage.MusicMetadata` / `LinkPreviewMetadata.
+//     MusicMetadata` (EmbeddedMusic) — bentuk baru;
+//  2. `ContextInfo.StatusAttributions[].Music` — bentuk atribusi, yang
+//     menempel di SEMUA jenis pesan status (teks, gambar, video, audio).
+//
+// `MusicMetadata` hanya ada di pesan teks, jadi cabang 2 yang menutup
+// status media.
 func laguPesan(m *waE2E.Message) (string, string) {
 	if e := m.GetExtendedTextMessage(); e != nil {
 		if j, a := musikEmbed(e.GetMusicMetadata()); j != "" || a != "" {

@@ -213,11 +213,15 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 		}
 	}
 
-	// Penonton status: tanda terima untuk status KITA bisa datang
-	// dengan chat = status@broadcast (bentuk baru) atau JID penontonnya
-	// (bentuk lama). Karena itu pesannya dikenali dari ID-nya. Dulu
-	// hanya chat == status@broadcast yang diterima, sehingga daftar
-	// penonton selalu kosong (0) walau statusnya sudah ditonton.
+	// Penonton status: tanda terima untuk status KITA datang dengan
+	// `Chat` = status@broadcast (bentuk baru) atau JID penontonnya
+	// (bentuk lama), sementara `Sender`/`MessageSender` berisi penonton.
+	//
+	// Jangan memeriksa `v.Chat.Server` saja: pada laporan status, `Chat`
+	// bisa berisi JID penonton sendiri. Yang menentukan cukup
+	// `pesanMilikSaya(chatStatus, id)` di dalam — hanya status KITA yang
+	// cocok. Jejak `/status` mencatat bentuk mentahnya supaya terbukti
+	// apakah server mengirim ulang laporan dari orang yang sama.
 	statusBerubah := false
 	if v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed {
 		penonton := v.Sender.String()
@@ -227,10 +231,8 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 		if penonton != "" && penonton != chatStatus && penonton != b.MyJID() {
 			for _, id := range v.MessageIDs {
 				if b.store.pesanMilikSaya(chatStatus, string(id)) {
-					// Jejak /status: membuktikan apakah server mengirim
-					// ulang laporan "dibaca" tiap kali orang yang sama
-					// membuka status — dasar hitungan "dilihat N×".
-					b.catat(fmt.Sprintf("status %s oleh %s", v.Type, penonton))
+					b.catat(fmt.Sprintf("status %s oleh %s chat=%s id=%s",
+						v.Type, penonton, v.Chat.String(), id))
 					if err := b.store.simpanTandaTerima(
 						chatStatus, string(id), penonton, 3,
 					); err == nil {
@@ -246,12 +248,13 @@ func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 	// `ReadSelf`/`PlayedSelf` adalah perangkat kita sendiri, bukan
 	// pembaca lain, jadi tidak dihitung.
 	//
-	// Status (`status@broadcast`) TIDAK lewat sini: penontonnya sudah
-	// dicatat di blok di atas. Dulu kedua blok menangani status
-	// sekaligus, sehingga satu kali menonton tercatat dua kali — dan
-	// itu merusak hitungan "dilihat N×".
+	// Status (`status@broadcast`) WAJIB dilewati: laporan penonton status
+	// juga datang sebagai receipt `IsGroup` dengan `Chat` =
+	// `status@broadcast` (lihat `parseMessageSource` di whatsmeow), jadi
+	// tanpa pemeriksaan ini satu kali menonton tercatat DUA kali dan
+	// hitungan "dilihat N×" jadi dobel.
 	grup := v.IsGroup
-	if grup && v.Sender.String() != "" &&
+	if grup && chat != chatStatus && v.Sender.String() != "" &&
 		(v.Type == types.ReceiptTypeRead || v.Type == types.ReceiptTypePlayed) {
 		for _, id := range v.MessageIDs {
 			if b.store.pesanMilikSaya(chat, string(id)) {

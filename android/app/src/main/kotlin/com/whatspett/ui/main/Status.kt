@@ -953,6 +953,9 @@ internal fun StatusPenuh(
                                     Text("👁", fontSize = 15.sp)
                                     Spacer(Modifier.width(6.dp))
                                     Text(
+                                        // WhatsApp menghitung ORANG; hitungan
+                                        // "dilihat N×" per orang ada di
+                                        // lembar penonton.
                                         "${penontonKini.size}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color.White,
@@ -1050,7 +1053,14 @@ internal fun StatusPenuh(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "Dilihat oleh ${penontonKini.size}",
+                                // Jumlah ORANG (bukan jumlah laporan),
+                                // ditambah total tayangan bila ada yang
+                                // menonton lebih dari sekali.
+                                buildString {
+                                    append("Dilihat oleh ${penontonKini.size}")
+                                    val tayangan = penontonKini.sumOf { if (it.kali > 0) it.kali else 1 }
+                                    if (tayangan > penontonKini.size) append(" · $tayangan× tayang")
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 color = W_Teks,
                                 modifier = Modifier.weight(1f),

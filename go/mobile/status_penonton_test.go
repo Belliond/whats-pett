@@ -26,9 +26,13 @@ func TestPenontonStatusDariTandaTerima(t *testing.T) {
 	lid := types.NewJID("1111", types.HiddenUserServer)
 	pn := types.NewJID("2222", types.DefaultUserServer)
 
-	// Jalur status@broadcast, seperti grouped receipt sungguhan.
+	// Jalur status@broadcast, persis bentuk grouped receipt whatsmeow:
+	// `Chat` = status@broadcast, `IsGroup` = true, `Sender` = penonton.
+	// Cabang grup di kejadian.go harus MENGABAIKAN bentuk ini, kalau
+	// tidak satu kali menonton tercatat dua kali dan "dilihat N×" jadi
+	// dobel.
 	b.tanganiTandaTerima(&events.Receipt{
-		MessageSource: types.MessageSource{Chat: types.StatusBroadcastJID, Sender: lid},
+		MessageSource: types.MessageSource{Chat: types.StatusBroadcastJID, Sender: lid, IsGroup: true},
 		Type:          types.ReceiptTypeRead,
 		MessageIDs:    []types.MessageID{"s1"},
 	})
@@ -59,6 +63,11 @@ func TestPenontonStatusDariTandaTerima(t *testing.T) {
 	for _, x := range ts {
 		if x.Status != 3 {
 			t.Fatalf("status penonton = %d, mau 3", x.Status)
+		}
+		// Satu kali menonton = satu laporan. Kalau cabang grup di
+		// kejadian.go ikut menyimpannya, nilainya jadi 2.
+		if x.Kali != 1 {
+			t.Fatalf("dilihat %d× untuk %s, mau 1×: %+v", x.Kali, x.JID, x)
 		}
 	}
 }
