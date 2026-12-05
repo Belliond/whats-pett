@@ -2267,8 +2267,10 @@ private fun DaftarChat(
             ) {
                 Saring.entries.forEachIndexed { i, s ->
                     val hidup = i == saring
+                    // Rancangan 01: angka "belum dibaca" tampil sebagai
+                    // bulatan putih bernomor, bukan di dalam teks pil.
+                    val jumlah = if (s == Saring.BELUM && belumTotal > 0) belumTotal else 0
                     val label = when (s) {
-                        Saring.BELUM -> if (belumTotal > 0) "Belum dibaca ($belumTotal)" else s.label
                         Saring.FAVORIT -> "Favorit ★"
                         else -> s.label
                     }
@@ -2277,15 +2279,32 @@ private fun DaftarChat(
                         shape = CircleShape,
                         // Rancangan: pil non-aktif pun berisi kaca tipis,
                         // bukan hanya garis tepi.
-                        color = if (hidup) W_KacaNaik else W_OnLatar.copy(alpha = 0.16f),
+                        color = if (hidup) W_PilAktif else W_OnLatar.copy(alpha = 0.16f),
                         contentColor = if (hidup) W_Teks else W_OnLatar,
                         border = if (hidup) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),
                     ) {
-                        Text(
-                            label,
-                            style = MaterialTheme.typography.labelMedium,
+                        Row(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            if (jumlah > 0) {
+                                Spacer(Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .background(W_OnLatar, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        "$jumlah",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = W_Teks,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
