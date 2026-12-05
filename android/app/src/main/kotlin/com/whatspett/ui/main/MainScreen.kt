@@ -242,6 +242,7 @@ import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_LangitTua
+import com.whatspett.ui.theme.W_Malam
 import com.whatspett.ui.theme.W_OnLine
 import com.whatspett.ui.theme.W_Padat
 import com.whatspett.ui.theme.W_PadatNaik
@@ -1261,13 +1262,12 @@ private fun Beranda(
                     Surface(
                         onClick = { menuBuat = true },
                         shape = RoundedCornerShape(18.dp),
-                        color = W_KacaNaik,
-                        border = BorderStroke(1.dp, W_KacaTepi),
+                        color = W_Teks,
                         shadowElevation = 8.dp,
                         modifier = Modifier.size(54.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Percakapan baru", tint = W_Teks, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Filled.Edit, contentDescription = "Percakapan baru", tint = W_Malam, modifier = Modifier.size(22.dp))
                         }
                     }
                     MenuTema(expanded = menuBuat, onDismissRequest = { menuBuat = false }) {

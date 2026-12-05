@@ -26,13 +26,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +67,8 @@ import com.whatspett.ui.theme.W_TeksRedup
 internal fun LayarTampilan(onTutup: () -> Unit) {
     val ctx = LocalContext.current
     BackHandler(enabled = true) { onTutup() }
+    // Baris mana yang sedang dibuka (kosong = semua tertutup).
+    var buka by remember { mutableStateOf("") }
 
     Surface(color = W_Padat_alpha(), modifier = Modifier.fillMaxSize()) {
         Column(
@@ -97,53 +105,78 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
                 }
 
                 Judul("Warna aksen")
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                BarisNilai(
+                    judul = "Warna aksen",
+                    nilai = Aksen[Tampilan.aksen.coerceIn(Aksen.indices)].nama,
+                    terbuka = buka == "aksen",
+                    ikon = { KotakWarna(Aksen[Tampilan.aksen.coerceIn(Aksen.indices)].terang) },
                 ) {
-                    Aksen.forEachIndexed { i, a ->
-                        LingkaranAksen(a.nama, a.terang, Tampilan.aksen == i) {
-                            Tampilan.aksen = i
+                    buka = if (buka == "aksen") "" else "aksen"
+                }
+                if (buka == "aksen") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Aksen.forEachIndexed { i, a ->
+                            LingkaranAksen(a.nama, a.terang, Tampilan.aksen == i) {
+                                Tampilan.aksen = i
+                                TersimpanTampilan.simpan(ctx)
+                            }
+                        }
+                    }
+                }
+
+                Judul("Wallpaper")
+                BarisNilai(
+                    judul = "Wallpaper",
+                    nilai = if (Tampilan.polos) "Polos" else "Lanskap",
+                    terbuka = buka == "wallpaper",
+                    ikon = { KotakWarna(Aksen[Tampilan.aksen.coerceIn(Aksen.indices)].terang) },
+                ) {
+                    buka = if (buka == "wallpaper") "" else "wallpaper"
+                }
+                if (buka == "wallpaper") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PilihanKotak("Lanskap", !Tampilan.polos, Modifier.weight(1f)) {
+                            Tampilan.polos = false
+                            TersimpanTampilan.simpan(ctx)
+                        }
+                        PilihanKotak("Polos", Tampilan.polos, Modifier.weight(1f)) {
+                            Tampilan.polos = true
                             TersimpanTampilan.simpan(ctx)
                         }
                     }
                 }
 
                 Judul("Ukuran teks")
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                BarisNilai(
+                    judul = "Ukuran teks",
+                    nilai = listOf("Kecil", "Sedang", "Besar")[Tampilan.ukuranTeks.coerceIn(0, 2)],
+                    terbuka = buka == "teks",
+                    ikon = { Text("Aa", style = MaterialTheme.typography.bodyLarge, color = W_Langit) },
                 ) {
-                    listOf("Kecil", "Sedang", "Besar").forEachIndexed { i, label ->
-                        PilihanKotak(label, Tampilan.ukuranTeks == i, Modifier.weight(1f)) {
-                            Tampilan.ukuranTeks = i
-                            TersimpanTampilan.simpan(ctx)
+                    buka = if (buka == "teks") "" else "teks"
+                }
+                if (buka == "teks") {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        listOf("Kecil", "Sedang", "Besar").forEachIndexed { i, label ->
+                            PilihanKotak(label, Tampilan.ukuranTeks == i, Modifier.weight(1f)) {
+                                Tampilan.ukuranTeks = i
+                                TersimpanTampilan.simpan(ctx)
+                            }
                         }
                     }
                 }
                 Text(
-                    "Contoh: beginilah tampilan pesan di WhatsPett.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = W_TeksKedua,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                )
-
-                Judul("Wallpaper")
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    PilihanKotak("Lanskap", !Tampilan.polos, Modifier.weight(1f)) {
-                        Tampilan.polos = false
-                        TersimpanTampilan.simpan(ctx)
-                    }
-                    PilihanKotak("Polos", Tampilan.polos, Modifier.weight(1f)) {
-                        Tampilan.polos = true
-                        TersimpanTampilan.simpan(ctx)
-                    }
-                }
-                Text(
-                    "Pilihanmu berlaku untuk seluruh aplikasi dan tersimpan otomatis.",
+                    "Contoh: beginilah tampilan pesan di WhatsPett. Pilihanmu berlaku " +
+                        "untuk seluruh aplikasi dan tersimpan otomatis.",
                     style = MaterialTheme.typography.bodySmall,
                     color = W_TeksRedup,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -151,6 +184,51 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
             }
         }
     }
+}
+
+/** Satu baris "judul — nilai ›" di layar Tampilan, seperti rancangan. */
+@Composable
+private fun BarisNilai(
+    judul: String,
+    nilai: String,
+    terbuka: Boolean,
+    ikon: @Composable () -> Unit,
+    onKlik: () -> Unit,
+) {
+    Surface(
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onKlik)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { ikon() }
+            Text(
+                judul,
+                style = MaterialTheme.typography.bodyLarge,
+                color = W_Teks,
+                modifier = Modifier.weight(1f).padding(start = 16.dp),
+            )
+            Text(nilai, style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
+            Icon(
+                if (terbuka) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = W_TeksRedup,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/** Kotak warna kecil sebagai penanda baris (mis. warna aksen aktif). */
+@Composable
+private fun KotakWarna(warna: Color) {
+    Box(Modifier.size(20.dp).clip(RoundedCornerShape(6.dp)).background(warna))
 }
 
 /** Warna dasar layar; sedikit lebih pekat dari kaca supaya terbaca. */
