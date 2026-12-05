@@ -61,6 +61,8 @@ import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_Garis
 import com.whatspett.ui.theme.W_Teks
+import com.whatspett.ui.theme.W_OnLatar
+import com.whatspett.ui.theme.W_OnLatarRedup
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
 import kotlinx.coroutines.Dispatchers
@@ -110,9 +112,10 @@ fun Pembaruan(
 
             item(key = "kepala-terkini") {
                 Text(
-                    "Pembaruan terkini",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = W_TeksKedua,
+                    "Pembaruan",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = W_OnLatar,
                     modifier = Modifier.padding(start = 20.dp, top = 20.dp, bottom = 6.dp),
                 )
             }
@@ -122,7 +125,7 @@ fun Pembaruan(
                     Text(
                         "Belum ada pembaruan dari kontak.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = W_TeksRedup,
+                        color = W_OnLatarRedup,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
                 }
@@ -143,17 +146,18 @@ fun Pembaruan(
                     Text(
                         "Saluran",
                         style = MaterialTheme.typography.titleMedium,
-                        color = W_Teks,
+                        fontWeight = FontWeight.Bold,
+                        color = W_OnLatar,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
                         "Ikuti",
                         style = MaterialTheme.typography.labelLarge,
-                        color = W_Langit,
+                        color = W_OnLatar,
                         modifier = Modifier.clickable { ikut = true }.padding(horizontal = 10.dp, vertical = 6.dp),
                     )
                     IconButton(onClick = onSegarkanSaluran) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang saluran", tint = W_TeksKedua)
+                        Icon(Icons.Filled.Refresh, contentDescription = "Muat ulang saluran", tint = W_OnLatar)
                     }
                 }
             }
@@ -163,7 +167,7 @@ fun Pembaruan(
                     Text(
                         galatSaluran,
                         style = MaterialTheme.typography.bodySmall,
-                        color = W_TeksRedup,
+                        color = W_OnLatarRedup,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
                     )
                 }
@@ -174,7 +178,7 @@ fun Pembaruan(
                     Text(
                         "Belum mengikuti saluran",
                         style = MaterialTheme.typography.bodySmall,
-                        color = W_TeksRedup,
+                        color = W_OnLatarRedup,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
                     )
                 }
@@ -185,13 +189,14 @@ fun Pembaruan(
             }
         }
 
-        // Tombol kamera: jalan pintas membuat status, seperti rancangan.
+        // Tombol kamera: jalan pintas membuat status, seperti rancangan
+        // (kotak putih membulat, bukan lingkaran).
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(20.dp)
                 .size(56.dp)
-                .clip(CircleShape)
+                .clip(RoundedCornerShape(18.dp))
                 .background(W_KacaNaik)
                 .clickable(onClick = onBuatStatus),
             contentAlignment = Alignment.Center,

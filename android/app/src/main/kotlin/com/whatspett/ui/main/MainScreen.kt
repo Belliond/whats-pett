@@ -244,6 +244,8 @@ import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_LangitTua
 import com.whatspett.ui.theme.W_Malam
 import com.whatspett.ui.theme.W_OnLine
+import com.whatspett.ui.theme.W_OnLatar
+import com.whatspett.ui.theme.W_OnLatarRedup
 import com.whatspett.ui.theme.W_Padat
 import com.whatspett.ui.theme.W_PadatNaik
 import com.whatspett.ui.theme.W_Pil
@@ -686,13 +688,15 @@ private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int, gelap: Boo
     } else {
         c.drawColor(if (gelap) 0xFF0A101C.toInt() else 0xFFDCE5F4.toInt())
     }
-    // Rancangan menaikkan kecerahan lanskap: bagian atas hampir putih
-    // supaya teks navy di kartu kaca tetap terbaca, sementara
-    // pegunungan dan danau di bawah tetap terlihat.
+    // Rancangan TIDAK memutihkan lanskap: pegunungan dan danau tetap
+    // terlihat, hanya dikabutkan biru navy. Terukur di rancangan hampir
+    // SERAGAM dari atas ke bawah: atas ≈ #5D6F93, tengah ≈ #67799E,
+    // bawah ≈ #687BA1 (lanskap mentah: atas #7587AE, bawah #8BA0C5) —
+    // jadi kabut navy ~0,30 yang menipis tipis ke bawah.
     val selubung = if (gelap) {
         intArrayOf(0xA60A101C.toInt(), 0x7A0A101C, 0x730A101C, 0x990A101C.toInt())
     } else {
-        intArrayOf(0xD9FFFFFF.toInt(), 0x99FFFFFF.toInt(), 0x59FFFFFF, 0x73FFFFFF)
+        intArrayOf(0x50233A63, 0x49233A63, 0x40233A63, 0x40233A63)
     }
     c.drawRect(
         0f, 0f, w.toFloat(), h.toFloat(),
@@ -1268,12 +1272,12 @@ private fun Beranda(
                     Surface(
                         onClick = { menuBuat = true },
                         shape = RoundedCornerShape(18.dp),
-                        color = W_Teks,
+                        color = W_KacaNaik,
                         shadowElevation = 8.dp,
                         modifier = Modifier.size(54.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.Filled.Edit, contentDescription = "Percakapan baru", tint = W_Malam, modifier = Modifier.size(22.dp))
+                            Icon(Icons.Filled.Edit, contentDescription = "Percakapan baru", tint = W_Teks, modifier = Modifier.size(22.dp))
                         }
                     }
                     MenuTema(expanded = menuBuat, onDismissRequest = { menuBuat = false }) {
@@ -1391,18 +1395,18 @@ private fun KepalaBeranda(
                 }
             }
             IconButton(onClick = onTutupCari) {
-                Icon(Icons.Filled.Close, contentDescription = "Tutup pencarian", tint = W_Teks)
+                Icon(Icons.Filled.Close, contentDescription = "Tutup pencarian", tint = W_OnLatar)
             }
         } else {
             Spacer(Modifier.width(4.dp))
             LogoWordmark()
             Spacer(Modifier.weight(1f))
             IconButton(onClick = onMulaiCari) {
-                Icon(Icons.Filled.Search, contentDescription = "Cari chat", tint = W_Teks)
+                Icon(Icons.Filled.Search, contentDescription = "Cari chat", tint = W_OnLatar)
             }
             Box {
                 IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = W_Teks)
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Menu", tint = W_OnLatar)
                 }
                 MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
@@ -1456,8 +1460,8 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                     onClick = { onPilih(t.ordinal) },
                     shape = RoundedCornerShape(14.dp),
                     color = Color.Transparent,
-                    contentColor = if (hidup) W_Teks else W_TeksKedua,
-                    border = if (hidup) null else BorderStroke(1.dp, W_Garis),
+                    contentColor = if (hidup) W_Teks else W_OnLatar,
+                    border = null,
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     Row(
@@ -1475,7 +1479,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                                 Tab.PANGGL -> Icons.Filled.Phone
                             },
                             contentDescription = null,
-                            tint = if (hidup) W_Langit else W_TeksKedua,
+                            tint = if (hidup) W_Langit else W_OnLatar,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(5.dp))
@@ -2229,7 +2233,7 @@ private fun DaftarChat(
                             Icon(
                                 Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Kembali",
-                                tint = W_TeksRedup,
+                                tint = W_OnLatar,
                                 modifier = Modifier.size(20.dp),
                             )
                         } else {
@@ -2237,7 +2241,7 @@ private fun DaftarChat(
                             Icon(
                                 IkonArsip,
                                 contentDescription = null,
-                                tint = W_TeksRedup,
+                                tint = W_OnLatar,
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -2245,14 +2249,14 @@ private fun DaftarChat(
                         Text(
                             "Diarsipkan",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = W_Teks,
+                            color = W_OnLatar,
                             modifier = Modifier.weight(1f),
                         )
                         if (!arsipTerbuka) {
                             Text(
                                 "$jmlArsip",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = W_TeksRedup,
+                                color = W_OnLatarRedup,
                             )
                         }
                     }
@@ -2275,8 +2279,8 @@ private fun DaftarChat(
                         onClick = { onSaring(i) },
                         shape = CircleShape,
                         color = if (hidup) W_KacaNaik else Color.Transparent,
-                        contentColor = if (hidup) W_Teks else W_TeksRedup,
-                        border = BorderStroke(1.dp, if (hidup) W_Langit.copy(alpha = 0.45f) else W_KacaTepi),
+                        contentColor = if (hidup) W_Teks else W_OnLatar,
+                        border = if (hidup) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),
                     ) {
                         Text(
                             label,

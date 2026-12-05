@@ -11,9 +11,10 @@ import androidx.compose.ui.graphics.Color
 //
 //  Rancangan (design/whatspett_screen_*.png) memakai TEMA
 //  TERANG: kaca putih tembus pandang di atas lanskap Fuji
-//  yang dinaikkan kecerlangannya, teks navy, aksen biru
-//  periwinkle. Tema "Gelap" adalah versi gelap dari tampilan
-//  yang sama.
+//  yang tetap terlihat (hanya dikabutkan biru navy tipis),
+//  teks putih untuk judul/pil di atas lanskap, teks navy di
+//  dalam kartu kaca, aksen biru periwinkle. Tema "Gelap"
+//  adalah versi gelap dari tampilan yang sama.
 //
 //  Token `W_*` adalah GETTER yang membaca state Tampilan, jadi
 //  setiap pemakaian ikut berubah tanpa menyentuh ratusan titik
@@ -112,6 +113,15 @@ val W_Garis: Color get() = if (Tampilan.gelap) G_Garis else T_Garis
 val W_Teks: Color get() = if (Tampilan.gelap) G_Teks else T_Teks
 val W_TeksKedua: Color get() = if (Tampilan.gelap) G_TeksKedua else T_TeksKedua
 val W_TeksRedup: Color get() = if (Tampilan.gelap) G_TeksRedup else T_TeksRedup
+
+/**
+ * Teks/ikon yang digambar LANGSUNG di atas wallpaper (judul beranda,
+ * pil tab, baris penyaring) — bukan di dalam kartu kaca. Rancangan
+ * memakai PUTIH di sini; memakai [W_Teks] (navy) membuatnya tenggelam
+ * di lanskap yang kini tidak lagi diputihkan.
+ */
+val W_OnLatar: Color get() = if (Tampilan.gelap) G_Teks else Color(0xFFFFFFFF)
+val W_OnLatarRedup: Color get() = if (Tampilan.gelap) G_TeksKedua else Color(0xE0FFFFFF)
 
 // Aksen
 val W_Langit: Color get() = Aksen[Tampilan.aksen].let { if (Tampilan.gelap) it.gelap else it.terang }
