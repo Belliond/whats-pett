@@ -287,7 +287,7 @@ private fun adaTautan(teks: String): Boolean {
  * Kelompokkan media per bulan (terbaru dulu) dengan label "Bulan ini",
  * "Bulan lalu", atau nama bulan + tahun.
  */
-private fun kelompokBulan(isi: List<Pesan>): List<Pair<String, List<Pesan>>> {
+internal fun kelompokBulan(isi: List<Pesan>): List<Pair<String, List<Pesan>>> {
     if (isi.isEmpty()) return emptyList()
     val kunci = java.text.SimpleDateFormat("yyyy-MM", java.util.Locale.US)
     val nama = java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale("in", "ID"))

@@ -51,7 +51,7 @@ class AksenPilihan(
 )
 
 val Aksen = listOf(
-    AksenPilihan("Biru Lembut", Color(0xFF5B7FD6), Color(0xFFFFFFFF), Color(0xFF9CC6F2), Color(0xFF152238)),
+    AksenPilihan("Biru Lembut", Color(0xFF4C6FD0), Color(0xFFFFFFFF), Color(0xFF9CC6F2), Color(0xFF152238)),
     AksenPilihan("Hijau Lembut", Color(0xFF4FA97A), Color(0xFFFFFFFF), Color(0xFF9BD8B0), Color(0xFF12301E)),
     AksenPilihan("Ungu Lembut", Color(0xFF8A6BD1), Color(0xFFFFFFFF), Color(0xFFC3AAF2), Color(0xFF231543)),
     AksenPilihan("Mawar", Color(0xFFD2698E), Color(0xFFFFFFFF), Color(0xFFF0B4C8), Color(0xFF3A1524)),
@@ -118,8 +118,8 @@ val W_Langit: Color get() = Aksen[Tampilan.aksen].let { if (Tampilan.gelap) it.g
 val W_LangitTua: Color get() = Aksen[Tampilan.aksen].let { if (Tampilan.gelap) it.onGelap else it.onTerang }
 val W_Pil: Color get() = if (Tampilan.gelap) G_Pil else T_Pil
 val W_Badge: Color get() = W_Langit
-val W_Bahaya: Color get() = if (Tampilan.gelap) Color(0xFFF27C8A) else Color(0xFFE0576B)
-val W_OnLine: Color get() = if (Tampilan.gelap) Color(0xFF5FD39B) else Color(0xFF2FA968)
+val W_Bahaya: Color get() = if (Tampilan.gelap) Color(0xFFF27C8A) else Color(0xFFC8394E)
+val W_OnLine: Color get() = if (Tampilan.gelap) Color(0xFF5FD39B) else Color(0xFF1E8449)
 
 // Gelembung
 val W_Masuk: Color get() = if (Tampilan.gelap) G_Masuk else T_Masuk
