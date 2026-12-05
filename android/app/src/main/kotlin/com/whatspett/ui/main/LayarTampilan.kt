@@ -263,7 +263,7 @@ private fun KartuTema(mode: ModeTema, dipilih: Boolean, modifier: Modifier = Mod
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(96.dp)
+                .height(116.dp)
                 .clip(RoundedCornerShape(16.dp))
                 .background(dasar)
                 .border(
@@ -273,12 +273,23 @@ private fun KartuTema(mode: ModeTema, dipilih: Boolean, modifier: Modifier = Mod
                 )
                 .clickable(onClick = onClick),
         ) {
-            Box(Modifier.fillMaxWidth().height(16.dp).background(atas))
-            Column(Modifier.padding(top = 26.dp, start = 9.dp, end = 9.dp)) {
+            Box(Modifier.fillMaxWidth().height(20.dp).background(atas))
+            Column(Modifier.padding(top = 32.dp, start = 9.dp, end = 9.dp)) {
                 Box(Modifier.fillMaxWidth(0.8f).height(7.dp).clip(RoundedCornerShape(4.dp)).background(isi))
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth(0.55f).height(7.dp).clip(RoundedCornerShape(4.dp)).background(isi))
             }
+            // Bilah ketik kecil di kiri-bawah, supaya kartunya terbaca
+            // sebagai layar percakapan seperti rancangan.
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 9.dp, bottom = 28.dp)
+                    .fillMaxWidth(0.46f)
+                    .height(9.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(isi),
+            )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)

@@ -165,7 +165,9 @@ internal fun warnaGelembung(kunci: String): Color =
     Color.hsv(hueUntuk(kunci), 0.30f, 0.28f).copy(alpha = 0.90f)
 
 internal fun warnaNama(kunci: String): Color =
-    Color.hsv(hueUntuk(kunci), 0.42f, 1f)
+    // Nama pengirim grup. Di tema terang gelembungnya putih, jadi
+    // warnanya digelapkan supaya tetap terbaca.
+    Color.hsv(hueUntuk(kunci), 0.42f, if (com.whatspett.ui.theme.Tampilan.gelap) 1f else 0.62f)
 
 internal fun inisial(nama: String): String {
     val teks = nama.trim()

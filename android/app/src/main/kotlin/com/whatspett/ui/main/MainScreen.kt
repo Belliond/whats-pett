@@ -6099,7 +6099,15 @@ private fun Gelembung(
         }
         return
     }
-    val warnaMasuk = if (grup && !sendiri) warnaGelembung(p.pengirim) else g.masuk
+    // Grup: tiap pengirim diberi rona sendiri. Rona gelap itu dirancang
+    // untuk tema malam; di tema terang ia jadi kecokelatan dan
+    // menghilangkan kesan kaca putih rancangan, jadi hanya dipakai
+    // saat gelap (nama pengirim tetap berwarna sebagai pembeda).
+    val warnaMasuk = if (grup && !sendiri && com.whatspett.ui.theme.Tampilan.gelap) {
+        warnaGelembung(p.pengirim)
+    } else {
+        g.masuk
+    }
     // Warna teks isi pesan. Dipakai juga oleh keterangan foto, yang
     // digambar di sini (bukan di dalam IsiPesan) supaya lebarnya
     // mengikuti gambar.
@@ -9276,7 +9284,7 @@ private fun LembarInfoGrup(
                             tint = W_Teks,
                         )
                     }
-                    Text("Info grup", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+                    Text("Info Grup", style = MaterialTheme.typography.titleLarge, color = W_Teks)
                 }
                 // Kepala seperti rancangan layar 07: avatar besar di tengah
                 // dengan lencana kamera, nama, lalu "Grup · N anggota".
