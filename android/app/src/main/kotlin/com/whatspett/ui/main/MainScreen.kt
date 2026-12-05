@@ -100,6 +100,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ExitToApp
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -698,7 +708,10 @@ private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int, gelap: Boo
     val selubung = if (gelap) {
         intArrayOf(0xA60A101C.toInt(), 0x7A0A101C, 0x730A101C, 0x990A101C.toInt())
     } else {
-        intArrayOf(0x50233A63, 0x49233A63, 0x40233A63, 0x40233A63)
+        // Rancangan 01 hampir SERAGAM dari atas ke bawah (#5E6F94 →
+        // #6B7FA3). Selubung lama menipis ke bawah sehingga langit dan
+        // danau tetap putih susu; sekarang kabutnya rata ~0,45.
+        intArrayOf(0x73233A63, 0x7A233A63, 0x7A233A63, 0x6E233A63)
     }
     c.drawRect(
         0f, 0f, w.toFloat(), h.toFloat(),
@@ -1435,8 +1448,8 @@ private fun ukuranTeks(b: Long): String = when {
 private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
     val n = PilTampil.size
     val jarak = 8.dp
-    val tinggi = 42.dp
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+    val tinggi = 48.dp
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
         val lebar = (maxWidth - jarak * (n - 1)) / n
         // Pil penanda BERGESER mengikuti geseran pager (posisi pecahan
         // `currentPage + offset`), bukan melompat setelah halaman
@@ -1483,10 +1496,15 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                             },
                             contentDescription = null,
                             tint = if (hidup) W_Teks else W_OnLatar,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(18.dp),
                         )
-                        Spacer(Modifier.width(5.dp))
-                        Text(t.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            t.label,
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 15.5.sp),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -2284,10 +2302,15 @@ private fun DaftarChat(
                         border = if (hidup) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Text(
+                                label,
+                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 13.sp),
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                            )
                             if (jumlah > 0) {
                                 Spacer(Modifier.width(6.dp))
                                 Box(
@@ -2492,7 +2515,9 @@ private fun LayarSetelan(
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 val nama = k.profil?.nama?.takeIf { it.isNotBlank() }
-                    ?: k.saya.takeIf { it.isNotBlank() }
+                    // JID mentah pernah tampil sebagai nama saat profil
+                    // belum termuat; nomor yang enak dibaca jadi cadangan.
+                    ?: k.saya.takeIf { it.isNotBlank() }?.let(::nomorIndah)
                     ?: "Akun WhatsApp"
                 val tentang = k.profil?.tentang.orEmpty().ifBlank { "Tersedia" }
                 // Kartu profil ala WhatsApp: foto, nama, tentang; ketuk
@@ -2547,7 +2572,9 @@ private fun LayarSetelan(
                             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                                 Text(nama, style = MaterialTheme.typography.titleMedium, color = W_OnLatar)
                                 Text(
-                                    if (k.tersambung) "Tersambung" else "Belum tersambung",
+                                    // Nomor seperti rancangan 05; dulu baris
+                                    // ini menampilkan JID mentah (@s.whatsapp.net).
+                                    nomorIndah(k.saya),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = W_OnLatarRedup,
                                 )
@@ -2576,8 +2603,8 @@ private fun LayarSetelan(
                             )
                         }
                         Text(
-                            k.saya,
-                            style = MaterialTheme.typography.bodySmall,
+                            if (k.tersambung) "Tersambung" else "Belum tersambung",
+                            style = MaterialTheme.typography.labelSmall,
                             color = W_OnLatarRedup,
                             modifier = Modifier.padding(top = 8.dp),
                         )
@@ -2586,17 +2613,18 @@ private fun LayarSetelan(
 
                 JudulSetelan("Akun")
                 KartuSetelan {
-                    BarisSetelan(Icons.Filled.Person, "Akun", onAkun, subjudul = "Privasi, keamanan, nomor")
-                    BarisSetelan(Icons.Filled.Person, "Kontak", onKontak, subjudul = "Buku telepon, tersimpan")
-                    BarisSetelan(Icons.Filled.Lock, "Privasi", onPrivasi, subjudul = "Blokir, laporan, grup")
-                    BarisSetelan(Icons.Filled.Star, "Pesan berbintang", onBintang, subjudul = "Pesan yang disimpan")
+                    // Rancangan 05 memakai ikon GARIS, bukan padat.
+                    BarisSetelan(Icons.Outlined.Person, "Akun", onAkun, subjudul = "Privasi, keamanan, nomor")
+                    BarisSetelan(Icons.Outlined.Person, "Kontak", onKontak, subjudul = "Buku telepon, tersimpan")
+                    BarisSetelan(Icons.Outlined.Lock, "Privasi", onPrivasi, subjudul = "Blokir, laporan, grup")
+                    BarisSetelan(Icons.Outlined.Star, "Pesan berbintang", onBintang, subjudul = "Pesan yang disimpan")
                 }
 
                 JudulSetelan("Obrolan")
                 KartuSetelan {
-                    BarisSetelan(Icons.Filled.PlayArrow, "Saluran", onSaluran, subjudul = "Ikuti dan kelola")
-                    BarisSetelan(Icons.Filled.Share, "Komunitas", onKomunitas, subjudul = "Grup dan pengumuman")
-                    BarisSetelan(Icons.Filled.KeyboardArrowDown, "Unduh otomatis", subjudul = "Media yang masuk", onClick = {
+                    BarisSetelan(Icons.Outlined.PlayArrow, "Saluran", onSaluran, subjudul = "Ikuti dan kelola")
+                    BarisSetelan(Icons.Outlined.Share, "Komunitas", onKomunitas, subjudul = "Grup dan pengumuman")
+                    BarisSetelan(Icons.Outlined.KeyboardArrowDown, "Unduh otomatis", subjudul = "Media yang masuk", onClick = {
                         Whatspett.muatUnduhOtomatis()
                         aturUnduh = true
                     })
@@ -2612,7 +2640,7 @@ private fun LayarSetelan(
                     BarisSetelan(IkonPalet, "Tampilan", subjudul = "Tema, warna, dan wallpaper", onClick = {
                         layarTampilan = true
                     })
-                    BarisSetelan(Icons.Filled.Notifications, "Notifikasi", subjudul = "Pesan, grup, panggilan", onClick = {
+                    BarisSetelan(Icons.Outlined.Notifications, "Notifikasi", subjudul = "Pesan, grup, panggilan", onClick = {
                         // Membuka setelan notifikasi sistem untuk WhatsPett.
                         runCatching {
                             ctx.startActivity(
@@ -2628,29 +2656,29 @@ private fun LayarSetelan(
                         }
                     })
                     BarisSetelan(
-                        Icons.Filled.Notifications,
+                        Icons.Outlined.Notifications,
                         if (notifAktif) "Notifikasi pesan: aktif" else "Notifikasi pesan: nonaktif",
                         onClick = onNotifikasi,
                     )
                     BarisSetelan(
-                        Icons.Filled.Lock,
+                        Icons.Outlined.Lock,
                         if (blokirTangkap) "Blokir tangkapan layar: aktif"
                         else "Blokir tangkapan layar: nonaktif",
                         onClick = { onBlokirTangkap(!blokirTangkap) },
                     )
                     BarisSetelan(
-                        Icons.Filled.Lock,
+                        Icons.Outlined.Lock,
                         if (kunciAplikasi) "Kunci aplikasi: aktif" else "Kunci aplikasi: nonaktif",
                         onClick = { onKunciAplikasi(!kunciAplikasi) },
                     )
-                    BarisSetelan(Icons.Filled.Info, "Penyimpanan", onPenyimpanan, subjudul = "Penggunaan data, cadangan")
-                    BarisSetelan(Icons.Filled.Lock, "Token server lokal", onTokenServer, subjudul = "Asisten AI dan integrasi")
-                    BarisSetelan(Icons.Filled.Refresh, "Segarkan sekarang", subjudul = "Muat ulang percakapan", onClick = {
+                    BarisSetelan(Icons.Outlined.Info, "Penyimpanan", onPenyimpanan, subjudul = "Penggunaan data, cadangan")
+                    BarisSetelan(Icons.Outlined.Lock, "Token server lokal", onTokenServer, subjudul = "Asisten AI dan integrasi")
+                    BarisSetelan(Icons.Outlined.Refresh, "Segarkan sekarang", subjudul = "Muat ulang percakapan", onClick = {
                         onSegarkan()
                         onTutup()
                     })
                     BarisSetelan(
-                        Icons.AutoMirrored.Filled.ExitToApp,
+                        Icons.AutoMirrored.Outlined.ExitToApp,
                         "Keluar",
                         onClick = { konfirmasiKeluar = true },
                         warna = W_Bahaya,
@@ -2662,7 +2690,7 @@ private fun LayarSetelan(
 
     if (layarProfil) {
         LayarProfilSaya(
-            nama = k.profil?.nama.orEmpty().ifBlank { k.saya },
+            nama = k.profil?.nama.orEmpty().ifBlank { nomorIndah(k.saya) },
             nomor = k.saya,
             tentang = k.profil?.tentang.orEmpty(),
             foto = k.profil?.fotoBerkas.orEmpty(),
@@ -2867,7 +2895,7 @@ private fun LayarProfilSaya(
                     }
                 }
                 Text(
-                    nomorRapi(nomor),
+                    nomorIndah(nomor),
                     style = MaterialTheme.typography.bodyMedium,
                     color = W_OnLatarRedup,
                     textAlign = TextAlign.Center,
@@ -3074,9 +3102,9 @@ private fun BarisChat(
     label: String = "",
 ) {
     val judul = judulChat(c.jid, c.nama)
-    val bentuk = RoundedCornerShape(20.dp)
+    val bentuk = RoundedCornerShape(22.dp)
 
-    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
         Surface(
             color = if (terpilih) W_KacaNaik else W_KacaTipis,
             shape = bentuk,
@@ -3097,7 +3125,7 @@ private fun BarisChat(
                 ),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (pilihAktif) {
@@ -3122,8 +3150,8 @@ private fun BarisChat(
                     }
                     Spacer(Modifier.width(10.dp))
                 }
-                Avatar(nama = judul, jid = c.jid, ukuran = 46.dp, foto = foto)
-                Spacer(Modifier.width(12.dp))
+                Avatar(nama = judul, jid = c.jid, ukuran = 52.dp, foto = foto)
+                Spacer(Modifier.width(13.dp))
 
                 Column(Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3149,6 +3177,7 @@ private fun BarisChat(
                             judul,
                             style = MaterialTheme.typography.titleMedium,
                             color = W_Teks,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false),
@@ -3189,7 +3218,7 @@ private fun BarisChat(
                     Text(
                         waktuRapi(c.waktu),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (c.belumDibaca > 0 || belumLokal) W_Langit else W_TeksRedup,
+                        color = if (c.belumDibaca > 0 || belumLokal) W_Langit else W_TeksKedua,
                     )
                     Spacer(Modifier.height(4.dp))
                     when {

@@ -185,6 +185,24 @@ internal fun inisial(nama: String): String {
 internal fun nomorRapi(jid: String): String = jid.substringBefore('@').substringBefore(':')
 
 /**
+ * Nomor yang enak dibaca untuk ditampilkan, mis. JID
+ * "6281377753182:79@s.whatsapp.net" → "+62 813-7775-3182".
+ * Nomor non-Indonesia / bukan angka dibiarkan apa adanya.
+ */
+internal fun nomorIndah(jid: String): String {
+    val angka = nomorRapi(jid).removePrefix("+")
+    if (!angka.all { it.isDigit() }) return nomorRapi(jid)
+    val nasional = when {
+        angka.startsWith("62") -> angka.drop(2)
+        angka.startsWith("0") -> angka.drop(1)
+        else -> return nomorRapi(jid)
+    }
+    if (nasional.length !in 9..12) return nomorRapi(jid)
+    val sisa = nasional.drop(3)
+    return "+62 ${nasional.take(3)}-${sisa.take(4)}-${sisa.drop(4)}"
+}
+
+/**
  * Buang akhiran perangkat (":97") dari sebuah JID, bagian @server tetap.
  *
  * Pesan grup membawa pengirim berperangkat ("1234567890:97@lid"),

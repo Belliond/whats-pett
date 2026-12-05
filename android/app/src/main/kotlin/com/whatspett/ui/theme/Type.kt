@@ -18,7 +18,7 @@ private fun baris(bobot: FontWeight, ukuran: Double, tinggi: Double) =
     TextStyle(fontFamily = Sans, fontWeight = bobot, fontSize = ukuran.sp, lineHeight = tinggi.sp)
 
 val Typography = Typography(
-    headlineSmall = baris(FontWeight.SemiBold, 22.0, 28.0),
+    headlineSmall = baris(FontWeight.SemiBold, 24.0, 30.0),
     titleLarge = baris(FontWeight.SemiBold, 20.0, 26.0),
     titleMedium = baris(FontWeight.SemiBold, 16.0, 22.0),
     bodyLarge = baris(FontWeight.Normal, 15.5, 21.0),

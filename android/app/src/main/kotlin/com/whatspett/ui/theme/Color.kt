@@ -68,14 +68,14 @@ private val T_KacaNaik = Color(0xE6FFFFFF)   // kartu kaca 90%
 // Rancangan terukur putih ≈0,44 di atas lanskap (kartu tampak
 // periwinkle #BBC5DF, bukan putih susu #E5E8F0); 80% membuat seluruh
 // daftar terlihat abu-abu pucat, bukan kaca.
-private val T_KacaTipis = Color(0x70FFFFFF)
+private val T_KacaTipis = Color(0x78FFFFFF)
 // Pil aktif (tab & penyaring) di rancangan berwarna biru pucat
 // #D3E5F9, bukan putih murni.
 private val T_PilAktif = Color(0xF0DCEAFC)
 private val T_KacaTepi = Color(0x99FFFFFF)   // garis tepi kaca
 private val T_Garis = Color(0x18354A78)
 private val T_Teks = Color(0xFF1B2440)
-private val T_TeksKedua = Color(0xFF6E7994)
+private val T_TeksKedua = Color(0xFF5C6884)
 private val T_TeksRedup = Color(0xFF8B95AC)
 private val T_Pil = Color(0xE8FFFFFF)
 private val T_Masuk = Color(0xD9FFFFFF)      // gelembung masuk: kaca terang
