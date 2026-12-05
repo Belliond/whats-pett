@@ -4544,9 +4544,10 @@ private fun Percakapan(
                             Gelembung(
                                 p = b.p,
                                 tampilkanNama = b.nama,
-                                // Ekor di ujung tempat ia menempel: keluar
-                                // di atas (awal), masuk di bawah (akhir).
-                                ekorRentetan = if (b.p.dariSaya) b.awal else b.akhir,
+                                // Paruh hanya di ujung bawah rentetan dan
+                                // hanya untuk pesan masuk (pesan kita
+                                // memang tidak berekor di `design`).
+                                ekorRentetan = !b.p.dariSaya && b.akhir,
                                 saya = k.saya,
                                 grup = grup,
                                 foto = if (grup && !b.p.dariSaya) fotoUntuk(b.p) else "",
@@ -5573,15 +5574,22 @@ private fun PemisahBelumDibaca() {
     }
 }
 
+// Lebar paruh ekor, dalam dp. Dipakai di dua tempat supaya cocok:
+// bentuk gelembungnya, dan padding sisi itu (isi digeser sama jauh
+// supaya tetap segaris dengan gelembung lain di rentetan yang sama).
+private val EKOR_LEBAR = 8.dp
+
 /**
- * Bentuk gelembung dengan ekor melengkung halus seperti rancangan di
- * folder `design`:
- * - pesan masuk: ekor kecil di kiri-BAWAH, ujungnya menukik turun;
- * - pesan keluar: cerminannya di kanan-ATAS.
+ * Bentuk gelembung mengikuti rancangan di folder `design`:
+ * - pesan masuk: sisi kiri lurus, sudut kiri-BAWAH berparuh — paruhnya
+ *   menonjol KELUAR dari tepi badan, ujungnya menukik ke kiri bawah;
+ * - pesan keluar: polos, hanya sudut membulat. Di `design` gelembung
+ *   kita memang tidak berekor (sisi kanannya lurus semua).
  *
- * Bentuk keluar adalah cerminan dua sumbu dari bentuk masuk, jadi
- * hanya satu jalur yang digambar. `ekor = false` (pesan lanjutan satu
- * rentetan) memakai sudut membulat penuh tanpa ekor.
+ * `Surface` memotong isinya tepat di bentuk ini, jadi paruh tidak boleh
+ * keluar dari kotak komponen: badan digeser masuk sejauh [EKOR_LEBAR]
+ * dan paruhnya mengisi sisa di kiri. Semua gelembung MASUK digeser
+ * sama — berparuh atau tidak — supaya satu rentetan tetap rata.
  */
 private class BentukGelembung(
     private val masuk: Boolean,
@@ -5597,44 +5605,37 @@ private class BentukGelembung(
         if (w <= 0f || h <= 0f) return Outline.Rectangle(size.toRect())
 
         val r = with(density) { if (masuk) 16.dp.toPx() else 18.dp.toPx() }
+        val tb = if (masuk) with(density) { EKOR_LEBAR.toPx() } else 0f
         if (!ekor) {
-            val rr = r.coerceAtMost(minOf(w, h) / 2f)
+            val rr = r.coerceAtMost(minOf((w - tb) / 2f, h / 2f))
             val p = Path()
-            p.addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(rr, rr)))
+            p.addRoundRect(RoundRect(tb, 0f, w, h, CornerRadius(rr, rr)))
             return Outline.Generic(p)
         }
 
-        // `th` tidak boleh melebihi padding atas/bawah gelembung (8dp),
-        // kalau tidak isi di sisi ekor ikut terpotong bentuk.
-        val th = with(density) { 8.dp.toPx() }.coerceAtMost(h * 0.35f)
-        val tl = with(density) { 11.dp.toPx() }.coerceAtMost(w * 0.3f)
-        val rr = r.coerceAtMost(minOf((w - tl) / 2f, (h - th) / 2f)).coerceAtLeast(1f)
-
-        // Cermin dua sumbu memindahkan ekor kiri-bawah ke kanan-atas.
-        fun x(v: Float) = if (masuk) v else w - v
-        fun y(v: Float) = if (masuk) v else h - v
+        val th = with(density) { 10.dp.toPx() }.coerceAtMost(h * 0.5f)
+        val rr = r.coerceAtMost(minOf((w - tb) / 2f, (h - th) / 2f)).coerceAtLeast(1f)
 
         val p = Path()
-        // Tepi kiri, tepat di bawah busur kiri-atas.
-        p.moveTo(x(0f), y(rr))
-        p.quadraticTo(x(0f), y(0f), x(rr), y(0f))
-        // Tepi atas.
-        p.lineTo(x(w - rr), y(0f))
-        p.quadraticTo(x(w), y(0f), x(w), y(rr))
-        // Tepi kanan.
-        p.lineTo(x(w), y(h - th - rr))
-        p.quadraticTo(x(w), y(h - th), x(w - rr), y(h - th))
-        // Tepi bawah sampai pangkal ekor.
-        p.lineTo(x(tl), y(h - th))
-        // Sisi dalam ekor: cekung, menukik ke ujung di (0, h). Cekungan
-        // inilah yang membuatnya seperti kibasan, bukan segitiga batu.
+        // Sisi kiri badan, mulai tepat di bawah busur kiri-atas.
+        p.moveTo(tb, rr)
+        p.quadraticTo(tb, 0f, tb + rr, 0f)
+        p.lineTo(w - rr, 0f)
+        p.quadraticTo(w, 0f, w, rr)
+        p.lineTo(w, h - rr)
+        p.quadraticTo(w, h, w - rr, h)
+        // Tepi bawah, berhenti di pangkal paruh.
+        p.lineTo(tb * 1.5f, h)
+        // Sisi bawah paruh: naik ke ujungnya di (0, h - th*0.4).
+        p.quadraticTo(tb * 0.4f, h, 0f, h - th * 0.4f)
+        // Sisi atas paruh: cekung, kembali ke tepi badan. Kendali kedua
+        // tepat di bawah titik akhir supaya menyambung lurus ke tepi.
         p.cubicTo(
-            x(tl * 0.60f), y(h - th),
-            x(tl * 0.25f), y(h - th * 0.75f),
-            x(0f), y(h),
+            tb * 0.45f, h - th * 0.5f,
+            tb, h - th * 0.75f,
+            tb, h - th,
         )
-        // Tepi luar ekor: lurus kembali ke atas sepanjang sisi kiri.
-        p.lineTo(x(0f), y(rr))
+        p.lineTo(tb, rr)
         p.close()
         return Outline.Generic(p)
     }
@@ -5743,12 +5744,17 @@ private fun Gelembung(
     val kutipanLebar = (p.balasId.isNotEmpty() || p.balasTeks.isNotEmpty()) &&
         !stiker && !tampilMedia && p.poll == null
 
-    // Ekor mengikuti awal rentetan: hanya pesan pertama dari satu
-    // pengirim (dalam 5 menit) yang berekor, sama seperti WhatsApp.
-    // Berfungsi untuk pesan masuk (ekor ke avatar) maupun pesan kita.
-    // Media (foto/video/GIF) TIDAK berekor, seperti WhatsApp: ekor akan
-    // memotong pojok bingkai. Hanya gelembung teks yang berekor.
+    // Ekor mengikuti AKHIR rentetan: hanya pesan masuk terakhir dari
+    // satu pengirim (dalam 5 menit) yang berparuh, karena paruhnya ada
+    // di kiri-bawah. Pesan keluar tidak berekor sama sekali — sesuai
+    // rancangan di folder `design`. Media (foto/video/GIF) juga tidak
+    // berekor: paruh akan memotong pojok bingkainya.
     val ekorIni = ekorRentetan && !tanpaGelembung && !tampilMedia
+    // Badan gelembung masuk digeser masuk sejauh lebar paruh, jadi isi
+    // di sisi itu perlu padding tambahan supaya tetap 14dp dari tepi
+    // yang terlihat — dan tetap segaris dengan gelembung lain di
+    // rentetan yang sama (yang juga digeser).
+    val ruangEkor = if (!sendiri && !tanpaGelembung) EKOR_LEBAR else 0.dp
     val bentuk = remember(sendiri, ekorIni) {
         BentukGelembung(masuk = !sendiri, ekor = ekorIni)
     }
@@ -5854,10 +5860,7 @@ private fun Gelembung(
                             if (kutipanLebar) Modifier.width(IntrinsicSize.Max) else Modifier,
                         )
                         .padding(
-                        // Ekor kini berada di dalam 8dp dasar gelembung,
-                        // jadi tidak perlu ruang tepi tambahan. Padding
-                        // disamakan supaya teks satu rentetan tetap rata.
-                        start = when {
+                        start = ruangEkor + when {
                             stiker -> 4.dp
                             tampilMedia -> 3.dp
                             else -> 14.dp
