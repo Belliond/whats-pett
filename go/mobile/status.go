@@ -267,11 +267,11 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 			kunci = kunciKontak(t.JID)
 		}
 		if i, sudah := ada[kunci]; sudah {
-			// Gabungkan, jangan buang: hitungan tertinggi menang,
-			// waktu terbaru menang.
-			if t.Kali > hasil[i].Kali {
-				hasil[i].Kali = t.Kali
-			}
+			// Gabungkan dengan MENJUMLAHKAN: satu orang bisa melapor
+			// dari dua alamat (LID dan nomor), dan tiap laporan adalah
+			// satu kali menonton. Dulu yang diambil cuma nilai
+			// terbesar, sehingga kedua laporan "1×" tetap terbaca 1×.
+			hasil[i].Kali += t.Kali
 			if t.Waktu > hasil[i].Waktu {
 				hasil[i].Waktu = t.Waktu
 			}

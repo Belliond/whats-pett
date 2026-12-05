@@ -72,6 +72,46 @@ func TestPenontonStatusDariTandaTerima(t *testing.T) {
 	}
 }
 
+// Satu orang bisa melapor dari dua alamat (LID dan nomor). Keduanya
+// harus DIGABUNG (dijumlah), bukan diambil yang terbesar — kalau tidak,
+// "dilihat N×" mentok di 1× walau laporannya lebih dari satu.
+func TestPenontonStatusKembarDijumlahkan(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "me@s.whatsapp.net", DariSaya: true,
+		Jenis: "teks", Teks: "hai", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus: %v", err)
+	}
+	lid := types.NewJID("1111", types.HiddenUserServer).String()
+	pn := types.NewJID("2222", types.DefaultUserServer).String()
+	// Dua alamat, satu orang: namanya harus sama supaya digabung.
+	for _, j := range []string{lid, pn} {
+		if err := st.simpanNamaBukuTelepon(j, "Budi Santoso"); err != nil {
+			t.Fatalf("simpanNamaBukuTelepon: %v", err)
+		}
+		if err := st.simpanTandaTerima(chatStatus, "s1", j, 3); err != nil {
+			t.Fatalf("simpanTandaTerima: %v", err)
+		}
+	}
+
+	b := &Bridge{store: st}
+	keluar, err := b.PenontonStatus("s1")
+	if err != nil {
+		t.Fatalf("PenontonStatus: %v", err)
+	}
+	var ts []TandaTerima
+	if err := json.Unmarshal([]byte(keluar), &ts); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(ts) != 1 {
+		t.Fatalf("penonton = %d, mau 1 (satu orang): %s", len(ts), keluar)
+	}
+	if ts[0].Kali != 2 {
+		t.Fatalf("dilihat %d×, mau 2× (laporan dua alamat dijumlahkan): %s", ts[0].Kali, keluar)
+	}
+}
+
 // Status orang lain tidak boleh punya daftar penonton.
 func TestPenontonStatusMilikOrangLainKosong(t *testing.T) {
 	st := storeUji(t)
