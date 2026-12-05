@@ -238,6 +238,7 @@ import com.whatspett.ui.theme.W_Badge
 import com.whatspett.ui.theme.W_Bahaya
 import com.whatspett.ui.theme.W_Garis
 import com.whatspett.ui.theme.W_Kaca
+import com.whatspett.ui.theme.W_KacaBaris
 import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
@@ -249,6 +250,7 @@ import com.whatspett.ui.theme.W_OnLatarRedup
 import com.whatspett.ui.theme.W_Padat
 import com.whatspett.ui.theme.W_PadatNaik
 import com.whatspett.ui.theme.W_Pil
+import com.whatspett.ui.theme.W_PilAktif
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
@@ -1445,7 +1447,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                 .width(lebar)
                 .height(tinggi)
                 // Rancangan memakai pil KAPSUL penuh, bukan sudut 14dp.
-                .background(W_Pil, RoundedCornerShape(50)),
+                .background(W_PilAktif, RoundedCornerShape(50)),
         )
         val dekat = kotlin.math.round(posisi).toInt().coerceIn(0, n - 1)
         Row(
@@ -1477,7 +1479,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                                 // Rancangan: lingkaran berisi centang jadi
                                 // padat saat pilnya aktif, bergaris saat tidak.
                                 Tab.STATUS -> if (hidup) Icons.Filled.CheckCircle else IkonCekGaris
-                                Tab.PANGGL -> IkonTeleponGaris
+                                Tab.PANGGL -> IkonTelepon
                             },
                             contentDescription = null,
                             tint = if (hidup) W_Teks else W_OnLatar,
@@ -3055,7 +3057,7 @@ private fun BarisChat(
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Surface(
-            color = if (terpilih) W_KacaNaik else W_Kaca,
+            color = if (terpilih) W_KacaNaik else W_KacaBaris,
             shape = bentuk,
             border = BorderStroke(
                 1.dp,
@@ -4180,7 +4182,7 @@ private fun TabPanggilan(
 @Composable
 private fun PilihanPil(label: String, aktif: Boolean, onPilih: () -> Unit) {
     Surface(
-        color = if (aktif) W_KacaNaik else Color.Transparent,
+        color = if (aktif) W_PilAktif else Color.Transparent,
         contentColor = if (aktif) W_Teks else W_OnLatar,
         shape = CircleShape,
         border = if (aktif) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),

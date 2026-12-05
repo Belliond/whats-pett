@@ -64,9 +64,17 @@ private val T_Padat = Color(0xFFF1F5FC)      // permukaan solid (halaman penuh)
 private val T_PadatNaik = Color(0xFFFFFFFF)
 private val T_Kaca = Color(0xCCFFFFFF)       // kartu kaca 80%
 private val T_KacaNaik = Color(0xE6FFFFFF)   // kartu kaca 90%
+// Baris daftar chat di rancangan 01 jauh lebih bening dari panel lain:
+// terukur 20 titik, putih ≈0,44 di atas lanskap (kartu tampak
+// periwinkle #BBC5DF, bukan putih susu #E5E8F0). 80% membuat daftar
+// chat terlihat abu-abu pucat, bukan kaca.
+private val T_KacaBaris = Color(0x70FFFFFF)
+// Pil aktif (tab & penyaring) di rancangan berwarna biru pucat
+// #D3E5F9, bukan putih murni.
+private val T_PilAktif = Color(0xF0DCEAFC)
 private val T_KacaTepi = Color(0x99FFFFFF)   // garis tepi kaca
 private val T_Garis = Color(0x18354A78)
-private val T_Teks = Color(0xFF2B3350)
+private val T_Teks = Color(0xFF1B2440)
 private val T_TeksKedua = Color(0xFF6E7994)
 private val T_TeksRedup = Color(0xFF8B95AC)
 private val T_Pil = Color(0xE8FFFFFF)
@@ -83,6 +91,8 @@ private val G_Padat = Color(0xFF141C2C)
 private val G_PadatNaik = Color(0xFF1C2638)
 private val G_Kaca = Color(0x2EFFFFFF)
 private val G_KacaNaik = Color(0x3DFFFFFF)
+private val G_KacaBaris = Color(0x2EFFFFFF)
+private val G_PilAktif = Color(0x33FFFFFF)
 private val G_KacaTepi = Color(0x33FFFFFF)
 private val G_Garis = Color(0x1AFFFFFF)
 private val G_Teks = Color(0xFFF3F7FD)
@@ -106,6 +116,8 @@ val W_PadatNaik: Color get() = if (Tampilan.gelap) G_PadatNaik else T_PadatNaik
 // Kaca
 val W_Kaca: Color get() = if (Tampilan.gelap) G_Kaca else T_Kaca
 val W_KacaNaik: Color get() = if (Tampilan.gelap) G_KacaNaik else T_KacaNaik
+val W_KacaBaris: Color get() = if (Tampilan.gelap) G_KacaBaris else T_KacaBaris
+val W_PilAktif: Color get() = if (Tampilan.gelap) G_PilAktif else T_PilAktif
 val W_KacaTepi: Color get() = if (Tampilan.gelap) G_KacaTepi else T_KacaTepi
 val W_Garis: Color get() = if (Tampilan.gelap) G_Garis else T_Garis
 
