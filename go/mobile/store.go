@@ -1190,14 +1190,17 @@ func (s *Store) kunciAudioStiker(chat, id string) (*mediaKunci, string, error) {
 //	tahan = true   pesan ORANG LAIN: isinya disalin ke cadangan
 //	               dulu, jadi tetap bisa dibaca walau tampilannya
 //	               "pesan ini telah dihapus".
-//	tahan = false  pesan KITA sendiri: isinya memang dibuang.
+//	tahan = false  pesan KITA sendiri: teksnya memang dibuang,
+//	               tetapi berkas medianya TETAP ditunjuk supaya foto/
+//	               video yang kita hapus masih bisa dibuka layar penuh.
+//	               Berkasnya sendiri tidak pernah dihapus dari disk.
 func (s *Store) hapusPesan(chat, id string, tahan bool) (bool, error) {
 	if !tahan {
 		res, err := s.db.Exec(`
 			update pesan
-			   set dihapus = 1, teks = null, jenis = 'dihapus',
-			       media_berkas = null, media_mime = null,
-			       media_ukuran = null, media_nama = null
+			   set dihapus = 1, teks = null,
+			       jenis = case when coalesce(media_berkas, '') <> ''
+			                    then jenis else 'dihapus' end
 			 where chat_jid = ? and id = ?`, chat, id)
 		if err != nil {
 			return false, err

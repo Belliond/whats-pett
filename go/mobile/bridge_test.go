@@ -160,6 +160,56 @@ func TestBuangPesanSendiri(t *testing.T) {
 	}
 }
 
+// Foto/video kita yang kita hapus (tarik) tetap bisa dibuka layar
+// penuh: teksnya memang dibuang, tetapi rujukan berkas medianya tetap
+// disimpan. Berkas fisiknya sendiri tidak pernah dihapus dari disk.
+func TestBuangMediaSendiriTetapBisaDibuka(t *testing.T) {
+	st := storeUji(t)
+	_, _ = st.simpanPesan(Pesan{
+		ChatJID: "c", ID: "v1", DariSaya: true, Jenis: "video",
+		Teks: "lihat ini", Waktu: 1,
+	}, false)
+	if err := st.setMedia("c", "v1", "video/mp4", "v1.mp4", 2048, false); err != nil {
+		t.Fatalf("setMedia: %v", err)
+	}
+	if _, err := st.hapusPesan("c", "v1", false); err != nil {
+		t.Fatalf("hapusPesan: %v", err)
+	}
+
+	ps, _ := st.ambilPesan("c", 10)
+	if len(ps) != 1 {
+		t.Fatalf("baris hilang: %+v", ps)
+	}
+	if !ps[0].Dihapus {
+		t.Fatalf("penanda hapus tidak terpasang: %+v", ps[0])
+	}
+	if ps[0].Teks != "[pesan ini telah dihapus]" {
+		t.Fatalf("teks tidak dibuang: %q", ps[0].Teks)
+	}
+	// Inilah yang dijaga: jenis & berkas media tetap ada supaya UI
+	// masih menggambarnya sebagai media dan bisa dibuka penuh.
+	if ps[0].Jenis != "video" || ps[0].MediaBerkas != "v1.mp4" {
+		t.Fatalf("media hilang padahal berkasnya ada: jenis=%q berkas=%q",
+			ps[0].Jenis, ps[0].MediaBerkas)
+	}
+}
+
+// Media yang memang tidak punya berkas tetap ditandai "dihapus" seperti
+// dulu, jadi tidak ada gelembung kosong tanpa keterangan.
+func TestBuangMediaTanpaBerkasJadiDihapus(t *testing.T) {
+	st := storeUji(t)
+	_, _ = st.simpanPesan(Pesan{
+		ChatJID: "c", ID: "m2", DariSaya: true, Jenis: "gambar", Waktu: 1,
+	}, false)
+	if _, err := st.hapusPesan("c", "m2", false); err != nil {
+		t.Fatalf("hapusPesan: %v", err)
+	}
+	ps, _ := st.ambilPesan("c", 10)
+	if len(ps) != 1 || ps[0].Jenis != "dihapus" {
+		t.Fatalf("jenis tanpa berkas seharusnya 'dihapus': %+v", ps)
+	}
+}
+
 // Sekali lihat: isi disembunyikan sampai dibuka, TAPI bisa dibuka
 // berkali-kali (isi tidak pernah dibuang).
 func TestAlurSekaliLihat(t *testing.T) {

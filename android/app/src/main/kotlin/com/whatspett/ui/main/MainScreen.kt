@@ -4576,7 +4576,7 @@ private fun Percakapan(
                                             stikerMenu = b.p
                                         (b.p.jenis == "gambar" || b.p.jenis == "video" ||
                                             b.p.jenis == "ptv" || b.p.jenis == "gif") &&
-                                            !b.p.sekaliLihat && (!b.p.dihapus || b.p.ditahan) ->
+                                            !b.p.sekaliLihat ->
                                             penuh = b.p
                                     }
                                 },
@@ -5138,7 +5138,17 @@ private fun Percakapan(
         )
     }
 
-    penuh?.let { p -> MediaPenuh(p) { penuh = null } }
+    penuh?.let { awal ->
+        // Pesan bisa berubah selagi dialog terbuka (mis. unduhan baru
+        // selesai); ambil versi terbaru dari daftar supaya berkasnya
+        // ikut muncul tanpa perlu ditutup-buka.
+        val p = k.pesan.firstOrNull { it.id == awal.id } ?: awal
+        MediaPenuh(
+            p,
+            sedangUnduh = k.unduhMedia.contains(p.id),
+            onUnduh = { onUnduhMedia(jid, p.id) },
+        ) { penuh = null }
+    }
 
     if (teruskanBanyak) {
         val dipilihPesan = k.pesan.filter { terpilih.contains(it.id) }
@@ -5737,7 +5747,7 @@ private fun Gelembung(
     val adaBerkas = remember(p.mediaBerkas) {
         p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists()
     }
-    val tampilMedia = !stiker && p.poll == null && !(p.dihapus && !p.ditahan) &&
+    val tampilMedia = !stiker && p.poll == null &&
         (p.jenis == "gambar" || p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif") &&
         adaBerkas
 
@@ -6094,6 +6104,40 @@ private fun TombolUnduhMedia(
     }
 }
 
+/**
+ * Penanda di dalam gelembung untuk foto/video yang berkasnya belum ada.
+ *
+ * Tidak punya tombol sendiri: seluruh gelembung sudah bisa diketuk
+ * (lihat `onKetuk` → `penuh`), dan penampil layar penuh yang menawarkan
+ * unduh. Baris ini hanya memberi tahu apa yang harus dilakukan, supaya
+ * tidak ada tombol kecil yang harus dicari.
+ */
+@Composable
+private fun BarisBelumUnduh(jenis: String, sedang: Boolean, warnaTeks: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (sedang) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(17.dp),
+                strokeWidth = 2.dp,
+                color = warnaTeks,
+            )
+        } else {
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(17.dp),
+                tint = warnaTeks,
+            )
+        }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            if (sedang) "Mengunduh…" else "Ketuk untuk unduh ${labelJenis(jenis).lowercase()}",
+            style = MaterialTheme.typography.bodySmall,
+            color = warnaTeks,
+        )
+    }
+}
+
 @Composable
 private fun Kutipan(
     nama: String,
@@ -6247,10 +6291,12 @@ private fun IsiPesan(
         }
         return
     }
-    // Yang benar-benar hilang hanya pesan tanpa cadangan. Pesan yang
-    // ditahan (ditarik orang lain) turun ke bawah: isinya masih ada
-    // di `cadangan_*`, jadi yang tampil adalah isi aslinya.
-    if (p.dihapus && !p.ditahan) {
+    // Yang benar-benar hilang hanya pesan tanpa berkas tersisa. Pesan
+    // yang ditahan (ditarik orang lain) turun ke bawah: isinya masih
+    // ada di `cadangan_*`. Foto/video yang kita hapus sendiri pun tetap
+    // digambar selama berkas lokalnya ada, supaya tetap bisa dibuka
+    // layar penuh.
+    if (p.dihapus && !p.ditahan && !adaBerkas) {
         PenandaKhusus("", Icons.Filled.Delete, warnaTeks)
         return
     }
@@ -6273,19 +6319,11 @@ private fun IsiPesan(
             }
         }
 
-        // Gambar yang berkasnya belum ada. Dulu cabang ini tidak
-        // ada sama sekali: barisnya jatuh ke "else" dan tampil
-        // sebagai teks kosong — gelembung tanpa isi, tanpa
-        // penjelasan. Sekarang tampil sebagai kartu unduh.
+        // Foto yang berkasnya belum ada. Bukan tombol kecil terpisah
+        // lagi: seluruh gelembung diketuk membuka layar penuh, yang lalu
+        // menawarkan unduh — jadi tidak ada tombol yang harus dicari.
         p.jenis == "gambar" -> {
-            TombolUnduhMedia(
-                sendiri = sendiri,
-                warnaTeks = warnaTeks,
-                jenis = "Foto",
-                ukuran = p.mediaUkuran,
-                sedang = sedangUnduh,
-                onUnduh = onUnduhMedia,
-            )
+            BarisBelumUnduh(p.jenis, sedangUnduh, warnaTeks)
         }
 
         p.jenis == "stiker" -> {
@@ -6329,17 +6367,10 @@ private fun IsiPesan(
         p.jenis == "audio" || p.jenis == "suara" -> PesanSuara(p, warnaTeks, onPilih)
 
         p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif" -> {
-            // Media yang berkasnya sudah ada digambar pemanggil sebagai
-            // bingkai (BingkaiMedia). Sampai di sini berarti belum
-            // terunduh: tawarkan mengunduh, jangan gambar baris teks.
-            TombolUnduhMedia(
-                sendiri = sendiri,
-                warnaTeks = warnaTeks,
-                jenis = labelJenis(p.jenis),
-                ukuran = p.mediaUkuran,
-                sedang = sedangUnduh,
-                onUnduh = onUnduhMedia,
-            )
+            // Bingkai digambar pemanggil saat berkasnya ada; sampai di
+            // sini berarti belum terunduh. Ketuk gelembung = buka layar
+            // penuh, yang lalu menawarkan unduh.
+            BarisBelumUnduh(p.jenis, sedangUnduh, warnaTeks)
         }
 
         p.jenis == "lokasi" -> {
@@ -7277,12 +7308,12 @@ private fun BingkaiMedia(
         }
         // Lencana "sekali lihat" dan "ditarik pengirim" berdampingan di
         // pojok kanan atas, dengan gaya & warna yang sama.
-        if (p.sekaliLihat || p.ditahan) {
+        if (p.sekaliLihat || p.dihapus) {
             Row(
                 Modifier.align(Alignment.TopEnd).padding(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (p.ditahan) LencanaDitarik()
+                if (p.dihapus) LencanaDitarik()
                 if (p.sekaliLihat) LencanaSekali()
             }
         }
@@ -8110,10 +8141,16 @@ internal fun PemutarVideo(berkas: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
+private fun MediaPenuh(
+    p: Pesan,
+    sedangUnduh: Boolean = false,
+    onUnduh: (() -> Unit)? = null,
+    onTutup: () -> Unit,
+) {
     val ctxP = LocalContext.current
     val skopP = rememberCoroutineScope()
     val video = p.jenis == "video" || p.jenis == "ptv" || p.jenis == "gif"
+    val adaBerkas = p.mediaBerkas.isNotEmpty() && File(p.mediaBerkas).exists()
     val nama = p.mediaNama.ifEmpty { File(p.mediaBerkas).name }
     val mime = p.mediaMime.ifEmpty { if (video) "video/mp4" else "image/*" }
 
@@ -8192,27 +8229,41 @@ private fun MediaPenuh(p: Pesan, onTutup: () -> Unit) {
                 .background(Color.Black),
             contentAlignment = Alignment.Center,
         ) {
-            if (video) {
-                if (p.jenis == "ptv") {
-                    VideoBulatLayar(p.mediaBerkas)
-                } else {
-                    // Dulu pemutarnya tanpa kendali DAN seluruh kotak
-                    // menutup dialog saat diketuk, jadi video "langsung
-                    // keluar" tanpa pernah menampilkan progres. Sekarang
-                    // ada bilah progres yang bisa digeser, waktu
-                    // berjalan/mundur, dan jeda — ketukan tidak menutup.
-                    PemutarVideoKendali(
-                        p.mediaBerkas,
-                        tampilKontrol = kontrol,
-                        onKetuk = { kontrol = !kontrol },
+            when {
+                // Belum terunduh: layar penuh tetap terbuka dan langsung
+                // menawarkan unduh, supaya SEMUA foto/video bisa dibuka
+                // besar tanpa harus menekan tombol kecil di gelembung.
+                !adaBerkas -> Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.clickable(enabled = !sedangUnduh) { onUnduh?.invoke() },
+                ) {
+                    if (sedangUnduh) {
+                        CircularProgressIndicator(color = Color.White)
+                    } else {
+                        Icon(
+                            Icons.Filled.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(52.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        if (sedangUnduh) "Mengunduh…" else "Unduh ${labelJenis(p.jenis)}",
+                        color = Color.White,
                     )
                 }
-            } else {
-                GambarZoom(p.mediaBerkas) { kontrol = !kontrol }
+                video && p.jenis == "ptv" -> VideoBulatLayar(p.mediaBerkas)
+                video -> PemutarVideoKendali(
+                    p.mediaBerkas,
+                    tampilKontrol = kontrol,
+                    onKetuk = { kontrol = !kontrol },
+                )
+                else -> GambarZoom(p.mediaBerkas) { kontrol = !kontrol }
             }
             if (kontrol) {
                 Row(Modifier.align(Alignment.TopEnd).padding(12.dp)) {
-                    if (p.mediaBerkas.isNotEmpty()) {
+                    if (adaBerkas) {
                         IconButton(onClick = { simpan() }) {
                             Icon(Icons.Filled.Star, contentDescription = "Simpan ke galeri", tint = Color.White)
                         }
