@@ -54,6 +54,8 @@ import com.whatspett.ui.theme.TersimpanTampilan
 import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_LangitTua
+import com.whatspett.ui.theme.W_OnLatar
+import com.whatspett.ui.theme.W_OnLatarRedup
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
@@ -84,12 +86,12 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onTutup) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_OnLatar)
                 }
                 Text(
                     "Tampilan",
                     style = MaterialTheme.typography.titleLarge,
-                    color = W_Teks,
+                    color = W_OnLatar,
                     fontWeight = FontWeight.Bold,
                 )
             }
@@ -194,7 +196,7 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
                 Text(
                     "Pilihanmu berlaku untuk seluruh aplikasi dan tersimpan otomatis.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksRedup,
+                    color = W_OnLatarRedup,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
                 )
             }

@@ -238,7 +238,7 @@ import com.whatspett.ui.theme.W_Badge
 import com.whatspett.ui.theme.W_Bahaya
 import com.whatspett.ui.theme.W_Garis
 import com.whatspett.ui.theme.W_Kaca
-import com.whatspett.ui.theme.W_KacaBaris
+import com.whatspett.ui.theme.W_KacaTipis
 import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
@@ -1662,7 +1662,7 @@ private fun DaftarPesanLintas(
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Kembali",
-                        tint = W_Teks,
+                        tint = W_OnLatar,
                     )
                 }
             }
@@ -1673,7 +1673,7 @@ private fun DaftarPesanLintas(
                 } else {
                     MaterialTheme.typography.titleSmall
                 },
-                color = if (onTutup != null) W_Teks else W_TeksKedua,
+                color = W_OnLatar,
                 modifier = Modifier.weight(1f).padding(vertical = 6.dp),
             )
         }
@@ -1691,9 +1691,9 @@ private fun DaftarPesanLintas(
                     Surface(
                         onClick = { onSaring(s.ordinal) },
                         shape = CircleShape,
-                        color = if (hidup) W_Pil else Color.Transparent,
-                        contentColor = if (hidup) W_LangitTua else W_TeksKedua,
-                        border = if (hidup) null else BorderStroke(1.dp, W_KacaTepi),
+                        color = if (hidup) W_PilAktif else Color.Transparent,
+                        contentColor = if (hidup) W_Teks else W_OnLatar,
+                        border = if (hidup) null else BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.4f)),
                     ) {
                         Text(
                             s.label,
@@ -1823,7 +1823,7 @@ private fun DaftarPesanLintas(
                         }
                     } else {
                     Surface(
-                        color = W_Kaca,
+                        color = W_KacaTipis,
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, W_KacaTepi),
                         modifier = kartu,
@@ -2479,13 +2479,13 @@ private fun LayarSetelan(
                     Icon(
                         Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Kembali",
-                        tint = W_Teks,
+                        tint = W_OnLatar,
                     )
                 }
                 Text(
                     "Pengaturan",
                     style = MaterialTheme.typography.titleLarge,
-                    color = W_Teks,
+                    color = W_OnLatar,
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }
@@ -2497,10 +2497,11 @@ private fun LayarSetelan(
                 val tentang = k.profil?.tentang.orEmpty().ifBlank { "Tersedia" }
                 // Kartu profil ala WhatsApp: foto, nama, tentang; ketuk
                 // kartu atau barisnya untuk menyunting.
+                // Kepala profil di rancangan 05 duduk langsung di atas
+                // lanskap (bukan di dalam kartu): foto bercincin putih,
+                // nama & nomor putih. Kartu kaca baru mulai di daftar menu.
                 Surface(
-                    color = W_Kaca,
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, W_KacaTepi),
+                    color = Color.Transparent,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -2513,7 +2514,8 @@ private fun LayarSetelan(
                                 modifier = Modifier
                                     .size(62.dp)
                                     .clip(CircleShape)
-                                    .background(W_Langit),
+                                    .background(W_Langit)
+                                    .border(2.dp, W_OnLatar.copy(alpha = 0.55f), CircleShape),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (!k.profil?.fotoBerkas.isNullOrBlank()) {
@@ -2543,18 +2545,18 @@ private fun LayarSetelan(
                                 }
                             }
                             Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                                Text(nama, style = MaterialTheme.typography.titleMedium, color = W_Teks)
+                                Text(nama, style = MaterialTheme.typography.titleMedium, color = W_OnLatar)
                                 Text(
                                     if (k.tersambung) "Tersambung" else "Belum tersambung",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = W_TeksRedup,
+                                    color = W_OnLatarRedup,
                                 )
                             }
                             IconButton(onClick = { ubahNamaSaya = true }) {
-                                Icon(Icons.Filled.Edit, "Ganti nama", tint = W_Langit)
+                                Icon(Icons.Filled.Edit, "Ganti nama", tint = W_OnLatar)
                             }
                         }
-                        HorizontalDivider(color = W_KacaTepi, modifier = Modifier.padding(vertical = 10.dp))
+                        HorizontalDivider(color = W_OnLatar.copy(alpha = 0.25f), modifier = Modifier.padding(vertical = 10.dp))
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -2563,20 +2565,20 @@ private fun LayarSetelan(
                                 .padding(vertical = 2.dp),
                         ) {
                             Column(Modifier.weight(1f)) {
-                                Text("Tentang", style = MaterialTheme.typography.labelSmall, color = W_TeksRedup)
-                                Text(tentang, style = MaterialTheme.typography.bodyMedium, color = W_Teks)
+                                Text("Tentang", style = MaterialTheme.typography.labelSmall, color = W_OnLatarRedup)
+                                Text(tentang, style = MaterialTheme.typography.bodyMedium, color = W_OnLatar)
                             }
                             Icon(
                                 Icons.Filled.Edit,
                                 contentDescription = "Ubah tentang",
-                                tint = W_TeksRedup,
+                                tint = W_OnLatarRedup,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
                         Text(
                             k.saya,
                             style = MaterialTheme.typography.bodySmall,
-                            color = W_TeksRedup,
+                            color = W_OnLatarRedup,
                             modifier = Modifier.padding(top = 8.dp),
                         )
                     }
@@ -2793,12 +2795,12 @@ private fun LayarProfilSaya(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onTutup) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_OnLatar)
                 }
-                Text("Profil saya", style = MaterialTheme.typography.titleLarge, color = W_Teks, modifier = Modifier.weight(1f))
+                Text("Profil saya", style = MaterialTheme.typography.titleLarge, color = W_OnLatar, modifier = Modifier.weight(1f))
                 Box {
                     IconButton(onClick = { menuProfil = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "Opsi profil", tint = W_Teks)
+                        Icon(Icons.Filled.MoreVert, contentDescription = "Opsi profil", tint = W_OnLatar)
                     }
                     MenuTema(expanded = menuProfil, onDismissRequest = { menuProfil = false }) {
                         DropdownMenuItem(
@@ -2852,7 +2854,7 @@ private fun LayarProfilSaya(
                     Text(
                         nama.ifBlank { "Tanpa nama" },
                         style = MaterialTheme.typography.titleLarge,
-                        color = W_Teks,
+                        color = W_OnLatar,
                     )
                     // Pensil di samping nama, seperti rancangan layar 06.
                     IconButton(onClick = { ubahNama = true }, modifier = Modifier.size(34.dp)) {
@@ -2867,7 +2869,7 @@ private fun LayarProfilSaya(
                 Text(
                     nomorRapi(nomor),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = W_TeksKedua,
+                    color = W_OnLatarRedup,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -2916,7 +2918,7 @@ private fun LayarProfilSaya(
                 Text(
                     "Nomor telepon tidak bisa diubah dari perangkat tertaut.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksRedup,
+                    color = W_OnLatarRedup,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
                 )
             }
@@ -2984,7 +2986,7 @@ private fun JudulSetelan(teks: String) {
     Text(
         teks,
         style = MaterialTheme.typography.labelLarge,
-        color = W_Langit,
+        color = W_OnLatar,
         modifier = Modifier.padding(start = 24.dp, top = 14.dp, bottom = 2.dp),
     )
 }
@@ -3030,7 +3032,7 @@ private fun BarisSetelan(
 @Composable
 internal fun KartuSetelan(konten: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Surface(
-        color = W_KacaNaik,
+        color = W_KacaTipis,
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, W_KacaTepi),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
@@ -3076,7 +3078,7 @@ private fun BarisChat(
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         Surface(
-            color = if (terpilih) W_KacaNaik else W_KacaBaris,
+            color = if (terpilih) W_KacaNaik else W_KacaTipis,
             shape = bentuk,
             border = BorderStroke(
                 1.dp,
@@ -3292,7 +3294,7 @@ private fun TabKontak(
         // Kartu profil sendiri.
         val profil = k.profil
         Surface(
-            color = W_Kaca,
+            color = W_KacaTipis,
             shape = RoundedCornerShape(20.dp),
             border = BorderStroke(1.dp, W_KacaTepi),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -3377,7 +3379,7 @@ private fun TabKontak(
                     var menu by remember { mutableStateOf(false) }
                     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)) {
                         Surface(
-                            color = W_Kaca,
+                            color = W_KacaTipis,
                             shape = RoundedCornerShape(18.dp),
                             border = BorderStroke(1.dp, W_KacaTepi),
                             modifier = Modifier
@@ -4115,7 +4117,7 @@ private fun TabPanggilan(
         // ada di bridge, jadi ketukan menjelaskan itu alih-alih diam.
         val ctx = LocalContext.current
         Surface(
-            color = W_KacaNaik,
+            color = W_KacaTipis,
             shape = RoundedCornerShape(18.dp),
             border = BorderStroke(1.dp, W_KacaTepi),
             modifier = Modifier
@@ -4168,7 +4170,7 @@ private fun TabPanggilan(
         Text(
             "Panggilan terkini",
             style = MaterialTheme.typography.titleMedium,
-            color = W_Teks,
+            color = W_OnLatar,
             modifier = Modifier.padding(start = 18.dp, top = 10.dp, bottom = 2.dp),
         )
         Text(
@@ -4220,8 +4222,8 @@ private fun BarisPanggilan(p: Panggilan, foto: String, onBuka: () -> Unit) {
     val terlewat = p.status == "terlewat"
     val warna = when {
         terlewat -> W_Bahaya
-        p.arah == "keluar" -> W_TeksKedua
-        else -> W_OnLine
+        p.arah == "keluar" -> W_OnLatarRedup
+        else -> W_OnLatar
     }
     val status = when (p.status) {
         "terlewat" -> if (p.arah == "keluar") "Tidak dijawab" else "Terlewat"
@@ -4243,7 +4245,7 @@ private fun BarisPanggilan(p: Panggilan, foto: String, onBuka: () -> Unit) {
             Text(
                 p.nama.ifEmpty { nomorRapi(p.jid) },
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (terlewat) W_Bahaya else W_Teks,
+                color = if (terlewat) W_Bahaya else W_OnLatar,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -4257,7 +4259,7 @@ private fun BarisPanggilan(p: Panggilan, foto: String, onBuka: () -> Unit) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Text("· ${waktuRapi(p.waktu)}", style = MaterialTheme.typography.bodySmall, color = W_TeksRedup)
+                Text("· ${waktuRapi(p.waktu)}", style = MaterialTheme.typography.bodySmall, color = W_OnLatarRedup)
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -5805,7 +5807,7 @@ private fun KepalaPercakapan(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onTutup) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_OnLatar)
         }
         Box(Modifier.clickable(onClick = onInfo)) {
             Avatar(nama = judul, jid = jid, ukuran = 40.dp, foto = foto)
@@ -5826,7 +5828,7 @@ private fun KepalaPercakapan(
             Text(
                 judul,
                 style = MaterialTheme.typography.titleMedium,
-                color = W_Teks,
+                color = W_OnLatar,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -5854,9 +5856,9 @@ private fun KepalaPercakapan(
                         status,
                         style = MaterialTheme.typography.labelSmall,
                         color = when {
-                            mengetik != null -> W_Langit
-                            online -> W_OnLine
-                            else -> W_TeksKedua
+                            mengetik != null -> W_OnLatar
+                            online -> W_OnLatar
+                            else -> W_OnLatarRedup
                         },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -5865,11 +5867,11 @@ private fun KepalaPercakapan(
             }
         }
         IconButton(onClick = onCari) {
-            Icon(Icons.Filled.Search, contentDescription = "Cari di percakapan", tint = W_Teks)
+            Icon(Icons.Filled.Search, contentDescription = "Cari di percakapan", tint = W_OnLatar)
         }
         Box {
             IconButton(onClick = { menu = true }) {
-                Icon(Icons.Filled.MoreVert, contentDescription = "Opsi percakapan", tint = W_Teks)
+                Icon(Icons.Filled.MoreVert, contentDescription = "Opsi percakapan", tint = W_OnLatar)
             }
             MenuTema(expanded = menu, onDismissRequest = { menu = false }) {
                 if (onUbahNama != null) {
@@ -6103,14 +6105,14 @@ private fun susunBaris(ps: List<Pesan>): List<Baris> {
 private fun PemisahHari(label: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
         Surface(
-            color = W_Kaca,
+            color = W_OnLatar.copy(alpha = 0.14f),
             shape = CircleShape,
-            border = BorderStroke(1.dp, W_KacaTepi),
+            border = BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.35f)),
         ) {
             Text(
                 label,
                 style = MaterialTheme.typography.labelSmall,
-                color = W_TeksKedua,
+                color = W_OnLatar,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
@@ -6122,14 +6124,14 @@ private fun PemisahHari(label: String) {
 private fun PemisahBelumDibaca() {
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
         Surface(
-            color = W_Kaca,
+            color = W_OnLatar.copy(alpha = 0.14f),
             shape = CircleShape,
-            border = BorderStroke(1.dp, W_KacaTepi),
+            border = BorderStroke(1.dp, W_OnLatar.copy(alpha = 0.35f)),
         ) {
             Text(
                 "Pesan belum dibaca",
                 style = MaterialTheme.typography.labelSmall,
-                color = W_TeksKedua,
+                color = W_OnLatar,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
             )
         }
@@ -9198,9 +9200,9 @@ internal fun PilihTujuan(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onTutup) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_OnLatar)
                     }
-                    Text("Teruskan ke", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+                    Text("Teruskan ke", style = MaterialTheme.typography.titleLarge, color = W_OnLatar)
                 }
                 Surface(
                     color = W_KacaNaik,
@@ -9437,16 +9439,21 @@ private fun LembarInfoGrup(
                         Icon(
                             Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Kembali",
-                            tint = W_Teks,
+                            tint = W_OnLatar,
                         )
                     }
-                    Text("Info Grup", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+                    Text("Info Grup", style = MaterialTheme.typography.titleLarge, color = W_OnLatar)
                 }
                 // Kepala seperti rancangan layar 07: avatar besar di tengah
                 // dengan lencana kamera, nama, lalu "Grup · N anggota".
                 val ctxGrup = LocalContext.current
                 Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(104.dp)) {
+                    Box(
+                        Modifier
+                            .size(104.dp)
+                            .clip(CircleShape)
+                            .border(2.dp, W_OnLatar.copy(alpha = 0.55f), CircleShape),
+                    ) {
                         Avatar(nama = info.nama, jid = info.jid, ukuran = 104.dp)
                         Box(
                             Modifier
@@ -9465,7 +9472,7 @@ private fun LembarInfoGrup(
                 Text(
                     info.nama.ifEmpty { "Grup" },
                     style = MaterialTheme.typography.titleLarge,
-                    color = W_Teks,
+                    color = W_OnLatar,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
@@ -9476,7 +9483,7 @@ private fun LembarInfoGrup(
                     "Grup · ${info.jumlah} anggota" +
                         if (info.hanyaAdmin) " · hanya admin yang bisa kirim" else "",
                     style = MaterialTheme.typography.bodySmall,
-                    color = W_TeksKedua,
+                    color = W_OnLatarRedup,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )

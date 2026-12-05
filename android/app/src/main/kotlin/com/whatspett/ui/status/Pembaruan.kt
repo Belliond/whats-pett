@@ -401,8 +401,14 @@ private fun KartuStatus(g: Kelompok, onKlik: () -> Unit) {
 
 @Composable
 private fun BarisSaluran(s: Saluran, belum: Int) {
+    // Rancangan 03 menaruh tiap saluran di kartu kaca sendiri; teksnya
+    // navy, jadi tanpa kartu ia tenggelam di lanskap.
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(W_Kaca)
+            .border(1.dp, W_KacaTepi, RoundedCornerShape(18.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Avatar(s.nama.ifBlank { "Saluran" }, s.jid, "", 46.dp)
@@ -434,7 +440,7 @@ private fun BarisSaluran(s: Saluran, belum: Int) {
 @Composable
 private fun BarisTemukanSaluran(onKlik: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(W_Kaca)
             .clickable(onClick = onKlik)

@@ -74,12 +74,16 @@ class MainActivity : ComponentActivity() {
     }
   }
 
-  /** Ikon bilah sistem mengikuti tema yang sedang aktif. */
+  /**
+   * Ikon bilah sistem: PUTIH selama kepala layar digambar di atas
+   * lanskap (rancangan 01–10 semuanya begitu), gelap hanya saat
+   * wallpaper dimatikan sehingga latarnya putih polos.
+   */
   private fun terapkanBilah() {
-    val gaya = if (com.whatspett.ui.theme.Tampilan.gelap) {
-      SystemBarStyle.dark(Color.TRANSPARENT)
-    } else {
+    val gaya = if (!com.whatspett.ui.theme.Tampilan.gelap && com.whatspett.ui.theme.Tampilan.polos) {
       SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    } else {
+      SystemBarStyle.dark(Color.TRANSPARENT)
     }
     enableEdgeToEdge(statusBarStyle = gaya, navigationBarStyle = gaya)
   }
