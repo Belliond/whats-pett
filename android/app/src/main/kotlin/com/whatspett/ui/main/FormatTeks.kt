@@ -20,7 +20,7 @@ import com.whatspett.ui.theme.W_Langit
  * Warna tag. Dua nuansa karena gelembung masuk gelap dan gelembung
  * keluar terang: satu warna tidak cukup kontras di keduanya.
  */
-val WARNA_SEBUTAN_MASUK = W_Langit
+val WARNA_SEBUTAN_MASUK: Color get() = W_Langit
 val WARNA_SEBUTAN_KELUAR = Color(0xFF1B7FC4)
 
 /**

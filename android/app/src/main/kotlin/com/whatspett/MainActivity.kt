@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import com.whatspett.bridge.Whatspett
+import com.whatspett.ui.theme.TersimpanTampilan
 import com.whatspett.ui.theme.WhatsPettTheme
 
 class MainActivity : ComponentActivity() {
@@ -52,11 +53,10 @@ class MainActivity : ComponentActivity() {
     // dari sini dan dari LayananTetap (pasang hanya terpasang sekali).
     Jaringan.pasang(this)
 
-    // Latarnya selalu gelap, jadi ikon bilah sistem selalu terang.
-    enableEdgeToEdge(
-      statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-      navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-    )
+    // Tampilan pilihan pengguna dipakai sebelum layar pertama digambar,
+    // supaya tidak ada kedipan gelap lalu terang.
+    TersimpanTampilan.muat(this)
+    terapkanBilah()
     // ROM Vivo/OriginOS memaksa adjust=pan (header ikut tergeser keluar
     // layar). Matikan pan; inset IME diurus Compose.
     window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
@@ -65,8 +65,23 @@ class MainActivity : ComponentActivity() {
       window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
     }
     setContent {
-      WhatsPettTheme { Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() } }
+      WhatsPettTheme {
+        // Ikon bilah sistem harus gelap di tema terang dan terang di
+        // tema gelap; dijalankan ulang setiap kali tema berubah.
+        androidx.compose.runtime.SideEffect { terapkanBilah() }
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() }
+      }
     }
+  }
+
+  /** Ikon bilah sistem mengikuti tema yang sedang aktif. */
+  private fun terapkanBilah() {
+    val gaya = if (com.whatspett.ui.theme.Tampilan.gelap) {
+      SystemBarStyle.dark(Color.TRANSPARENT)
+    } else {
+      SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    }
+    enableEdgeToEdge(statusBarStyle = gaya, navigationBarStyle = gaya)
   }
 
   /** Terpasang di [onCreate]; lihat [Jaringan]. */

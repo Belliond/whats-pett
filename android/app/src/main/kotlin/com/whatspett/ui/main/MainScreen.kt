@@ -632,6 +632,20 @@ private fun Isi(
 /** Lanskap Fuji + selubung gelap tipis supaya teks tetap terbaca. */
 @Composable
 private fun Latar() {
+    // Tema terang atau wallpaper "Polos" tidak memakai lanskap: teks
+    // gelap di atas foto gelap tidak akan terbaca.
+    if (!com.whatspett.ui.theme.Tampilan.gelap || com.whatspett.ui.theme.Tampilan.polos) {
+        val gelap = com.whatspett.ui.theme.Tampilan.gelap
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    if (gelap) listOf(Color(0xFF16203A), Color(0xFF0A101C))
+                    else listOf(Color(0xFFF1F5FB), Color(0xFFDDE7F5)),
+                ),
+            ),
+        )
+        return
+    }
     val ctx = LocalContext.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth
@@ -2249,6 +2263,8 @@ private fun LayarSetelan(
     var konfirmasiKeluar by remember { mutableStateOf(false) }
     var aturUnduh by remember { mutableStateOf(false) }
     var aturAI by remember { mutableStateOf(false) }
+    var layarTampilan by remember { mutableStateOf(false) }
+    var layarProfil by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { Whatspett.muatSetelanAI() }
     var ubahNamaSaya by remember { mutableStateOf(false) }
     var ubahTentang by remember { mutableStateOf(false) }
@@ -2292,7 +2308,11 @@ private fun LayarSetelan(
                     color = W_Kaca,
                     shape = RoundedCornerShape(20.dp),
                     border = BorderStroke(1.dp, W_KacaTepi),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { layarProfil = true },
                 ) {
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2389,6 +2409,9 @@ private fun LayarSetelan(
 
                 JudulSetelan("Aplikasi")
                 val ctx = LocalContext.current
+                BarisSetelan(IkonPalet, "Tampilan", subjudul = "Tema, warna, dan wallpaper", onClick = {
+                    layarTampilan = true
+                })
                 BarisSetelan(Icons.Filled.Notifications, "Notifikasi", subjudul = "Pesan, grup, panggilan", onClick = {
                     // Membuka setelan notifikasi sistem untuk WhatsPett.
                     runCatching {
@@ -2434,6 +2457,22 @@ private fun LayarSetelan(
                 )
             }
         }
+    }
+
+    if (layarProfil) {
+        LayarProfilSaya(
+            nama = k.profil?.nama.orEmpty().ifBlank { k.saya },
+            nomor = k.saya,
+            tentang = k.profil?.tentang.orEmpty(),
+            foto = k.profil?.fotoBerkas.orEmpty(),
+            onTutup = { layarProfil = false },
+            onSetNama = onSetNamaSaya,
+            onSetStatus = onSetStatus,
+        )
+    }
+
+    if (layarTampilan) {
+        LayarTampilan(onTutup = { layarTampilan = false })
     }
 
     if (konfirmasiKeluar) {
@@ -2519,6 +2558,152 @@ private fun LayarSetelan(
             onTutup = { ubahTentang = false },
             onSimpan = { ubahTentang = false; onSetStatus(it) },
         )
+    }
+}
+
+/**
+ * "Profil saya" penuh: foto besar, nama, nomor, dan tentang. Foto
+ * profil belum bisa diganti dari bridge (tidak ada `SetFotoProfil`),
+ * jadi lencana kamera menjelaskannya alih-alih diam.
+ */
+@Composable
+private fun LayarProfilSaya(
+    nama: String,
+    nomor: String,
+    tentang: String,
+    foto: String,
+    onTutup: () -> Unit,
+    onSetNama: (String) -> Unit,
+    onSetStatus: (String) -> Unit,
+) {
+    var ubahNama by remember { mutableStateOf(false) }
+    var ubahTentang by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    BackHandler(enabled = true) { onTutup() }
+
+    Surface(color = W_Padat.copy(alpha = 0.96f), modifier = Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().windowInsetsPadding(
+                WindowInsets.systemBars.union(WindowInsets.displayCutout),
+            ),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onTutup) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Kembali", tint = W_Teks)
+                }
+                Text("Profil saya", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+            }
+
+            Column(
+                Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            ) {
+                Spacer(Modifier.height(24.dp))
+                Box(Modifier.align(Alignment.CenterHorizontally)) {
+                    Box(
+                        Modifier.size(132.dp).clip(CircleShape).background(W_Langit),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val bmp = remember(foto) { if (foto.isBlank()) null else muatGambar(foto, 384) }
+                        if (bmp != null) {
+                            Image(bmp, contentDescription = "Foto profil", modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        } else {
+                            Text(nama.take(1).uppercase(), style = MaterialTheme.typography.headlineSmall, color = W_Padat)
+                        }
+                    }
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(W_Langit)
+                            .clickable {
+                                android.widget.Toast.makeText(
+                                    ctx,
+                                    "Ganti foto profil belum didukung",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(IkonKamera, contentDescription = "Ganti foto profil", tint = W_LangitTua, modifier = Modifier.size(20.dp))
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    nama.ifBlank { "Tanpa nama" },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = W_Teks,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    nomorRapi(nomor),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = W_TeksKedua,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(24.dp))
+                BarisProfil("Nama", nama.ifBlank { "—" }) { ubahNama = true }
+                BarisProfil("Tentang", tentang.ifBlank { "Tersedia" }) { ubahTentang = true }
+                BarisProfil("Nomor telepon", nomorRapi(nomor), bisaUbah = false) {}
+                Text(
+                    "Nama dan tentang bisa diubah dari sini. Nomor telepon tidak bisa diubah dari perangkat tertaut.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = W_TeksRedup,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                )
+            }
+        }
+    }
+
+    if (ubahNama) {
+        DialogTeks(
+            judul = "Nama saya",
+            label = "Nama tampilan",
+            awal = nama,
+            onTutup = { ubahNama = false },
+            onSimpan = { ubahNama = false; onSetNama(it) },
+        )
+    }
+    if (ubahTentang) {
+        DialogTeks(
+            judul = "Tentang",
+            label = "Tentang saya",
+            awal = tentang,
+            onTutup = { ubahTentang = false },
+            onSimpan = { ubahTentang = false; onSetStatus(it) },
+        )
+    }
+}
+
+/** Satu baris label+nilai di layar Profil, dengan ikon ubah bila bisa. */
+@Composable
+private fun BarisProfil(label: String, nilai: String, bisaUbah: Boolean = true, onKlik: () -> Unit) {
+    Surface(
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .then(if (bisaUbah) Modifier.clickable(onClick = onKlik) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = W_TeksRedup)
+                Text(nilai, style = MaterialTheme.typography.bodyLarge, color = W_Teks)
+            }
+            if (bisaUbah) {
+                Icon(Icons.Filled.Edit, contentDescription = "Ubah $label", tint = W_Langit, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }
 
@@ -5039,6 +5224,7 @@ private fun Percakapan(
                 foto = fotoOrang,
                 onMuatFoto = onMuatFotoOrang,
                 onBuka = { j, n -> infoGrup = false; onBuka(j, n) },
+                onCari = { infoGrup = false; cariChat = "" },
             )
         } else {
             // Masih memuat dari server. Jangan tutupi percakapan:
@@ -8819,8 +9005,8 @@ private fun LembarInfoGrup(
     onMuatFoto: (String) -> Unit = {},
     // Membuka chat pribadi dengan anggota ("Kirim pesan").
     onBuka: (String, String) -> Unit = { _, _ -> },
+    onCari: () -> Unit = {},
 ) {
-    val lembar = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var ubahNama by remember { mutableStateOf(false) }
     var ubahDeskripsi by remember { mutableStateOf(false) }
     var tambahAnggota by remember { mutableStateOf(false) }
@@ -8828,36 +9014,78 @@ private fun LembarInfoGrup(
     var konfirmasiTautan by remember { mutableStateOf(false) }
     var anggotaDipilih by remember { mutableStateOf<AnggotaGrup?>(null) }
 
-    ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar(nama = info.nama, jid = info.jid, ukuran = 54.dp)
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        info.nama.ifEmpty { "Grup" },
-                        style = MaterialTheme.typography.titleMedium,
-                        color = W_Teks,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+    // Layar penuh seperti rancangan: pengaturan grup, tautan undangan,
+    // dan daftar anggota butuh seluruh tinggi layar, bukan lembar bawah.
+    Dialog(
+        onDismissRequest = onTutup,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(color = W_Padat.copy(alpha = 0.97f), modifier = Modifier.fillMaxSize()) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(
+                        WindowInsets.systemBars.union(WindowInsets.displayCutout),
                     )
-                    Text(
-                        "${info.jumlah} anggota" +
-                            if (info.hanyaAdmin) " • hanya admin yang bisa kirim" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = W_TeksKedua,
-                    )
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onTutup) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali",
+                            tint = W_Teks,
+                        )
+                    }
+                    Text("Info grup", style = MaterialTheme.typography.titleLarge, color = W_Teks)
                 }
-                IconButton(onClick = onTutup) {
-                    Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = W_TeksRedup)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(nama = info.nama, jid = info.jid, ukuran = 54.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            info.nama.ifEmpty { "Grup" },
+                            style = MaterialTheme.typography.titleMedium,
+                            color = W_Teks,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${info.jumlah} anggota" +
+                                if (info.hanyaAdmin) " • hanya admin yang bisa kirim" else "",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = W_TeksKedua,
+                        )
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(14.dp))
+                // Tindakan cepat. Panggilan suara/video belum didukung
+                // perangkat tertaut, jadi sengaja tidak ditampilkan
+                // daripada menaruh tombol yang tidak bekerja.
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onCari) {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = W_Langit, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Cari", color = W_Langit)
+                    }
+                    if (info.sayaAdmin) {
+                        TextButton(onClick = { tambahAnggota = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = null, tint = W_Langit, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tambah anggota", color = W_Langit)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(10.dp))
 
             // Deskripsi grup.
             Surface(
@@ -9017,8 +9245,8 @@ private fun LembarInfoGrup(
                     color = W_TeksRedup,
                 )
             } else {
-                LazyColumn(Modifier.heightIn(max = 280.dp)) {
-                    items(info.anggota, key = { it.jid }) { a ->
+                Column(Modifier.fillMaxWidth()) {
+                    info.anggota.forEach { a ->
                         // Ambil foto profil anggota seperti WhatsApp: satu
                         // unduhan per anggota, hanya saat barisnya tampil.
                         LaunchedEffect(a.jid) {
@@ -9071,6 +9299,7 @@ private fun LembarInfoGrup(
                 onClick = { konfirmasiKeluar = true },
             )
             ItemMenu(ikon = Icons.Filled.Close, teks = "Tutup", onClick = onTutup)
+            }
         }
     }
 

@@ -11,12 +11,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -24,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +56,7 @@ import com.whatspett.bridge.Pesan
 import com.whatspett.ui.theme.W_Kaca
 import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_Langit
+import com.whatspett.ui.theme.W_Padat
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
@@ -80,16 +88,38 @@ internal fun LembarInfoKontak(
     onKeMedia: (Pesan) -> Unit,
     onBalasOtomatis: (Boolean) -> Unit,
 ) {
-    val lembar = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var tab by remember { mutableIntStateOf(0) }
 
-    ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
+    // Layar penuh: grid media dan daftar berkas butuh seluruh layar,
+    // dan rancangan (layar 08) memakai halaman penuh, bukan lembar bawah.
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = onTutup,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(
+            color = W_Padat.copy(alpha = 0.97f),
+            modifier = Modifier.fillMaxSize(),
+        ) {
         Column(
             Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
         ) {
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.IconButton(onClick = onTutup) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Kembali",
+                        tint = W_Teks,
+                    )
+                }
+                Text("Info kontak", style = MaterialTheme.typography.titleLarge, color = W_Teks)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Avatar(nama = judulChat(jid, nama), jid = jid, ukuran = 54.dp, foto = foto)
                 Spacer(Modifier.width(14.dp))
@@ -168,7 +198,7 @@ internal fun LembarInfoKontak(
                     columns = GridCells.Fixed(3),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((((isi.size + 2) / 3) * 92).coerceAtMost(276).dp),
+                        .height((((isi.size + 2) / 3) * 92).coerceAtMost(380).dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                     // Tinggi dikunci supaya tidak bentrok dengan gulir
@@ -223,6 +253,7 @@ internal fun LembarInfoKontak(
                     onKetuk = { konfirmasiHapus = true },
                 )
             }
+        }
         }
     }
 }
