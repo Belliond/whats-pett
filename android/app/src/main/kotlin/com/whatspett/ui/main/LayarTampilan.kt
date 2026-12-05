@@ -101,8 +101,8 @@ internal fun LayarTampilan(onTutup: () -> Unit) {
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Aksen.forEachIndexed { i, (nama, warna) ->
-                        LingkaranAksen(nama, warna.first, Tampilan.aksen == i) {
+                    Aksen.forEachIndexed { i, a ->
+                        LingkaranAksen(a.nama, a.terang, Tampilan.aksen == i) {
                             Tampilan.aksen = i
                             TersimpanTampilan.simpan(ctx)
                         }

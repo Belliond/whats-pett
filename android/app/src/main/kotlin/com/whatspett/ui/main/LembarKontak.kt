@@ -151,7 +151,7 @@ internal fun LembarInfoKontak(
 
             // Tab Media / Tautan / Dokumen.
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Media", "Tautan", "Dokumen").forEachIndexed { i, label ->
+                listOf("Media", "Dokumen", "Tautan").forEachIndexed { i, label ->
                     val aktif = tab == i
                     Box(
                         Modifier
@@ -174,8 +174,8 @@ internal fun LembarInfoKontak(
             val isi = remember(media, tab) {
                 when (tab) {
                     0 -> media.filter { it.jenis in setOf("gambar", "video", "gif", "ptv") }
-                    1 -> media.filter { it.jenis != "dokumen" && adaTautan(it.teks) }
-                    else -> media.filter { it.jenis == "dokumen" }
+                    1 -> media.filter { it.jenis == "dokumen" }
+                    else -> media.filter { it.jenis != "dokumen" && adaTautan(it.teks) }
                 }
             }
 

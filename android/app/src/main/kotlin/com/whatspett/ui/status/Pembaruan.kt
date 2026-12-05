@@ -59,6 +59,7 @@ import com.whatspett.ui.main.AvatarSiluet
 import com.whatspett.ui.main.IkonKamera
 import com.whatspett.ui.theme.W_KacaNaik
 import com.whatspett.ui.theme.W_Langit
+import com.whatspett.ui.theme.W_Garis
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import com.whatspett.ui.theme.W_TeksRedup
@@ -259,7 +260,7 @@ private fun BarisStatusSaya(nama: String, foto: String, ada: Boolean, onKlik: ()
             Avatar(nama.ifBlank { "Saya" }, nama, foto, 54.dp)
             Box(
                 Modifier.align(Alignment.BottomEnd).size(20.dp)
-                    .clip(CircleShape).background(Color(0xFF25D366)),
+                    .clip(CircleShape).background(W_Langit),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(Icons.Filled.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
@@ -296,11 +297,11 @@ private fun BarisStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
         Modifier.fillMaxWidth().clickable(onClick = onKlik).padding(horizontal = 18.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Cincin status: hijau kalau masih ada yang belum dilihat,
-        // putih setelah semuanya dilihat — sama seperti di WhatsApp.
+        // Cincin status: biru aksen kalau masih ada yang belum dilihat,
+        // pucat setelah semuanya dilihat — seperti rancangan.
         Box(
             Modifier.size(58.dp).clip(CircleShape)
-                .background(if (g.baru) Color(0xFF25D366) else Color(0x33FFFFFF))
+                .background(if (g.baru) W_Langit else W_Garis)
                 .padding(3.dp),
         ) {
             Avatar(g.nama, g.jid, foto, 52.dp)
@@ -360,13 +361,13 @@ private fun BarisSaluran(s: Saluran, belum: Int) {
 @Composable
 private fun Lencana(n: Int) {
     Box(
-        Modifier.background(Color(0xFF25D366), CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
+        Modifier.background(W_Langit, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             if (n > 99) "99+" else "$n",
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFF0A101C),
+            color = com.whatspett.ui.theme.W_LangitTua,
             fontWeight = FontWeight.Bold,
         )
     }

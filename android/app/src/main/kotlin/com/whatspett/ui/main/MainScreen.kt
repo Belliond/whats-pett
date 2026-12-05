@@ -629,18 +629,17 @@ private fun Isi(
     }
 }
 
-/** Lanskap Fuji + selubung gelap tipis supaya teks tetap terbaca. */
+/** Lanskap Fuji + selubung supaya teks tetap terbaca (terang atau gelap). */
 @Composable
 private fun Latar() {
-    // Tema terang atau wallpaper "Polos" tidak memakai lanskap: teks
-    // gelap di atas foto gelap tidak akan terbaca.
-    if (!com.whatspett.ui.theme.Tampilan.gelap || com.whatspett.ui.theme.Tampilan.polos) {
-        val gelap = com.whatspett.ui.theme.Tampilan.gelap
+    val gelap = com.whatspett.ui.theme.Tampilan.gelap
+    // Wallpaper "Polos" melewatkan foto dan memakai gradasi saja.
+    if (com.whatspett.ui.theme.Tampilan.polos) {
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     if (gelap) listOf(Color(0xFF16203A), Color(0xFF0A101C))
-                    else listOf(Color(0xFFF1F5FB), Color(0xFFDDE7F5)),
+                    else listOf(Color(0xFFF3F7FD), Color(0xFFDCE5F4)),
                 ),
             ),
         )
@@ -650,13 +649,13 @@ private fun Latar() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val w = constraints.maxWidth
         val h = constraints.maxHeight
-        // Lanskap + selubung gelap digambar SEKALI ke satu bitmap,
+        // Lanskap + selubung digambar SEKALI ke satu bitmap,
         // lalu tiap frame tinggal satu blit 1:1. Sebelumnya tiap frame
         // menggambar foto penuh (diskala Crop) PLUS gradasi penuh layar:
         // dua lintasan 1080x2400 per frame — terukur ~5 ms GPU dan
         // ~7 ms CPU di perangkat kelas bawah, biang tersendat saat
         // menggulir percakapan.
-        val bmp = remember(w, h) { gambarLatar(ctx, w, h) }
+        val bmp = remember(w, h, gelap) { gambarLatar(ctx, w, h, gelap) }
         if (bmp != null) {
             Image(
                 bitmap = bmp,
@@ -668,8 +667,8 @@ private fun Latar() {
     }
 }
 
-/** Gabungkan [R.drawable.latar] (crop-fill) + selubung gelap jadi satu bitmap. */
-private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int): ImageBitmap? {
+/** Gabungkan [R.drawable.latar] (crop-fill) + selubung jadi satu bitmap. */
+private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int, gelap: Boolean): ImageBitmap? {
     if (w <= 0 || h <= 0) return null
     val bmp = runCatching { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888) }.getOrNull()
         ?: return null
@@ -684,15 +683,23 @@ private fun gambarLatar(ctx: android.content.Context, w: Int, h: Int): ImageBitm
         foto.setBounds((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2)
         foto.draw(c)
     } else {
-        c.drawColor(0xFF0A101C.toInt())
+        c.drawColor(if (gelap) 0xFF0A101C.toInt() else 0xFFDCE5F4.toInt())
+    }
+    // Rancangan menaikkan kecerahan lanskap: bagian atas hampir putih
+    // supaya teks navy di kartu kaca tetap terbaca, sementara
+    // pegunungan dan danau di bawah tetap terlihat.
+    val selubung = if (gelap) {
+        intArrayOf(0xA60A101C.toInt(), 0x7A0A101C, 0x730A101C, 0x990A101C.toInt())
+    } else {
+        intArrayOf(0xF2FFFFFF.toInt(), 0xD9FFFFFF.toInt(), 0x94FFFFFF.toInt(), 0xA6FFFFFF.toInt())
     }
     c.drawRect(
         0f, 0f, w.toFloat(), h.toFloat(),
         Paint().apply {
             shader = LinearGradient(
                 0f, 0f, 0f, h.toFloat(),
-                intArrayOf(0xA60A101C.toInt(), 0x7A0A101C, 0x730A101C, 0x990A101C.toInt()),
-                floatArrayOf(0f, 0.32f, 0.70f, 1f),
+                selubung,
+                floatArrayOf(0f, 0.34f, 0.68f, 1f),
                 Shader.TileMode.CLAMP,
             )
         },
@@ -1430,7 +1437,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                 .offset(x = (lebar + jarak) * posisi.coerceIn(0f, (n - 1).toFloat()))
                 .width(lebar)
                 .height(tinggi)
-                .background(W_Pil, CircleShape),
+                .background(W_Pil, RoundedCornerShape(14.dp)),
         )
         val dekat = kotlin.math.round(posisi).toInt().coerceIn(0, n - 1)
         Row(
@@ -1441,10 +1448,10 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                 val hidup = i == dekat
                 Surface(
                     onClick = { onPilih(t.ordinal) },
-                    shape = CircleShape,
+                    shape = RoundedCornerShape(14.dp),
                     color = Color.Transparent,
-                    contentColor = if (hidup) W_LangitTua else W_TeksKedua,
-                    border = if (hidup) null else BorderStroke(1.dp, W_KacaTepi),
+                    contentColor = if (hidup) W_Teks else W_TeksKedua,
+                    border = if (hidup) null else BorderStroke(1.dp, W_Garis),
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 ) {
                     Row(
@@ -1452,6 +1459,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // Rancangan: ikon pil aktif berwarna aksen.
                         Icon(
                             when (t) {
                                 Tab.CHAT -> IkonChat
@@ -1461,6 +1469,7 @@ private fun PilTab(posisi: Float, onPilih: (Int) -> Unit) {
                                 Tab.PANGGL -> Icons.Filled.Phone
                             },
                             contentDescription = null,
+                            tint = if (hidup) W_Langit else W_TeksKedua,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(5.dp))
@@ -3873,7 +3882,7 @@ private fun TabPanggilan(
 @Composable
 private fun PilihanPil(label: String, aktif: Boolean, onPilih: () -> Unit) {
     Surface(
-        color = if (aktif) W_Pil else W_KacaNaik,
+        color = if (aktif) W_Langit else W_KacaNaik,
         contentColor = if (aktif) W_LangitTua else W_TeksKedua,
         shape = CircleShape,
         modifier = Modifier.clip(CircleShape).clickable(onClick = onPilih),

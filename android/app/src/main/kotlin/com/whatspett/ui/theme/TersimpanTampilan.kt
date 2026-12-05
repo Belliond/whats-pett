@@ -14,8 +14,8 @@ object TersimpanTampilan {
 
     fun muat(ctx: Context) {
         val p = pref(ctx)
-        Tampilan.mode = ModeTema.entries.getOrElse(p.getInt("mode", ModeTema.SISTEM.ordinal)) { ModeTema.SISTEM }
-        Tampilan.aksen = p.getInt("aksen", 1).coerceIn(Aksen.indices)
+        Tampilan.mode = ModeTema.entries.getOrElse(p.getInt("mode", ModeTema.TERANG.ordinal)) { ModeTema.TERANG }
+        Tampilan.aksen = p.getInt("aksen", 0).coerceIn(Aksen.indices)
         Tampilan.ukuranTeks = p.getInt("ukuran", 1).coerceIn(0, 2)
         Tampilan.polos = p.getBoolean("polos", false)
     }
