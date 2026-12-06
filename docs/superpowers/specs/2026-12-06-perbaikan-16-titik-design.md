@@ -111,6 +111,16 @@ gelembung di gambar 2 yang sudah benar ("…Klo org itu mau / Gw juga ah 18:10")
 
 **Verifikasi.** Screenshot gelembung berkutipan panjang di HP.
 
+**Koreksi (6 Des, keluhan pengguna).** Perbaikan pertama memasang
+`Column(Modifier.weight(1f, fill = !kutipanLebar))`; tanda `fill` itu terbalik,
+sehingga SEMUA gelembung teks diisi penuh sisa baris dan mentok 300 dp
+("Woi" 60 px teks tapi gelembung 718 px). Yang benar `fill = kutipanLebar`:
+tanpa kutipan kolom teks rapat ke isinya (gelembung selebar isi), dengan
+kutipan kolom teks mengisi sisa baris supaya jam + centang di pojok kanan
+bawah. Lebar gelembung berkutipan = max(kutipan, teks+meta), bukan selalu
+300 dp. Meta tetap sebaris dengan teks (bukan baris sendiri seperti rencana
+awal) — itulah yang terlihat benar di layar HP.
+
 ---
 
 ### A4 — Pratinjau gambar pecah

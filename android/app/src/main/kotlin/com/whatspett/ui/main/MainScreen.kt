@@ -7052,17 +7052,17 @@ private fun Gelembung(
                         // sebaris di kanan isi supaya gelembung tidak meninggi.
                         else -> {
                             // Saat ada kutipan, lebar gelembung ditentukan
-                            // kutipan, jadi baris isi DILEBARKAN penuh dan
-                            // kolom teks dibiarkan mengisi sisa ruang —
-                            // dengan begitu jam + centang terdorong ke pojok
+                            // isi terlebarnya, jadi kolom teks diISI penuh
+                            // sisa baris: jam + centang terdorong ke pojok
                             // kanan bawah, bukan berhenti di ujung teks
-                            // pendek. Tanpa kutipan, gelembung tetap rapat
-                            // mengikuti isinya.
+                            // pendek. Tanpa kutipan, kolom teks dibiarkan
+                            // rapat ke isinya — kalau tidak, tiap gelembung
+                            // melebar sampai batas 300 dp.
                             Row(
                                 modifier = if (kutipanLebar) Modifier.fillMaxWidth() else Modifier,
                                 verticalAlignment = Alignment.Bottom,
                             ) {
-                                Column(Modifier.weight(1f, fill = !kutipanLebar)) {
+                                Column(Modifier.weight(1f, fill = kutipanLebar)) {
                                     IsiPesan(
                                         p, sendiri, saya, onBukaSekali, onPilihPoll, onKetuk, onPilih,
                                         onKetukSebutan = onKetukSebutan,
