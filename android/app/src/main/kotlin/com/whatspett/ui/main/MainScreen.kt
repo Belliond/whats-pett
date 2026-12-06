@@ -6946,7 +6946,15 @@ private fun Gelembung(
                 Column(
                     Modifier
                         .then(
-                            if (kutipanLebar) Modifier.width(IntrinsicSize.Max) else Modifier,
+                            // Leher lebar: sebaris kutipan, atau pesan media
+                            // (baris nama + nomor harus mentok tepi bingkai,
+                            // bukan melebarkan gelembung sampai pita kosong
+                            // di samping foto).
+                            if (kutipanLebar || tampilMedia) {
+                                Modifier.width(IntrinsicSize.Max)
+                            } else {
+                                Modifier
+                            },
                         )
                         .padding(
                         start = when {
