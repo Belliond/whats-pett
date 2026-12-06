@@ -54,3 +54,6 @@ alat/uji_gambar.jpg
 __pycache__/
 *.pyc
 graphify-out/
+
+# Catatan kerja agen (coretan, bukan kode)
+.superpowers/

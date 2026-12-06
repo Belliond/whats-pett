@@ -1875,10 +1875,12 @@ func konteks(m *waE2E.Message) *waE2E.ContextInfo {
 }
 
 // namaChatUntuk memilih nama yang dipakai daftar chat. Pesan
-// kita sendiri, dan pesan grup, tidak membawa nama percakapan:
-// pushName-nya nama ORANG, bukan nama chat.
+// kita sendiri, pesan grup, dan percakapan pribadi tidak membawa nama
+// percakapan: pushName-nya nama ORANG, bukan nama chat. Judul
+// percakapan pribadi diisi dari kontak saat tampil
+// (segarkanNamaChatDaftar).
 func namaChatUntuk(p Pesan) string {
-	if p.DariSaya || strings.HasSuffix(p.ChatJID, "@g.us") {
+	if p.DariSaya || strings.HasSuffix(p.ChatJID, "@g.us") || jidOrang(p.ChatJID) {
 		return ""
 	}
 	return p.Nama

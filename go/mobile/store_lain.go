@@ -535,7 +535,7 @@ func (s *Store) namaKontakSatu(jid string) string {
 		select coalesce(nama, ''), coalesce(nama_whatsapp, ''),
 		       coalesce(nama_hp, ''), coalesce(kustom, 0)
 		  from kontak where jid = ?`, jid).Scan(&nama, &namaWA, &namaHP, &kustom)
-	hasil, _ := namaTerkuat(nama.String, namaWA.String, namaHP.String, kustom == 1)
+	hasil, _ := namaTerkuat(nama.String, namaWA.String, namaHP.String, kustom == 1, true)
 	return hasil
 }
 

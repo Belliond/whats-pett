@@ -38,12 +38,20 @@ import "strings"
 //  2. nama_hp   — buku telepon HP (inilah yang dipakai WhatsApp)
 //  1. nama WhatsApp (full/first/push name), kalau isinya berguna
 //  0. tidak berguna (kosong, ".", "?")
-func namaTerkuat(nama, namaWA, namaHP string, kustom bool) (string, int) {
+//
+// `pakaiNamaWA` memutuskan apakah jenjang 1 boleh dipakai. Jalur
+// JUDUL CHAT memakai false: push name adalah username pilihan
+// pemilik akun, bukan nama kontak, sehingga percakapan 1:1 yang belum
+// disimpan harus tampil sebagai nomor. Jalur nama pengirim (gelembung
+// grup, buku alamat, panggilan) tetap boleh memakai push name.
+func namaTerkuat(nama, namaWA, namaHP string, kustom, pakaiNamaWA bool) (string, int) {
 	switch {
 	case kustom && strings.TrimSpace(nama) != "":
 		return strings.TrimSpace(nama), 3
 	case strings.TrimSpace(namaHP) != "":
 		return strings.TrimSpace(namaHP), 2
+	case !pakaiNamaWA:
+		return "", 0
 	case strings.TrimSpace(nama) != "" && namaBerguna(nama):
 		return strings.TrimSpace(nama), 1
 	case strings.TrimSpace(namaWA) != "" && namaBerguna(namaWA):
@@ -52,6 +60,13 @@ func namaTerkuat(nama, namaWA, namaHP string, kustom bool) (string, int) {
 		return strings.TrimSpace(nama), 0
 	}
 	return "", 0
+}
+
+// jidOrang melaporkan apakah sebuah JID adalah percakapan PRIBADI
+// (orang), bukan grup, saluran, atau siaran. Dipakai untuk memutuskan
+// apakah judul chat boleh dikosongkan menjadi nomor.
+func jidOrang(jid string) bool {
+	return strings.HasSuffix(jid, "@s.whatsapp.net") || strings.HasSuffix(jid, "@lid")
 }
 
 // petaNamaOrang mengembalikan nama terbaik per ORANG, bukan per JID.
@@ -63,7 +78,7 @@ func namaTerkuat(nama, namaWA, namaHP string, kustom bool) (string, int) {
 // bisa menang atas baris nomor telepon yang berisi nama buku
 // telepon — persis bug yang membuat gelembung grup menampilkan
 // "Budi S." padahal buku alamat berisi "Budi Santoso".
-func (s *Store) petaNamaOrang(peta map[string]string) map[string]string {
+func (s *Store) petaNamaOrang(peta map[string]string, pakaiNamaWA bool) map[string]string {
 	kunciOrang := func(jid string) string {
 		k := kunciKontak(jid)
 		if pn, ada := peta[k]; ada {
@@ -93,7 +108,7 @@ func (s *Store) petaNamaOrang(peta map[string]string) map[string]string {
 		if err := rows.Scan(&jid, &nama, &namaWA, &namaHP, &kustom); err != nil {
 			return nil
 		}
-		n, pangkat := namaTerkuat(nama, namaWA, namaHP, kustom == 1)
+		n, pangkat := namaTerkuat(nama, namaWA, namaHP, kustom == 1, pakaiNamaWA)
 		if n == "" {
 			continue
 		}
@@ -129,18 +144,18 @@ func (s *Store) petaNamaOrang(peta map[string]string) map[string]string {
 //   - nama kustom (diketik pengguna) TIDAK PERNAH ditimpa;
 //   - grup tidak disentuh: judul grup adalah nama grup, bukan nama
 //     orang, dan tidak ada di peta nama orang;
+//   - judul hanya memakai nama KONTAK (kustom atau buku telepon HP),
+//     bukan push name WhatsApp. Percakapan 1:1 yang belum disimpan
+//     dikosongkan supaya UI menampilkan nomor;
 //   - hanya mengubah field tampilan di memori, tidak menulis DB.
 func (s *Store) segarkanNamaChatDaftar(cs []Chat) []Chat {
 	if len(cs) == 0 {
 		return cs
 	}
 	peta := s.petaPasangan()
-	nama := s.petaNamaOrang(peta)
-	if len(nama) == 0 {
-		return cs
-	}
+	nama := s.petaNamaOrang(peta, false)
 	for i := range cs {
-		if cs[i].NamaKustom != "" || strings.HasSuffix(cs[i].JID, "@g.us") {
+		if cs[i].NamaKustom != "" || !jidOrang(cs[i].JID) {
 			continue
 		}
 		k := kunciKontak(cs[i].JID)
@@ -148,12 +163,16 @@ func (s *Store) segarkanNamaChatDaftar(cs []Chat) []Chat {
 			k = pn
 		}
 		n, ada := nama[k]
-		if !ada || n == "" || n == cs[i].Nama {
+		if ada && n != "" && !namaBerguna(n) && namaBerguna(cs[i].Nama) {
+			// Nama sampah ("." / "?") tidak boleh menimpa judul
+			// yang sudah berguna.
 			continue
 		}
-		// Nama sampah ("." atau "?") tidak boleh menimpa judul yang
-		// berguna.
-		if !namaBerguna(n) && namaBerguna(cs[i].Nama) {
+		if !ada || !namaBerguna(n) {
+			// Bukan nama kontak yang sah: kosongkan supaya UI
+			// menampilkan NOMOR, bukan username WhatsApp (push name)
+			// yang tersimpan dari pesan masuk.
+			cs[i].Nama = ""
 			continue
 		}
 		cs[i].Nama = n
@@ -172,7 +191,7 @@ func (s *Store) segarkanNamaPengirim(ps []Pesan) []Pesan {
 		return ps
 	}
 	peta := s.petaPasangan()
-	nama := s.petaNamaOrang(peta)
+	nama := s.petaNamaOrang(peta, true)
 	if len(nama) == 0 {
 		return ps
 	}

@@ -15,6 +15,8 @@
 //   4. Nama dikenal lewat pasangan LID↔nomor tetap terbawa.
 //   5. Nama sampah ("." / "?") tidak menimpa judul yang berguna.
 //   6. Penyegaran tidak menulis apa pun ke basis data.
+//   7. Tanpa nama kustom/buku telepon, judul dikosongkan supaya UI
+//      menampilkan NOMOR, bukan username WhatsApp (push name).
 // =========================================================
 
 package mobile
@@ -96,7 +98,9 @@ func TestJudulChatGrupTidakDisentuh(t *testing.T) {
 	}
 }
 
-// Nama sampah ("." atau "?") tidak boleh menimpa judul yang berguna.
+// Nama sampah ("." atau "?") BUKAN nama kontak yang sah. Judul harus
+// dikosongkan (UI menampilkan nomor), dan yang terpenting tidak boleh
+// berisi ".".
 func TestJudulChatSampahTidakMenimpa(t *testing.T) {
 	st := storeUji(t)
 
@@ -110,8 +114,73 @@ func TestJudulChatSampahTidakMenimpa(t *testing.T) {
 	if len(cs) != 1 {
 		t.Fatalf("harus 1 chat, dapat %d", len(cs))
 	}
-	if cs[0].Nama != "Bot Saya" {
-		t.Fatalf("nama sampah tidak boleh menimpa judul berguna, dapat %q", cs[0].Nama)
+	if cs[0].Nama != "" {
+		t.Fatalf("nama sampah tidak boleh jadi judul, dapat %q", cs[0].Nama)
+	}
+}
+
+// Percakapan pribadi yang TIDAK ada di buku telepon harus tampil
+// sebagai NOMOR, bukan username WhatsApp. Judul dikosongkan supaya UI
+// jatuh ke `nomorRapi(jid)`.
+func TestJudulChatBelumDisimpanJadiNomor(t *testing.T) {
+	st := storeUji(t)
+
+	// Judul tersimpan dari push name; kontak hanya dikenal lewat
+	// WhatsApp (tidak ada di buku telepon HP).
+	chatUji(t, st, "6281000000009@s.whatsapp.net", "budi_keren", "hai", 1)
+	if err := st.simpanKontak(Kontak{
+		JID:  "6281000000009@s.whatsapp.net",
+		Nama: "budi_keren",
+	}); err != nil {
+		t.Fatalf("simpanKontak: %v", err)
+	}
+
+	cs, _ := st.daftarChat()
+	cs = st.segarkanNamaChatDaftar(cs)
+	if len(cs) != 1 {
+		t.Fatalf("harus 1 chat, dapat %d", len(cs))
+	}
+	if cs[0].Nama != "" {
+		t.Fatalf("judul harus kosong supaya jadi nomor, dapat %q", cs[0].Nama)
+	}
+}
+
+// Nomor yang ADA di buku telepon tetap memakai nama buku telepon,
+// walau judul tersimpan masih berisi push name.
+func TestJudulChatNomorLangsungPakaiBukuTelepon(t *testing.T) {
+	st := storeUji(t)
+
+	chatUji(t, st, "6281000000004@s.whatsapp.net", "budi_keren", "hai", 1)
+	if err := st.simpanNamaBukuTelepon("6281000000004@s.whatsapp.net", "Budi Santoso"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon: %v", err)
+	}
+
+	cs, _ := st.daftarChat()
+	cs = st.segarkanNamaChatDaftar(cs)
+	if len(cs) != 1 {
+		t.Fatalf("harus 1 chat, dapat %d", len(cs))
+	}
+	if cs[0].Nama != "Budi Santoso" {
+		t.Fatalf("judul harus memakai nama buku telepon, dapat %q", cs[0].Nama)
+	}
+}
+
+// Judul chat tidak boleh disemai dari push name saat pesan masuk.
+func TestNamaChatUntukTidakMemakaiPushName(t *testing.T) {
+	kasus := []Pesan{
+		{ChatJID: "6281000000001@s.whatsapp.net", Nama: "budi_keren"},
+		{ChatJID: "10000000000001@lid", Nama: "budi_keren"},
+		{ChatJID: "120363000000000001@g.us", Nama: "Budi"},
+		{ChatJID: "6281000000001@s.whatsapp.net", Nama: "Budi", DariSaya: true},
+	}
+	for _, p := range kasus {
+		if got := namaChatUntuk(p); got != "" {
+			t.Fatalf("namaChatUntuk(%s) = %q, harus kosong", p.ChatJID, got)
+		}
+	}
+	// Saluran/siaran tetap boleh memakai nama yang dibawa pesan.
+	if got := namaChatUntuk(Pesan{ChatJID: "120363000000000001@newsletter", Nama: "Saluran Uji"}); got != "Saluran Uji" {
+		t.Fatalf("nama saluran = %q", got)
 	}
 }
 
