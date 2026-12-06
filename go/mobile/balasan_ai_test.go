@@ -10,6 +10,38 @@ import (
 	"time"
 )
 
+// Alamat API di luar perangkat wajib https: http biasa mengirim kunci
+// API dan isi percakapan tanpa enkripsi.
+func TestPeriksaURLAMenolakHTTPBukanLoopback(t *testing.T) {
+	for _, alamat := range []string{
+		"http://api.contoh.com/v1",
+		"http://192.168.1.9:8080/v1",
+	} {
+		if err := periksaURLAI(alamat); err == nil {
+			t.Fatalf("%s seharusnya ditolak", alamat)
+		}
+	}
+	for _, alamat := range []string{
+		"",
+		"http://127.0.0.1:34131/v1",
+		"http://localhost:34131/v1",
+		"https://api.contoh.com/v1",
+	} {
+		if err := periksaURLAI(alamat); err != nil {
+			t.Fatalf("%s seharusnya diterima: %v", alamat, err)
+		}
+	}
+	// SimpanSetelanAI menolak sebelum menulis apa pun.
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "", "", ""); err == nil {
+		t.Fatal("setelan http non-loopback seharusnya ditolak")
+	}
+	if got := st.bacaSetelan("ai_url", ""); got != "" {
+		t.Fatalf("ai_url terlanjur tersimpan: %q", got)
+	}
+}
+
 func TestAutoBalasAktifPerChat(t *testing.T) {
 	st := storeUji(t)
 	if st.autoBalasAktif("a@s.whatsapp.net") {

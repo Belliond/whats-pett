@@ -106,7 +106,7 @@ func TestTokenServerBertahan(t *testing.T) {
 // Kunci API AI tidak boleh lagi tersimpan polos di basis data.
 func TestKunciAITidakDisimpanPolos(t *testing.T) {
 	b := bridgeUji(t)
-	if err := b.SimpanSetelanAI("http://x", "m", "n", "g", "kerja", "kunci-rahasia", "p"); err != nil {
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m", "n", "g", "kerja", "kunci-rahasia", "p"); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	if polos := b.store.bacaSetelan("ai_kunci", ""); polos != "" {
@@ -120,7 +120,7 @@ func TestKunciAITidakDisimpanPolos(t *testing.T) {
 	}
 
 	// Kunci kosong tidak boleh menghapus kunci yang sudah ada.
-	if err := b.SimpanSetelanAI("http://x", "m", "n", "g", "kerja", "", "p"); err != nil {
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m", "n", "g", "kerja", "", "p"); err != nil {
 		t.Fatal(err)
 	}
 	if b.kunciAI() != "kunci-rahasia" {

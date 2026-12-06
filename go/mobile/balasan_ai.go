@@ -9,6 +9,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -189,6 +190,11 @@ func (b *Bridge) SetelanAIJSON() string {
 // ditimpa bila dikirim tidak kosong, supaya pengguna tidak perlu
 // mengetik ulang setiap kali mengubah status.
 func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik string) error {
+	// Diperiksa SEBELUM apa pun ditulis: alamat http di luar perangkat
+	// mengirim kunci API dan isi percakapan tanpa enkripsi.
+	if err := periksaURLAI(strings.TrimSpace(url)); err != nil {
+		return err
+	}
 	tulis := func(k, v string) error { return b.store.tulisSetelan(k, v) }
 	for _, p := range []struct{ k, v string }{
 		{"ai_url", strings.TrimSpace(url)},
@@ -212,6 +218,34 @@ func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik 
 		}
 	}
 	return nil
+}
+
+// periksaURLAI menolak alamat API yang akan mengirim kunci API dan isi
+// percakapan tanpa enkripsi.
+//
+// Alamat bawaan (127.0.0.1) memang http karena tidak keluar perangkat.
+// Selain loopback, apa pun selain https ditolak — termasuk alamat lama
+// yang terlanjur tersimpan sebelum pemeriksaan ini ada.
+func periksaURLAI(alamat string) error {
+	if alamat == "" {
+		return nil // dibiarkan: panggilAI yang melaporkan "belum diisi"
+	}
+	u, err := url.Parse(alamat)
+	if err != nil {
+		return errors.New("alamat API tidak valid: " + err.Error())
+	}
+	switch u.Scheme {
+	case "https":
+		return nil
+	case "http":
+	default:
+		return errors.New("alamat API harus diawali http:// atau https://")
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1", "[::1]":
+		return nil
+	}
+	return errors.New("alamat API di luar perangkat ini wajib https:// — dengan http biasa kunci API dan isi pesan terkirim tanpa enkripsi")
 }
 
 // AturAutoBalas menyalakan/mematikan balasan otomatis untuk satu chat.
@@ -469,6 +503,10 @@ func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, erro
 	base := strings.TrimRight(s.URL, "/")
 	if base == "" {
 		return "", errors.New("alamat API belum diisi")
+	}
+	// Alamat bisa berasal dari basis data versi lama, jadi diperiksa lagi.
+	if err := periksaURLAI(base); err != nil {
+		return "", err
 	}
 	url := base
 	if !strings.HasSuffix(url, "/chat/completions") {
