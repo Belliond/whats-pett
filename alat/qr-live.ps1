@@ -13,6 +13,7 @@
 # =========================================================
 param([string]$Token = "")
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "env.ps1")
 
 $adb = Join-Path $env:ANDROID_HOME "platform-tools\adb.exe"
 if (-not (Test-Path $adb)) { $adb = "adb" }

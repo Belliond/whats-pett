@@ -831,8 +831,11 @@ object Whatspett : Listener {
                     """{"editId":"${esc(edit.id)}"}"""
                 } else ""
                 b.kirimTeks(jid, teks, konteks)
-            }.onFailure {
-                _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengirim")
+            }.onFailure { e ->
+                // update (bukan baca-lalu-tulis): scopeKirim berjalan di
+                // beberapa thread IO, jadi pola value = value.copy(...)
+                // bisa saling menimpa state yang ditulis scope lain.
+                _keadaan.update { it.copy(galat = e.message ?: "gagal mengirim") }
             }
             muatPesan(jid)
         }
@@ -890,8 +893,8 @@ object Whatspett : Listener {
                 ) durasiDetik(jalur) else 0L
                 val konteks = "{$balasJson\"durasi\":$durasi,\"hd\":$hd,\"sekaliLihat\":$sekaliLihat}"
                 b.kirimMedia(jid, jenis, jalur, teks, konteks)
-            }.onFailure {
-                _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal mengirim media")
+            }.onFailure { e ->
+                _keadaan.update { it.copy(galat = e.message ?: "gagal mengirim media") }
             }
             muatPesan(jid)
         }

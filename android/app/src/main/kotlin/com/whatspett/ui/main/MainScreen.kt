@@ -8356,7 +8356,10 @@ private fun StikerMedia(berkas: String, maksLebar: Dp, maksTinggi: Dp) {
     // Jalur ImageDecoder + AndroidView mahal (dekode penuh + satu View
     // asli per stiker), jadi hanya dipakai bila berkasnya memang WebP
     // beranimasi. Stiker diam kembali ke GambarMedia yang ber-cache.
-    if (!webpBeranimasi(berkas)) {
+    // Pemeriksaannya diingat per berkas: membaca header dari disk di
+    // setiap recompose membuat daftar stiker panjang tersendat.
+    val animasi = remember(berkas) { webpBeranimasi(berkas) }
+    if (!animasi) {
         GambarMedia(berkas, maksLebar = maksLebar, maksTinggi = maksTinggi)
         return
     }

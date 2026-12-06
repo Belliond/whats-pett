@@ -59,7 +59,6 @@ HP tidak bisa memindai layarnya sendiri, jadi QR juga ditampilkan
 menyambungnya lewat USB:
 
 ```powershell
-. D:\Project\perkakas\env.ps1
 .\alat\qr-live.ps1               # buka http://localhost:8770 di peramban
 ```
 
@@ -88,10 +87,17 @@ penolakan yang sama kalau akun masuk cohort ketat — lihat bagian
 ## Cara membangun
 
 ```powershell
-. D:\Project\perkakas\env.ps1     # aktifkan perkakas
 .\alat\bind-go.ps1               # (kalau kode Go berubah)
 .\alat\build-apk.ps1             # hasil: WhatsPett.apk (rilis, arm64)
 .\alat\pasang-apk.ps1            # opsional: pasang lewat USB
+```
+
+Skrip-skrip itu memuat lingkungan perkakas sendiri lewat `alat\env.ps1`.
+Kalau folder perkakas (JDK, Android SDK, Go) tidak ada di
+`D:\Project\perkakas`, setel dulu:
+
+```powershell
+$env:WHATSPETT_PERKAKAS = "D:\lokasi\perkakas"
 ```
 
 ## Fitur yang sudah jalan

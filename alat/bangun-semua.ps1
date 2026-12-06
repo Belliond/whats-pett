@@ -11,3 +11,7 @@ if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
 }
 
 & (Join-Path $PSScriptRoot "build-apk.ps1")
+if ($LASTEXITCODE -ne 0 -and $null -ne $LASTEXITCODE) {
+    Write-Host "build-apk gagal." -ForegroundColor Red
+    exit 1
+}
