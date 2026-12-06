@@ -8466,7 +8466,7 @@ private fun Komposer(
                     Icon(
                         IkonEmoji,
                         contentDescription = "Emoji",
-                        tint = W_TeksRedup,
+                        tint = W_TeksKedua,
                         modifier = Modifier.size(22.dp),
                     )
                 }
@@ -8476,7 +8476,7 @@ private fun Komposer(
                         Text(
                             "Ketik pesan...",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = W_TeksRedup,
+                            color = W_TeksKedua,
                         )
                     }
                     BasicTextField(
