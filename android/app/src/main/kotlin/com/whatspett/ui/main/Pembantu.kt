@@ -198,7 +198,7 @@ internal fun nomorRapi(jid: String): String = jid.substringBefore('@').substring
 
 /**
  * Nomor yang enak dibaca untuk ditampilkan, mis. JID
- * "6281377753182:79@s.whatsapp.net" → "+62 813-7775-3182".
+ * "6281234567890:79@s.whatsapp.net" → "+62 812-3456-7890".
  * Nomor non-Indonesia / bukan angka dibiarkan apa adanya.
  */
 internal fun nomorIndah(jid: String): String {

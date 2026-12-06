@@ -42,8 +42,8 @@ func TestAutoBalasAktifPerChat(t *testing.T) {
 
 func TestAutoBalasMenyeberangLIDdanNomor(t *testing.T) {
 	st := storeUji(t)
-	lid := "100046985023550@lid"
-	pn := "6283160798930@s.whatsapp.net"
+	lid := "100000000000002@lid"
+	pn := "6281000000002@s.whatsapp.net"
 	if err := st.simpanPasanganLID(lid, pn, "pesan"); err != nil {
 		t.Fatalf("simpanPasanganLID: %v", err)
 	}

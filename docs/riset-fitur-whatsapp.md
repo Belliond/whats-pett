@@ -383,15 +383,15 @@ Daftar chat (Beranda) juga ikut lancar: median 14 ms, persentil 99 18 ms.
 ### Batch 15 - Nama & tag di kutipan balasan
 
 Keluhannya: pada balasan (kutipan), nama pengirim yang dikutip tampil
-sebagai deretan angka (`269084063187040`) dan tag di dalam kutipan
-tampil sebagai `@205415786758270`. Padahal di teks gelembung biasa
+sebagai deretan angka (`100000000000010`) dan tag di dalam kutipan
+tampil sebagai `@100000000000012`. Padahal di teks gelembung biasa
 tag sudah tampil sebagai nama.
 
 Dua sebab terpisah:
 
 1. **JID berperangkat tidak cocok.** Pesan grup membawa pengirim
-   `269084063187040:97@lid` (ada akhiran perangkat `:97`), sedangkan
-   kutipan menyimpan `269084063187040@lid` tanpa akhiran itu. Peta
+   `100000000000010:97@lid` (ada akhiran perangkat `:97`), sedangkan
+   kutipan menyimpan `100000000000010@lid` tanpa akhiran itu. Peta
    nama/foto di UI memakai JID apa adanya, jadi pencarian pengirim
    yang dikutip selalu meleset dan jatuh ke `nomorRapi()` (angka).
    Perbaikannya: satu fungsi `tanpaPerangkat()` dipakai saat menyusun

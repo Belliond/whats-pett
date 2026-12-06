@@ -4925,8 +4925,8 @@ private fun Percakapan(
     val petaPesan = remember(k.pesan) { k.pesan.associateBy { it.id } }
     // Nama pengirim pesan yang dikutip (balasan), dari chat/kontak/pesan yang ada.
     // Kunci selalu dibuang akhiran perangkatnya (":97"). Pesan grup
-    // datang sebagai "269084063187040:97@lid" di pengirim, tetapi
-    // kutipan menyimpan "269084063187040@lid" TANPA akhiran itu —
+    // datang sebagai "100000000000010:97@lid" di pengirim, tetapi
+    // kutipan menyimpan "100000000000010@lid" TANPA akhiran itu —
     // tanpa penyamaan ini nama pengirim yang dikutip jatuh ke deretan
     // angka ("nomorRapi"), dan foto pengirimnya pun tak ketemu.
     val namaJid = remember(k.chats, k.kontak, baris) {

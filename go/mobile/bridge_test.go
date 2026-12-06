@@ -640,13 +640,13 @@ func TestSebutanKeluarNamaJadiNomor(t *testing.T) {
 // Penambal harus menggantinya dengan nama dan mencatat orangnya.
 func TestSebutanLamaDiperbaiki(t *testing.T) {
 	b := bridgeUji(t)
-	const rasya = "179959146520823@lid"
+	const rasya = "100000000000011@lid"
 	// Nama hanya ada di baris chat (kasus nyata: baris `kontak` belum
 	// ada, sedangkan `chat` sudah bernama dari buku alamat).
 	if err := b.store.simpanChat(rasya, "Rasya", "", 0); err != nil {
 		t.Fatalf("simpanChat: %v", err)
 	}
-	teks, sb := b.sebutanDariNomor("@179959146520823 suruh udahan")
+	teks, sb := b.sebutanDariNomor("@100000000000011 suruh udahan")
 	if teks != "@Rasya suruh udahan" {
 		t.Fatalf("teks = %q", teks)
 	}
@@ -661,8 +661,8 @@ func TestSebutanLamaDiperbaiki(t *testing.T) {
 // sehingga balasan lama tampil sebagai "@<nomor>".
 func TestSebutanLamaDiKutipanDiperbaiki(t *testing.T) {
 	b := bridgeUji(t)
-	const chat = "120363355722944861@g.us"
-	const lid = "205415786758270@lid"
+	const chat = "120363000000000003@g.us"
+	const lid = "100000000000012@lid"
 	if err := b.store.simpanChat(lid, "Rasya anak Endi", "", 0); err != nil {
 		t.Fatalf("simpanChat: %v", err)
 	}
@@ -675,7 +675,7 @@ func TestSebutanLamaDiKutipanDiperbaiki(t *testing.T) {
 		Jenis:     "teks",
 		Teks:      "cie cie",
 		BalasID:   "q1",
-		BalasTeks: "@205415786758270",
+		BalasTeks: "@100000000000012",
 	}, false); err != nil {
 		t.Fatalf("simpanPesan: %v", err)
 	}

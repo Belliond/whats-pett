@@ -11,7 +11,7 @@ class NomorIndahTest {
 
     @Test
     fun nomorIndonesiaDariJid() {
-        assertEquals("+62 813-7775-3182", nomorIndah("6281377753182:79@s.whatsapp.net"))
+        assertEquals("+62 812-3456-7890", nomorIndah("6281234567890:79@s.whatsapp.net"))
         assertEquals("+62 812-3456-7890", nomorIndah("081234567890@s.whatsapp.net"))
     }
 
