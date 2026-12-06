@@ -1232,7 +1232,11 @@ private fun Beranda(
                     judul = "Pesan Berbintang",
                     pesan = k.berbintang,
                     kosong = "Belum ada pesan yang dibintangi. Tekan lama sebuah pesan lalu pilih Bintangi.",
-                    namaChat = { jid -> k.chats.firstOrNull { it.jid == jid }?.nama.orEmpty() },
+                    namaChat = { jid ->
+                        k.chats.firstOrNull { it.jid == jid }
+                            ?.let { judulChat(it.jid, it.nama, it.nomor) }
+                            .orEmpty()
+                    },
                     onBuka = onBuka,
                     modifier = Modifier.weight(1f),
                     onTutup = { modeBintang = false },
@@ -1247,7 +1251,11 @@ private fun Beranda(
                     } else {
                         "Tidak ada pesan yang cocok. Pesan sekali lihat memang tidak pernah ikut dicari."
                     },
-                    namaChat = { jid -> k.chats.firstOrNull { it.jid == jid }?.nama.orEmpty() },
+                    namaChat = { jid ->
+                        k.chats.firstOrNull { it.jid == jid }
+                            ?.let { judulChat(it.jid, it.nama, it.nomor) }
+                            .orEmpty()
+                    },
                     onBuka = onBuka,
                     modifier = Modifier.weight(1f),
                     saring = saringCari,
@@ -1448,7 +1456,7 @@ private fun Beranda(
             val cChat = k.chats.firstOrNull { it.jid == j }
             val orang = k.kontak.firstOrNull { it.jid == j }
             LembarInfoKontak(
-                nama = cChat?.nama ?: judulChat(j, ""),
+                nama = cChat?.let { judulChat(it.jid, it.nama, it.nomor) } ?: judulChat(j, ""),
                 jid = j,
                 tentang = orang?.tentang ?: "",
                 foto = cChat?.fotoBerkas ?: orang?.fotoBerkas ?: "",
@@ -2567,7 +2575,7 @@ private fun DaftarChat(
     }
 
     if (konfirmasiHapus) {
-        val nama = chats.filter { it.jid in terpilih }.joinToString(", ") { judulChat(it.jid, it.nama) }
+        val nama = chats.filter { it.jid in terpilih }.joinToString(", ") { judulChat(it.jid, it.nama, it.nomor) }
         AlertDialog(
             onDismissRequest = { konfirmasiHapus = false },
             title = { Text("Hapus ${terpilih.size} chat?") },
@@ -3307,7 +3315,7 @@ private fun BarisChat(
     // Ketuk avatar: 1:1 → kartu profil; grup → info grup.
     onInfo: (Chat) -> Unit = {},
 ) {
-    val judul = judulChat(c.jid, c.nama)
+    val judul = judulChat(c.jid, c.nama, c.nomor)
     val bentuk = RoundedCornerShape(22.dp)
     var menuBuka by remember { mutableStateOf(false) }
     var profilBuka by remember { mutableStateOf(false) }
@@ -3477,7 +3485,7 @@ private fun BarisChat(
                 foto = foto,
                 tentang = c.tentang,
                 // Nomor hanya untuk 1:1 (bukan grup).
-                nomor = nomorRapi(c.jid),
+                nomor = c.nomor.ifEmpty { nomorRapi(c.jid) },
                 onTutup = { profilBuka = false },
                 onPesan = { profilBuka = false; onBuka(c.jid, judul) },
                 onInfo = { profilBuka = false; onInfo(c) },

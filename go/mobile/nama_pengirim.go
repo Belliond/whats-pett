@@ -157,12 +157,21 @@ func (s *Store) segarkanNamaChatDaftar(cs []Chat) []Chat {
 	peta := s.petaPasangan()
 	nama, _ := s.petaNamaOrang(peta, false)
 	for i := range cs {
-		if cs[i].NamaKustom != "" || !jidOrang(cs[i].JID) {
+		if !jidOrang(cs[i].JID) {
 			continue
 		}
+		// Nomor orangnya ikut dikirim: percakapan berbentuk LID tidak
+		// memuat nomor di JID-nya, sehingga UI hanya bisa menampilkan
+		// digit LID kalau tidak ada nama kontak.
 		k := kunciKontak(cs[i].JID)
 		if pn, ada := peta[k]; ada {
 			k = pn
+		}
+		if strings.HasSuffix(k, "@"+serverPN) {
+			cs[i].Nomor = penggunaJID(k)
+		}
+		if cs[i].NamaKustom != "" {
+			continue
 		}
 		n, ada := nama[k]
 		if ada && n != "" && !namaBerguna(n) && namaBerguna(cs[i].Nama) {

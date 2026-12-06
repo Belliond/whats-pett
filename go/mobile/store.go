@@ -38,6 +38,13 @@ type Chat struct {
 	Tentang     string `json:"tentang,omitempty"`
 	Anggota     int    `json:"anggota,omitempty"`
 
+	// Nomor adalah nomor telepon orang ini (digit, tanpa "+"), dipakai
+	// UI saat judul tidak punya nama. Percakapan yang tersimpan sebagai
+	// LID tidak punya nomor di JID-nya, jadi digit LID sempat tampil
+	// sebagai "nomor" chat; nilainya diisi `segarkanNamaChatDaftar`
+	// lewat pasangan LID↔nomor.
+	Nomor string `json:"nomor,omitempty"`
+
 	// NamaKustom adalah nama percakapan yang DIKETIK PENGGUNA.
 	//
 	// Tidak ikut dikirim ke UI (`json:"-"`), hanya dipakai di dalam
@@ -704,6 +711,10 @@ func (s *Store) chatTerbaru() (string, error) {
 
 // daftarChat mengembalikan percakapan terurut dari yang terbaru.
 func (s *Store) daftarChat() ([]Chat, error) {
+	peta := s.petaPasangan()
+	// Awalan cuplikan memakai nama KONTAK (buku telepon), sama seperti
+	// gelembung pesan — bukan username WhatsApp yang menempel di pesan.
+	namaPengirim, _ := s.petaNamaOrang(peta, true)
 	rows, err := s.db.Query(`
 		select c.jid,
 		       coalesce(nullif(coalesce(c.nama_kustom, ''), ''), c.nama, ''),
@@ -715,16 +726,23 @@ func (s *Store) daftarChat() ([]Chat, error) {
 		       (select count(*) from anggota_grup a where a.chat_jid = c.jid),
 		       coalesce(c.nama_kustom, ''),
 		       coalesce((
-		           select case
-		                    when p.dari_saya = 1 then 'Anda'
-		                    when coalesce(p.pengirim_nama, '') <> '' then p.pengirim_nama
-		                    when c.jid not like '%@g.us'
-		                         then coalesce(nullif(coalesce(c.nama_kustom, ''), ''), c.nama, '')
-		                    else '' end
+		           select p.pengirim
 		             from pesan p
 		            where p.chat_jid = c.jid
 		            order by p.waktu desc, p.rowid desc
-		            limit 1), '')
+		            limit 1), ''),
+		       coalesce((
+		           select p.pengirim_nama
+		             from pesan p
+		            where p.chat_jid = c.jid
+		            order by p.waktu desc, p.rowid desc
+		            limit 1), ''),
+		       coalesce((
+		           select p.dari_saya
+		             from pesan p
+		            where p.chat_jid = c.jid
+		            order by p.waktu desc, p.rowid desc
+		            limit 1), 0)
 		  from chat c
 		 order by c.disematkan desc, c.terakhir_waktu desc`)
 	if err != nil {
@@ -735,16 +753,35 @@ func (s *Store) daftarChat() ([]Chat, error) {
 	out := make([]Chat, 0, 16)
 	for rows.Next() {
 		var c Chat
-		var diarsip, dibisukan, disematkan int
-		var pengirim string
+		var diarsip, dibisukan, disematkan, dariSaya int
+		var pengirimJID, pengirimNama string
 		if err := rows.Scan(&c.JID, &c.Nama, &c.Terakhir, &c.Waktu,
 			&diarsip, &dibisukan, &disematkan, &c.BelumDibaca,
 			&c.FotoBerkas, &c.Tentang, &c.Anggota, &c.NamaKustom,
-			&pengirim); err != nil {
+			&pengirimJID, &pengirimNama, &dariSaya); err != nil {
 			return nil, err
 		}
 		// Daftar chat menampilkan "Pengirim: cuplikan", sama seperti
-		// WhatsApp untuk grup. Chat pribadi memakai nama lawan bicara.
+		// WhatsApp untuk grup. Chat pribadi tidak perlu awalan: judul
+		// barisnya sudah nama orang itu.
+		pengirim := ""
+		switch {
+		case dariSaya == 1:
+			pengirim = "Anda"
+		case strings.HasSuffix(c.JID, "@g.us"):
+			k := kunciKontak(pengirimJID)
+			if pn, ada := peta[k]; ada {
+				k = pn
+			}
+			if n, ada := namaPengirim[k]; ada && namaBerguna(n) {
+				pengirim = n
+			}
+			// Belum ada di buku telepon: pakai nama yang dibawa
+			// pesannya, seperti WhatsApp.
+			if pengirim == "" {
+				pengirim = pengirimNama
+			}
+		}
 		if c.Terakhir != "" && pengirim != "" {
 			c.Terakhir = pengirim + ": " + c.Terakhir
 		}
@@ -761,7 +798,7 @@ func (s *Store) daftarChat() ([]Chat, error) {
 	// Satu orang bisa punya dua baris chat (nomor telepon dan LID).
 	// Satukan supaya daftar percakapan tidak menampilkannya dua kali.
 	// Lihat gabung.go.
-	return gabungChat(out, s.petaPasangan()), nil
+	return gabungChat(out, peta), nil
 }
 
 // simpanStatus mencatat satu pembaruan status di tabel `pesan`

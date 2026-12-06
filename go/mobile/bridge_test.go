@@ -932,3 +932,56 @@ func TestCuplikanDaftarChatAdaNamaPengirim(t *testing.T) {
 		t.Fatalf("cuplikan pribadi = %q, mau %q", got, "Anda: ya")
 	}
 }
+
+// Cuplikan grup harus memakai nama KONTAK yang disimpan pengguna, bukan
+// username WhatsApp (push name) yang menempel di pesan.
+//
+// Dulu barisnya berbunyi "<push name>: halo" padahal buku telepon
+// berisi nama lain.
+func TestCuplikanGrupPakaiNamaKontak(t *testing.T) {
+	b := bridgeUji(t)
+
+	if err := b.store.simpanNamaBukuTelepon("6281000000001@s.whatsapp.net", "Budi Santoso"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon: %v", err)
+	}
+	grup := "120363000000000001@g.us"
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: grup, ID: "m1", Pengirim: "6281000000001@s.whatsapp.net",
+		Nama: "budi_keren", Waktu: 1_000, Jenis: "teks", Teks: "halo",
+	}})
+
+	cs, err := b.store.daftarChat()
+	if err != nil {
+		t.Fatalf("daftarChat: %v", err)
+	}
+	if len(cs) != 1 {
+		t.Fatalf("harus 1 chat, dapat %d", len(cs))
+	}
+	if cs[0].Terakhir != "Budi Santoso: halo" {
+		t.Fatalf("cuplikan grup = %q, mau %q", cs[0].Terakhir, "Budi Santoso: halo")
+	}
+}
+
+// Chat pribadi tidak perlu mengawali cuplikan dengan nama pengirim:
+// judul barisnya sudah nama orang itu. Yang tidak boleh muncul adalah
+// username WhatsApp-nya.
+func TestCuplikanChatPribadiTanpaNamaPengirim(t *testing.T) {
+	b := bridgeUji(t)
+
+	pribadi := jid("6281000000009").String()
+	b.simpan(&pesanMasuk{pesan: Pesan{
+		ChatJID: pribadi, ID: "m1", Pengirim: pribadi,
+		Nama: "budi_keren", Waktu: 1_000, Jenis: "teks", Teks: "hai",
+	}})
+
+	cs, err := b.store.daftarChat()
+	if err != nil {
+		t.Fatalf("daftarChat: %v", err)
+	}
+	if len(cs) != 1 {
+		t.Fatalf("harus 1 chat, dapat %d", len(cs))
+	}
+	if cs[0].Terakhir != "hai" {
+		t.Fatalf("cuplikan pribadi = %q, mau %q", cs[0].Terakhir, "hai")
+	}
+}

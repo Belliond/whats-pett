@@ -143,6 +143,37 @@ func TestJudulChatBelumDisimpanJadiNomor(t *testing.T) {
 	if cs[0].Nama != "" {
 		t.Fatalf("judul harus kosong supaya jadi nomor, dapat %q", cs[0].Nama)
 	}
+	// Nomornya ikut dikirim supaya UI bisa menampilkan bentuk yang enak
+	// dibaca ("+62 810-0000-0009"), bukan digit mentah.
+	if cs[0].Nomor != "6281000000009" {
+		t.Fatalf("nomor chat = %q, mau %q", cs[0].Nomor, "6281000000009")
+	}
+}
+
+// Percakapan yang tersimpan sebagai LID tanpa nama kontak harus tetap
+// tampil sebagai NOMOR TELEPON lewat pasangan LID↔nomor.
+//
+// Dulu baris seperti ini tampil sebagai deretan digit LID, bukan nomor 62....
+func TestJudulChatLidTanpaNamaDapatNomor(t *testing.T) {
+	st := storeUji(t)
+
+	chatUji(t, st, "100000000000001@lid", "budi_keren", "oke kak", 1)
+	if err := st.simpanPasanganLID(
+		"100000000000001@lid", "6281200000001@s.whatsapp.net", "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+
+	cs, _ := st.daftarChat()
+	cs = st.segarkanNamaChatDaftar(cs)
+	if len(cs) != 1 {
+		t.Fatalf("harus 1 chat, dapat %d", len(cs))
+	}
+	if cs[0].Nama != "" {
+		t.Fatalf("judul harus kosong supaya jadi nomor, dapat %q", cs[0].Nama)
+	}
+	if cs[0].Nomor != "6281200000001" {
+		t.Fatalf("nomor LID harus diterjemahkan, dapat %q", cs[0].Nomor)
+	}
 }
 
 // Nomor yang ADA di buku telepon tetap memakai nama buku telepon,

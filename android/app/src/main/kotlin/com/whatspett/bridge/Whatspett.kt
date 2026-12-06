@@ -1,6 +1,7 @@
 package com.whatspett.bridge
 
 import com.whatspett.Notifikasi
+import com.whatspett.ui.main.nomorIndah
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,6 +36,8 @@ data class Chat(
     val fotoBerkas: String = "",
     val tentang: String = "",
     val anggota: Int = 0,
+    /** Nomor telepon orang ini (digit), dipakai saat judul tak punya nama. */
+    val nomor: String = "",
 )
 
 @Serializable
@@ -2540,8 +2543,9 @@ object Whatspett : Listener {
                 isi = if (nama.isNotEmpty()) "$nama: $teks" else teks
             } else {
                 // Judul 1:1 mengikuti daftar chat (nama kontak, atau
-                // nomor kalau belum disimpan) — bukan push name.
-                judul = (barisChat?.nama ?: nama).ifEmpty { nomorSingkat(baris) }
+                // nomor telepon kalau belum disimpan) — bukan push name.
+                judul = (barisChat?.nama ?: nama)
+                    .ifEmpty { nomorIndah(barisChat?.nomor ?: baris) }
                 isi = teks
             }
             // Foto pengirim diambil dari buku kontak supaya tiap baris
@@ -2564,7 +2568,4 @@ object Whatspett : Listener {
         val b = jembatan ?: return@launch
         runCatching { b.tandaiDibaca(jidBaris(chat)) }
     }
-
-    private fun nomorSingkat(jid: String): String =
-        jid.substringBefore('@').substringBefore(':')
 }

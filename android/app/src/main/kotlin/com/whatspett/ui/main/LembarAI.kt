@@ -130,7 +130,7 @@ internal fun DialogAsistenAI(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                judulChat(c.jid, c.nama),
+                                judulChat(c.jid, c.nama, c.nomor),
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = W_Teks,

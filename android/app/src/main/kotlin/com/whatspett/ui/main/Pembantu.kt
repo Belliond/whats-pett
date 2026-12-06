@@ -237,13 +237,16 @@ internal fun tanpaPerangkat(jid: String): String {
  * pengguna mengira aplikasi rusak, padahal datanya memang tidak
  * tersedia; label di bawah menyebut jenisnya dengan jelas.
  */
-internal fun judulChat(jid: String, nama: String): String {
+internal fun judulChat(jid: String, nama: String, nomor: String = ""): String {
     if (nama.isNotBlank()) return nama
     return when {
         jid.endsWith("@newsletter") -> "Saluran tanpa nama"
         jid.endsWith("@g.us") -> "Grup tanpa nama"
         jid == "status@broadcast" -> "Status"
         jid.endsWith("@broadcast") -> "Siaran"
+        // Percakapan berbentuk LID tidak memuat nomor telepon di JID-nya;
+        // tanpa ini judulnya deretan digit LID.
+        nomor.isNotBlank() -> nomorIndah(nomor)
         else -> nomorRapi(jid)
     }
 }
