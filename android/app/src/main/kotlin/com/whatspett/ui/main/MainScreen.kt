@@ -6598,8 +6598,18 @@ private fun Gelembung(
                         // Sisanya (teks, dokumen, audio, ...): jam + centang
                         // sebaris di kanan isi supaya gelembung tidak meninggi.
                         else -> {
-                            Row(verticalAlignment = Alignment.Bottom) {
-                                Column(Modifier.weight(1f, fill = false)) {
+                            // Saat ada kutipan, lebar gelembung ditentukan
+                            // kutipan, jadi baris isi DILEBARKAN penuh dan
+                            // kolom teks dibiarkan mengisi sisa ruang —
+                            // dengan begitu jam + centang terdorong ke pojok
+                            // kanan bawah, bukan berhenti di ujung teks
+                            // pendek. Tanpa kutipan, gelembung tetap rapat
+                            // mengikuti isinya.
+                            Row(
+                                modifier = if (kutipanLebar) Modifier.fillMaxWidth() else Modifier,
+                                verticalAlignment = Alignment.Bottom,
+                            ) {
+                                Column(Modifier.weight(1f, fill = !kutipanLebar)) {
                                     IsiPesan(
                                         p, sendiri, saya, onBukaSekali, onPilihPoll, onKetuk, onPilih,
                                         onKetukSebutan = onKetukSebutan,
@@ -6741,6 +6751,17 @@ private fun BarisBelumUnduh(jenis: String, sedang: Boolean, warnaTeks: Color) {
     }
 }
 
+/**
+ * Lebar maksimum kotak kutipan di dalam gelembung (dp).
+ *
+ * Kutipan yang panjang tidak boleh mendorong lebar gelembung sampai
+ * mentok: kalau ia selebar gelembung, jawaban pendek di bawahnya
+ * berhenti di tengah dan jam + centang tidak sampai ke tepi kanan.
+ * Dengan batas ini, kolom isi tetap melebar (lihat cabang teks
+ * [Gelembung]) sehingga meta selalu di pojok kanan bawah.
+ */
+internal fun batasKutipanDp(): Dp = 240.dp
+
 @Composable
 private fun Kutipan(
     nama: String,
@@ -6759,6 +6780,7 @@ private fun Kutipan(
         shape = RoundedCornerShape(7.dp),
         modifier = Modifier
             .padding(bottom = 5.dp)
+            .widthIn(max = batasKutipanDp())
             .then(if (lebarPenuh) Modifier.fillMaxWidth() else Modifier)
             .combinedClickable(onClick = onKlik),
     ) {
