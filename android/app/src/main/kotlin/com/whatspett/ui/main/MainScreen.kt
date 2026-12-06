@@ -857,6 +857,30 @@ private enum class Tab(val label: String) {
 /** Pil navbar yang tampil. Kontak & Saluran lewat menu ⋮. */
 private val PilTampil = listOf(Tab.CHAT, Tab.STATUS, Tab.PANGGL)
 
+/** Apa yang harus ditutup/dituju tombol Back di beranda. */
+internal enum class Back { CARI, BINTANG, SETELAN, CHAT }
+
+/**
+ * Keputusan tombol Back di beranda saat tidak ada percakapan terbuka.
+ * Dilapisan paling atas dulu: cari → bintang → setelan → tab bukan
+ * daftar chat (kembali ke Chat). `null` = sudah di daftar chat,
+ * serahkan ke Activity (menutup aplikasi) — perilaku bawaan.
+ *
+ * Murni supaya bisa diuji tanpa Compose.
+ */
+internal fun sasaranBack(
+    tab: Int,
+    modeCari: Boolean,
+    modeBintang: Boolean,
+    layarSetelan: Boolean,
+): Back? = when {
+    modeBintang -> Back.BINTANG
+    modeCari -> Back.CARI
+    layarSetelan -> Back.SETELAN
+    tab != Tab.CHAT.ordinal -> Back.CHAT
+    else -> null
+}
+
 private enum class Saring(val label: String) {
     SEMUA("Semua"),
     BELUM("Belum dibaca"),
@@ -976,13 +1000,21 @@ private fun Beranda(
         kunciAplikasi = on
     }
 
-    BackHandler(enabled = modeCari || modeBintang) {
-        if (modeBintang) {
-            modeBintang = false
-        } else {
-            modeCari = false
-            cari = ""
-            onBersihkanCari()
+    // Back di beranda: tutup lapisan atas dulu, lalu kembali ke daftar
+    // chat dari tab lain (Kontak/Saluran/...). Di daftar chat sendiri
+    // Back dibiarkan ke perilaku bawaan (keluar aplikasi).
+    val sasaranKembali = sasaranBack(tab, modeCari, modeBintang, layarSetelan)
+    BackHandler(enabled = sasaranKembali != null) {
+        when (sasaranKembali) {
+            Back.BINTANG -> modeBintang = false
+            Back.CARI -> {
+                modeCari = false
+                cari = ""
+                onBersihkanCari()
+            }
+            Back.SETELAN -> layarSetelan = false
+            Back.CHAT -> tab = Tab.CHAT.ordinal
+            null -> {}
         }
     }
 
