@@ -6179,6 +6179,16 @@ private fun PemisahBelumDibaca() {
 }
 
 /**
+ * Inset badan gelembung di sisi ekor (dp).
+ *
+ * Dipakai oleh gelembung berekor MAUPUN tanpa ekor supaya tepi kiri
+ * (atau kanan, untuk pesan keluar) isi rentetan rata. Sebelum ini
+ * gelembung tanpa ekor mulai di 0 sedangkan yang berekor di 9 dp,
+ * sehingga isi rentetan bergeser.
+ */
+internal fun insetEkorDp(): Dp = 9.dp
+
+/**
  * Bentuk gelembung mengikuti rancangan di folder `design`:
  * - pesan masuk dengan [ekor]: ekor di sudut kiri-ATAS, ujungnya menunjuk
  *   ke foto profil pengirim yang duduk di kiri-atas baris (bukan menukik
@@ -6206,16 +6216,22 @@ private class BentukGelembung(
 
         val r = with(density) { if (masuk) 16.dp.toPx() else 18.dp.toPx() }
         if (!ekor) {
-            val rr = r.coerceAtMost(minOf(w, h) / 2f)
+            // Sisi ekor: badan mulai di inset yang SAMA dengan gelembung
+            // berekor supaya tepi isi rentetan rata (pesan pertama
+            // berekor, lanjutannya tidak). Pesan keluar dibiarkan mulai
+            // di 0: ia memang tak pernah berekor, jadi rapat ke tepi.
+            val tl = with(density) { insetEkorDp().toPx() }.coerceAtMost(w * 0.25f)
+            val kiri = if (masuk) tl else 0f
+            val rr = r.coerceAtMost(minOf((w - kiri) / 2f, h / 2f))
             val p = Path()
-            p.addRoundRect(RoundRect(0f, 0f, w, h, CornerRadius(rr, rr)))
+            p.addRoundRect(RoundRect(kiri, 0f, w, h, CornerRadius(rr, rr)))
             return Outline.Generic(p)
         }
 
         // Sisi luar ekor tegak dari pangkal di `tp` sampai ujung di y = 0,
         // jadi ujungnya berada di sudut ATAS dan mengarah ke avatar.
         val tp = with(density) { 12.dp.toPx() }.coerceAtMost(h * 0.35f)
-        val tl = with(density) { 9.dp.toPx() }.coerceAtMost(w * 0.25f)
+        val tl = with(density) { insetEkorDp().toPx() }.coerceAtMost(w * 0.25f)
         val rr = r.coerceAtMost(
             minOf((w - tl) / 2f, (h - tp) / 2f),
         ).coerceAtLeast(1f)
@@ -6565,25 +6581,25 @@ private fun Gelembung(
                                 horizontalAlignment = if (sendiri) Alignment.End else Alignment.Start,
                             ) {
                                 if (adaNama) {
+                                    // Kaca PADAT, bukan tembus pandang: nama
+                                    // pengirim harus terbaca di atas lanskap,
+                                    // sedangkan stiker sendiri tetap tanpa
+                                    // gelembung.
                                     Surface(
-                                        color = W_KacaNaik,
+                                        color = W_PadatNaik,
                                         shape = RoundedCornerShape(12.dp),
                                         border = BorderStroke(1.dp, W_KacaTepi),
                                         modifier = Modifier.padding(bottom = 3.dp),
                                     ) {
-                                        Column(
-                                            Modifier.widthIn(max = 260.dp)
+                                        Text(
+                                            p.nama,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (grup) warnaNama(p.pengirim) else W_Langit,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.widthIn(max = 260.dp)
                                                 .padding(horizontal = 10.dp, vertical = 5.dp),
-                                        ) {
-                                            Text(
-                                                p.nama,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (grup) warnaNama(p.pengirim) else W_Langit,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            BarisMeta(p, sendiri)
-                                        }
+                                        )
                                     }
                                 }
                                 IsiPesan(
@@ -6592,7 +6608,21 @@ private fun Gelembung(
                                     onUnduhMedia = onUnduhMedia,
                                     sedangUnduh = sedangUnduh,
                                 )
-                                if (!adaNama) BarisMeta(p, sendiri)
+                                // Jam + centang di pil kecil SENDIRI, rata
+                                // kanan bawah — tidak lagi menempel di pil
+                                // nama.
+                                Surface(
+                                    color = W_PadatNaik,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, W_KacaTepi),
+                                    modifier = Modifier
+                                        .align(Alignment.End)
+                                        .padding(top = 3.dp),
+                                ) {
+                                    Box(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
+                                        BarisMeta(p, sendiri)
+                                    }
+                                }
                             }
                         }
                         // Sisanya (teks, dokumen, audio, ...): jam + centang
