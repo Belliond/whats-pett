@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -48,7 +49,13 @@ import kotlin.math.roundToInt
  * grup.
  */
 @Composable
-internal fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
+internal fun Avatar(
+    nama: String,
+    jid: String,
+    ukuran: Dp,
+    foto: String = "",
+    onClick: (() -> Unit)? = null,
+) {
     // Foto profil (kalau ada dan terbaca) menggantikan siluet.
     // Kalau berkasnya hilang atau rusak, siluet tetap tampil —
     // avatar tidak boleh jadi kotak kosong.
@@ -61,7 +68,8 @@ internal fun Avatar(nama: String, jid: String, ukuran: Dp, foto: String = "") {
             .size(ukuran)
             .clip(CircleShape)
             .background(Brush.linearGradient(listOf(AVATAR_ABU_TERANG, AVATAR_ABU_GELAP)))
-            .border(1.dp, Color(0x40FFFFFF), CircleShape),
+            .border(1.dp, Color(0x40FFFFFF), CircleShape)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         val gambar = bmp

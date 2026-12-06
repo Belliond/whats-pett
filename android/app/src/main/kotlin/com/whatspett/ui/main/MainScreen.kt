@@ -598,6 +598,14 @@ private fun Isi(
                     onKirimTeks = onKirimTeks,
                     onMuatFotoOrang = onMuatFotoOrang,
                     onUnduhMedia = onUnduhMedia,
+                    onMuatMedia = onMuatMedia,
+                    onBersihkanMedia = onBersihkanMedia,
+                    onMuatInfoGrup = onMuatInfoGrup,
+                    onMuatMintaGabung = onMuatMintaGabung,
+                    onUbahGrup = onUbahGrup,
+                    onUbahPeserta = onUbahPeserta,
+                    onPutuskanGabung = onPutuskanGabung,
+                    onBuatUlangTautan = onBuatUlangTautan,
                 )
             } else {
                 Percakapan(
@@ -903,6 +911,15 @@ private fun Beranda(
     onKirimTeks: (String, String) -> Unit,
     onMuatFotoOrang: (String) -> Unit,
     onUnduhMedia: (String, String) -> Unit,
+    // Untuk lembar info kontak/grup yang dibuka dari avatar daftar chat.
+    onMuatMedia: (String) -> Unit = {},
+    onBersihkanMedia: () -> Unit = {},
+    onMuatInfoGrup: (String) -> Unit = {},
+    onMuatMintaGabung: (String) -> Unit = {},
+    onUbahGrup: (String, String, String) -> Unit = { _, _, _ -> },
+    onUbahPeserta: (String, String, List<String>) -> Unit = { _, _, _ -> },
+    onPutuskanGabung: (String, List<String>, Boolean) -> Unit = { _, _, _ -> },
+    onBuatUlangTautan: (String) -> Unit = {},
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var saring by rememberSaveable { mutableIntStateOf(0) }
@@ -913,6 +930,9 @@ private fun Beranda(
     var dialogPrivasi by remember { mutableStateOf(false) }
     var dialogKomunitas by remember { mutableStateOf(false) }
     var layarSetelan by remember { mutableStateOf(false) }
+    // Lembar info kontak / grup yang dibuka dari avatar daftar chat.
+    var infoKontakJid by remember { mutableStateOf<String?>(null) }
+    var infoGrupJid by remember { mutableStateOf<String?>(null) }
 
     // Setelan aplikasi yang dulu menumpuk di menu ⋮ daftar chat kini
     // tinggal di layar Setelan; state-nya dipegang di sini supaya
@@ -1248,6 +1268,16 @@ private fun Beranda(
                             onKeluarGrup = onKeluarGrup,
                             diblokir = k.kontak.filter { it.diblokir }
                                 .map { tanpaPerangkat(it.jid) }.toSet(),
+                            onInfo = { c ->
+                                if (c.jid.endsWith("@g.us")) {
+                                    onMuatInfoGrup(c.jid)
+                                    onMuatMintaGabung(c.jid)
+                                    infoGrupJid = c.jid
+                                } else {
+                                    onMuatMedia(c.jid)
+                                    infoKontakJid = c.jid
+                                }
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -1379,6 +1409,72 @@ private fun Beranda(
                 kunciAplikasi = kunciAplikasi,
                 onKunciAplikasi = { aturKunciAplikasi(it) },
             )
+        }
+
+        // Info kontak dari avatar daftar chat (1:1).
+        infoKontakJid?.let { j ->
+            val cChat = k.chats.firstOrNull { it.jid == j }
+            val orang = k.kontak.firstOrNull { it.jid == j }
+            LembarInfoKontak(
+                nama = cChat?.nama ?: judulChat(j, ""),
+                jid = j,
+                tentang = orang?.tentang ?: "",
+                foto = cChat?.fotoBerkas ?: orang?.fotoBerkas ?: "",
+                bisu = cChat?.dibisukan == true,
+                arsip = cChat?.diarsip == true,
+                diblokir = orang?.diblokir == true,
+                media = k.mediaChat,
+                memuatMedia = k.memuatMedia,
+                onTutup = { infoKontakJid = null; onBersihkanMedia() },
+                onBisu = { onBisu(j, it) },
+                onArsip = { onArsip(j, it) },
+                onBlokir = { onBlokir(j, it) },
+                onHapus = { infoKontakJid = null; onHapusChat(j) },
+                // Daftar chat tidak punya posisi pesan untuk dituju.
+                onKeMedia = { infoKontakJid = null },
+                balasOtomatis = k.balasOtomatis.contains(j),
+                aiSiap = k.ai.kunciTerpasang && k.ai.status.isNotBlank(),
+                onBalasOtomatis = { on -> Whatspett.aturBalasOtomatis(j, on) },
+            )
+        }
+
+        // Info grup dari avatar daftar chat (grup).
+        infoGrupJid?.let { j ->
+            val info = k.infoGrup
+            if (info != null && info.jid == j) {
+                LembarInfoGrup(
+                    info = info,
+                    onTutup = { infoGrupJid = null },
+                    onUbah = { apa, nilai -> onUbahGrup(j, apa, nilai) },
+                    onUbahPeserta = { aksi, peserta -> onUbahPeserta(j, aksi, peserta) },
+                    onKeluar = { infoGrupJid = null; onKeluarGrup(j) },
+                    mintaGabung = k.mintaGabung,
+                    onPutuskanGabung = { peserta, setuju ->
+                        onPutuskanGabung(j, peserta, setuju)
+                    },
+                    onBuatUlangTautan = { onBuatUlangTautan(j) },
+                    foto = k.fotoOrang,
+                    onMuatFoto = onMuatFotoOrang,
+                    onBuka = { a, b -> infoGrupJid = null; onBuka(a, b) },
+                    onCari = { infoGrupJid = null },
+                )
+            } else {
+                ModalBottomSheet(
+                    onDismissRequest = { infoGrupJid = null },
+                    sheetState = rememberModalBottomSheetState(),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Memuat info grup…",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = W_TeksKedua,
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -1965,6 +2061,8 @@ private fun DaftarChat(
     onKeluarGrup: (String) -> Unit = {},
     // JID (tanpa perangkat) kontak yang diblokir, untuk menu 1:1.
     diblokir: Set<String> = emptySet(),
+    // Ketuk avatar → info kontak / info grup.
+    onInfo: (Chat) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var modePilih by remember { mutableStateOf(false) }
@@ -2384,6 +2482,7 @@ private fun DaftarChat(
                         terkunci = j in terkunci,
                         belumLokal = j in belumLokal,
                         label = labels[j].orEmpty(),
+                        onInfo = onInfo,
                         // Menu tekan-lama lengkap seperti WhatsApp.
                         menu = { tutup ->
                             val belum = c.belumDibaca > 0 || j in belumLokal
@@ -2602,74 +2701,68 @@ private fun LayarSetelan(
                         .clip(RoundedCornerShape(20.dp))
                         .clickable { layarProfil = true },
                 ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(62.dp)
-                                    .clip(CircleShape)
-                                    .background(W_Langit)
-                                    .border(2.dp, W_OnLatar.copy(alpha = 0.55f), CircleShape),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (!k.profil?.fotoBerkas.isNullOrBlank()) {
-                                    val bmp = remember(k.profil.fotoBerkas) {
-                                        muatGambar(k.profil.fotoBerkas, 256)
-                                    }
-                                    if (bmp != null) {
-                                        Image(
-                                            bitmap = bmp,
-                                            contentDescription = "Foto profil",
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop,
-                                        )
-                                    } else {
-                                        Text(
-                                            nama.take(1).uppercase(),
-                                            style = MaterialTheme.typography.titleLarge,
-                                            color = W_LangitTua,
-                                        )
-                                    }
-                                } else {
-                                    Text(
-                                        nama.take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = W_LangitTua,
-                                    )
-                                }
-                            }
-                            Column(Modifier.padding(start = 14.dp).weight(1f)) {
-                                Text(nama, style = MaterialTheme.typography.titleMedium, color = W_OnLatar)
+                    Column(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        // A15: foto profil besar di tengah, nama dan nomor
+                        // di bawahnya (bukan baris avatar kiri + teks kanan).
+                        val fotoSaya = k.profil?.fotoBerkas.orEmpty()
+                        val bmp = remember(fotoSaya) {
+                            if (fotoSaya.isBlank()) null else muatGambar(fotoSaya, 384)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(110.dp)
+                                .clip(CircleShape)
+                                .background(W_Langit)
+                                .border(3.dp, W_OnLatar.copy(alpha = 0.55f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp,
+                                    contentDescription = "Foto profil",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            } else {
                                 Text(
-                                    // Nomor seperti rancangan 05; dulu baris
-                                    // ini menampilkan JID mentah (@s.whatsapp.net).
-                                    nomorIndah(k.saya),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = W_OnLatarRedup,
+                                    nama.take(1).uppercase(),
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    color = W_LangitTua,
                                 )
                             }
-                            IconButton(onClick = { ubahNamaSaya = true }) {
-                                Icon(Icons.Filled.Edit, "Ganti nama", tint = W_OnLatar)
-                            }
                         }
-                        HorizontalDivider(color = W_OnLatar.copy(alpha = 0.25f), modifier = Modifier.padding(vertical = 10.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            nama,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = W_OnLatar,
+                            // Ketuk nama untuk menyunting (dulu ada ikon pensil).
+                            modifier = Modifier.clickable { ubahNamaSaya = true },
+                        )
+                        Text(
+                            // Nomor seperti rancangan 05; dulu baris
+                            // ini menampilkan JID mentah (@s.whatsapp.net).
+                            nomorIndah(k.saya),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = W_OnLatarRedup,
+                        )
+                        HorizontalDivider(
+                            color = W_OnLatar.copy(alpha = 0.25f),
+                            modifier = Modifier.padding(vertical = 10.dp),
+                        )
+                        Column(
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
                                 .clickable { ubahTentang = true }
-                                .padding(vertical = 2.dp),
+                                .padding(vertical = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Tentang", style = MaterialTheme.typography.labelSmall, color = W_OnLatarRedup)
-                                Text(tentang, style = MaterialTheme.typography.bodyMedium, color = W_OnLatar)
-                            }
-                            Icon(
-                                Icons.Filled.Edit,
-                                contentDescription = "Ubah tentang",
-                                tint = W_OnLatarRedup,
-                                modifier = Modifier.size(18.dp),
-                            )
+                            Text("Tentang", style = MaterialTheme.typography.labelSmall, color = W_OnLatarRedup)
+                            Text(tentang, style = MaterialTheme.typography.bodyMedium, color = W_OnLatar)
                         }
                         Text(
                             if (k.tersambung) "Tersambung" else "Belum tersambung",
@@ -3186,10 +3279,13 @@ private fun BarisChat(
     // Isi menu tekan-lama. Diberi `tutup` supaya tiap pilihan dapat
     // menutup menu sebelum menjalankan aksinya.
     menu: @Composable (tutup: () -> Unit) -> Unit = {},
+    // Ketuk avatar: 1:1 → kartu profil; grup → info grup.
+    onInfo: (Chat) -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     val bentuk = RoundedCornerShape(22.dp)
     var menuBuka by remember { mutableStateOf(false) }
+    var profilBuka by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
         Surface(
@@ -3237,7 +3333,15 @@ private fun BarisChat(
                     }
                     Spacer(Modifier.width(10.dp))
                 }
-                Avatar(nama = judul, jid = c.jid, ukuran = 52.dp, foto = foto)
+                Avatar(
+                    nama = judul,
+                    jid = c.jid,
+                    ukuran = 52.dp,
+                    foto = foto,
+                    onClick = {
+                        if (c.jid.endsWith("@g.us")) onInfo(c) else profilBuka = true
+                    },
+                )
                 Spacer(Modifier.width(13.dp))
 
                 Column(Modifier.weight(1f)) {
@@ -3338,7 +3442,94 @@ private fun BarisChat(
                 menu { menuBuka = false }
             }
         }
+
+        // Kartu profil dari avatar (1:1) — berjangkar di barisnya,
+        // seperti WhatsApp; tidak langsung membuka percakapan.
+        if (profilBuka) {
+            MenuTema(expanded = true, onDismissRequest = { profilBuka = false }) {
+                KartuProfil(
+                    nama = judul,
+                    jid = c.jid,
+                    foto = foto,
+                    tentang = c.tentang,
+                    // Nomor hanya untuk 1:1 (bukan grup).
+                    nomor = nomorRapi(c.jid),
+                    onPesan = { profilBuka = false; onBuka(c.jid, judul) },
+                    onInfo = { profilBuka = false; onInfo(c) },
+                )
+            }
         }
+        }
+}
+
+/**
+ * Isi kartu profil yang muncul saat avatar diketuk di daftar chat:
+ * foto besar, nama, nomor/tentang, lalu tombol Pesan / Telepon / Info.
+ */
+@Composable
+private fun KartuProfil(
+    nama: String,
+    jid: String,
+    foto: String,
+    tentang: String,
+    nomor: String,
+    onPesan: () -> Unit,
+    onInfo: () -> Unit,
+) {
+    val ctx = LocalContext.current
+    Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Avatar(nama = nama, jid = jid, ukuran = 64.dp, foto = foto)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            nama,
+            style = MaterialTheme.typography.titleMedium,
+            color = W_Teks,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            tentang.ifBlank { nomor },
+            style = MaterialTheme.typography.bodySmall,
+            color = W_TeksKedua,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            AksiProfil("Pesan", Icons.AutoMirrored.Filled.Send, onPesan)
+            // WhatsApp memakai panggilan suara; di sini membuka dialer
+            // sistem dengan nomor kontak (tanpa VoIP, jujur apa adanya).
+            AksiProfil("Telepon", Icons.Filled.Phone) {
+                val bersih = nomor.filter { it.isDigit() || it == '+' }
+                if (bersih.isNotBlank()) {
+                    runCatching {
+                        ctx.startActivity(
+                            android.content.Intent(
+                                android.content.Intent.ACTION_DIAL,
+                                android.net.Uri.parse("tel:$bersih"),
+                            ),
+                        )
+                    }
+                }
+            }
+            AksiProfil("Info", Icons.Filled.Info, onInfo)
+        }
+    }
+}
+
+@Composable
+private fun AksiProfil(teks: String, ikon: ImageVector, onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(ikon, contentDescription = null, tint = W_Langit, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.height(3.dp))
+        Text(teks, style = MaterialTheme.typography.labelSmall, color = W_Teks)
+    }
 }
 
 /** Lencana jumlah pesan belum dibaca. */
