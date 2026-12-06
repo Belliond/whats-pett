@@ -7828,7 +7828,7 @@ private fun GambarMedia(
     maksTinggi: Dp = 300.dp,
 ) {
     val bmp by produceState<ImageBitmap?>(initialValue = null, berkas) {
-        value = withContext(konteksGambar) { muatGambar(berkas, 560) }
+        value = withContext(konteksGambar) { muatGambar(berkas, 1080) }
     }
     val b = bmp
     if (b != null) {
@@ -7876,7 +7876,7 @@ private fun BingkaiMedia(
     val video = p.jenis == "video" || ptv || gif
     val poster by produceState<ImageBitmap?>(initialValue = null, p.mediaBerkas, p.jenis) {
         value = withContext(konteksGambar) {
-            if (video) posterVideo(p.mediaBerkas) else muatGambar(p.mediaBerkas, 560)
+            if (video) posterVideo(p.mediaBerkas) else muatGambar(p.mediaBerkas, 1080)
         }
     }
     val b = poster
