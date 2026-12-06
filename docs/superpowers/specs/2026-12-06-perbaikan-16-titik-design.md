@@ -403,7 +403,9 @@ prioritas dengan `BackHandler` yang sudah ada (chat terbuka > mode cari > tab la
    artinya orangnya tidak ada di buku telepon); nomor LID diterjemahkan lewat
    `pasangan_jid`. UI menampilkan `~ nama` + nomor (`nomorIndah`) di kanan baris
    nama; pada pesan media baris nama dibuat selebar bingkai supaya nomor menempel
-   di tepi kanan.
+   di tepi kanan. Supaya baris selebar bingkai itu tidak melebarkan gelembung
+   (pita kosong di samping foto), kolom isi media memakai `width(IntrinsicSize.Max)`
+   sehingga lebar gelembung tetap ditentukan bingkainya.
 3. **Gelembung foto + kutipan terpotong**: akarnya badan gelembung masuk tanpa
    ekor digeser 9 dp (`insetEkorDp`) sementara padding isi media hanya 3 dp, jadi
    nama, kutipan, foto, dan keterangan tergambar 6 dp di luar badan lalu dipotong
