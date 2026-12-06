@@ -6,32 +6,62 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipInputStream
 
+/** Isi `manifest.json` `.wastickers` yang dipakai: nama paket, penulis, jumlah stiker. */
+internal data class HasilImpor(
+    val nama: String = "",
+    val penulis: String = "",
+    val jumlah: Int = 0,
+)
+
+/**
+ * Membaca `name` dan `publisher` dari `manifest.json`.
+ *
+ * Hanya dua kolom teks yang dibutuhkan, jadi tidak ada parser JSON
+ * penuh — `org.json` juga tidak tersedia di tes unit JVM. Pola
+ * mengharuskan tanda kutip tepat sebelum nama kunci, sehingga
+ * `"stickerPackName"` tidak tertukar dengan `"name"`.
+ */
+internal fun uraiManifest(teks: String): Pair<String, String> {
+    fun nilai(kunci: String): String {
+        val m = Regex("\"$kunci\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(teks)
+            ?: return ""
+        return m.groupValues[1].replace("\\\"", "\"").replace("\\\\", "\\").trim()
+    }
+    return nilai("name") to nilai("publisher")
+}
+
 /**
  * Impor paket stiker `.wastickers` (ZIP berisi `manifest.json` dan
- * berkas `*.webp`) ke folder stiker.
+ * berkas `*.webp`) ke folder [tujuan].
  *
- * Hanya `*.webp` yang diambil. Nama diambil dari bagian akhir entri
+ * Hanya `*.webp` yang ditulis. Nama diambil dari bagian akhir entri
  * ZIP saja, sehingga entri seperti `../../x.webp` tidak bisa menulis
  * di luar [tujuan] (zip slip).
- *
- * @return jumlah stiker yang benar-benar ditulis.
  */
-internal fun imporWastickers(zip: InputStream, tujuan: File): Int {
+internal fun imporWastickers(zip: InputStream, tujuan: File): HasilImpor {
     tujuan.mkdirs()
     var jumlah = 0
+    var namaPaket = ""
+    var penulisPaket = ""
     ZipInputStream(zip).use { z ->
         while (true) {
             val e = z.nextEntry ?: break
             if (e.isDirectory) continue
             val nama = e.name.substringAfterLast('/').substringAfterLast('\\')
-            if (!nama.endsWith(".webp", ignoreCase = true)) continue
             if (nama.contains("..") || nama.isEmpty()) continue
+            if (nama.equals("manifest.json", ignoreCase = true)) {
+                val (n, p) = uraiManifest(z.readBytes().toString(Charsets.UTF_8))
+                namaPaket = n
+                penulisPaket = p
+                continue
+            }
+            if (!nama.endsWith(".webp", ignoreCase = true)) continue
             val f = File(tujuan, nama)
             f.outputStream().use { out -> z.copyTo(out) }
             if (f.length() > 0) jumlah++ else f.delete()
         }
     }
-    return jumlah
+    return HasilImpor(namaPaket, penulisPaket, jumlah)
 }
 
 /**

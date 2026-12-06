@@ -4801,6 +4801,27 @@ private fun Percakapan(
     var dicobaFoto by remember { mutableStateOf(setOf<String>()) }
     var stikerTersimpan by remember { mutableStateOf(emptyList<File>()) }
     var stikerMenu by remember { mutableStateOf<Pesan?>(null) }
+    // Paket `.wastickers` yang baru dibaca: menunggu tombol "Tambah ke
+    // Whatspett". Berkasnya masih di folder sementara.
+    var paketImpor by remember { mutableStateOf<Pair<HasilImpor, File>?>(null) }
+    // Favorit stiker: nama berkas di filesDir/stiker. WhatsApp memakai
+    // favorit sebagai saringan di panel stiker; sama di sini.
+    val prefStiker = remember {
+        ctx.getSharedPreferences("stiker", android.content.Context.MODE_PRIVATE)
+    }
+    var stikerFavorit by remember {
+        mutableStateOf(prefStiker.getStringSet("favorit", emptySet())?.toSet() ?: emptySet())
+    }
+    fun simpanFavorit(s: Set<String>) {
+        prefStiker.edit().putStringSet("favorit", s).apply()
+        stikerFavorit = s
+    }
+    // Daftar ulang isi folder stiker (dipakai setelah simpan/buat/impor).
+    fun segarkanStiker() {
+        stikerTersimpan = runCatching {
+            File(ctx.filesDir, "stiker").listFiles()?.filter { it.length() > 0 } ?: emptyList()
+        }.getOrDefault(emptyList())
+    }
     // Pesan yang sedang disorot sesaat setelah lompat dari kutipan.
     var sorot by remember { mutableStateOf<String?>(null) }
     // Spanduk semat menampilkan satu pesan saja; ini indeks yang
@@ -5042,15 +5063,23 @@ private fun Percakapan(
         )
     }
 
-    fun simpanStiker(p: Pesan) {
+    /**
+     * Menyalin berkas stiker ke folder stiker lokal supaya bisa
+     * dipakai lagi. Ekstensi aslinya dipertahankan: stiker animasi
+     * (`.webm`/`.mp4`) tidak boleh berubah nama jadi `.webp`, kalau
+     * tidak StikerMedia memperlakukannya sebagai gambar diam.
+     *
+     * @return nama berkas di folder stiker, atau `null` bila gagal.
+     */
+    fun simpanStiker(p: Pesan): String? {
         val src = File(p.mediaBerkas)
-        if (!src.exists()) return
-        skop.launch(Dispatchers.IO) {
-            runCatching {
-                val dir = File(ctx.filesDir, "stiker").apply { mkdirs() }
-                src.copyTo(File(dir, p.id + ".webp"), overwrite = true)
-            }
-        }
+        if (!src.exists()) return null
+        return runCatching {
+            val dir = File(ctx.filesDir, "stiker").apply { mkdirs() }
+            val nama = p.id + "." + src.extension.ifEmpty { "webp" }
+            src.copyTo(File(dir, nama), overwrite = true)
+            nama
+        }.getOrNull()
     }
 
     fun togel(id: String) {
@@ -5126,27 +5155,33 @@ private fun Percakapan(
     }
 
     // Impor paket stiker `.wastickers` (ZIP berisi berkas *.webp).
+    // Dibaca dulu ke folder sementara supaya paketnya bisa dipratinjau
+    // (nama + penulis dari manifest.json) sebelum benar-benar dipasang.
     val pemilihWastickers = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri ->
         if (uri != null) {
             skop.launch {
-                val n = withContext(Dispatchers.IO) {
+                val hasil = withContext(Dispatchers.IO) {
                     runCatching {
-                        ctx.contentResolver.openInputStream(uri)?.use { inp ->
-                            imporWastickers(inp, File(ctx.filesDir, "stiker"))
-                        } ?: 0
-                    }.getOrDefault(0)
+                        val tmp = File(ctx.cacheDir, "paket_${System.currentTimeMillis()}")
+                            .apply { mkdirs() }
+                        val h = ctx.contentResolver.openInputStream(uri)
+                            ?.use { inp -> imporWastickers(inp, tmp) }
+                            ?: HasilImpor()
+                        h to tmp
+                    }.getOrNull()
                 }
-                stikerTersimpan = withContext(Dispatchers.IO) {
-                    File(ctx.filesDir, "stiker").listFiles()
-                        ?.filter { it.length() > 0 } ?: emptyList()
+                if (hasil == null || hasil.first.jumlah == 0) {
+                    hasil?.second?.deleteRecursively()
+                    android.widget.Toast.makeText(
+                        ctx,
+                        "Paket stiker kosong atau tidak valid.",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                } else {
+                    paketImpor = hasil
                 }
-                android.widget.Toast.makeText(
-                    ctx,
-                    if (n > 0) "Berhasil mengimpor $n stiker." else "Paket stiker kosong atau tidak valid.",
-                    android.widget.Toast.LENGTH_SHORT,
-                ).show()
             }
         }
     }
@@ -5166,10 +5201,7 @@ private fun Percakapan(
                         } ?: false
                     }.getOrDefault(false)
                 }
-                stikerTersimpan = withContext(Dispatchers.IO) {
-                    File(ctx.filesDir, "stiker").listFiles()
-                        ?.filter { it.length() > 0 } ?: emptyList()
-                }
+                segarkanStiker()
                 android.widget.Toast.makeText(
                     ctx,
                     if (ok) "Stiker dibuat." else "Gambar tidak bisa dijadikan stiker.",
@@ -5464,9 +5496,10 @@ private fun Percakapan(
                                 onKetuk = {
                                     when {
                                         modePilih -> togel(b.p.id)
-                                        // Stiker yang diterima: sekali ketuk buka
-                                        // menu (Simpan stiker), bukan tekan lama.
-                                        b.p.jenis == "stiker" && !b.p.dariSaya && b.p.mediaBerkas.isNotEmpty() ->
+                                        // Stiker (diterima maupun dikirim
+                                        // sendiri): sekali ketuk membuka
+                                        // lembar stiker, bukan tekan lama.
+                                        b.p.jenis == "stiker" && b.p.mediaBerkas.isNotEmpty() ->
                                             stikerMenu = b.p
                                         (b.p.jenis == "gambar" || b.p.jenis == "video" ||
                                             b.p.jenis == "ptv" || b.p.jenis == "gif") &&
@@ -5706,6 +5739,7 @@ private fun Percakapan(
             ) {
                 PanelEkspresi(
                     stiker = stikerTersimpan,
+                    favorit = stikerFavorit,
                     onPilihStiker = { f ->
                         emojiTerbuka = false
                         onKirimMedia(jid, "stiker", f.absolutePath, "", null, false, false)
@@ -5814,15 +5848,86 @@ private fun Percakapan(
     }
 
     stikerMenu?.let { p ->
+        LembarStiker(
+            p = p,
+            favorit = (p.id + "." + File(p.mediaBerkas).extension.ifEmpty { "webp" }) in stikerFavorit,
+            onTambahPaket = {
+                if (simpanStiker(p) != null) {
+                    segarkanStiker()
+                    android.widget.Toast.makeText(
+                        ctx, "Stiker ditambahkan.", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+                stikerMenu = null
+            },
+            onEdit = {
+                stikerMenu = null
+                pemilihBuatStiker.launch("image/*")
+            },
+            onFavorit = { mau ->
+                val nama = simpanStiker(p)
+                if (nama != null) {
+                    simpanFavorit(if (mau) stikerFavorit + nama else stikerFavorit - nama)
+                    segarkanStiker()
+                }
+                stikerMenu = null
+            },
+            onTutup = { stikerMenu = null },
+        )
+    }
+
+    // Pratinjau paket stiker setelah `.wastickers` dibaca: nama paket,
+    // penulis, dan sedikit contoh stiker. Baru dipasang kalau pengguna
+    // menekan "Tambah ke Whatspett".
+    paketImpor?.let { (hasil, tmp) ->
+        val pratinjau = remember(tmp) {
+            tmp.listFiles()?.filter { it.length() > 0 }?.sortedBy { it.name } ?: emptyList()
+        }
         AlertDialog(
-            onDismissRequest = { stikerMenu = null },
-            title = { Text("Stiker") },
-            text = { Text("Simpan stiker ini supaya bisa dipakai lagi nanti?") },
+            onDismissRequest = { tmp.deleteRecursively(); paketImpor = null },
+            title = { Text(hasil.nama.ifBlank { "Paket stiker" }) },
+            text = {
+                Column {
+                    if (hasil.penulis.isNotBlank()) {
+                        Text(
+                            "oleh ${hasil.penulis}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = W_TeksKedua,
+                        )
+                    }
+                    Text(
+                        "${hasil.jumlah} stiker",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = W_TeksKedua,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        pratinjau.chunked(4).forEach { baris ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                baris.forEach { f ->
+                                    StikerMedia(f.absolutePath, maksLebar = 56.dp, maksTinggi = 56.dp)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
             confirmButton = {
-                TextButton(onClick = { simpanStiker(p); stikerMenu = null }) { Text("Simpan stiker") }
+                TextButton(onClick = {
+                    val dir = File(ctx.filesDir, "stiker").apply { mkdirs() }
+                    pratinjau.forEach {
+                        runCatching { it.copyTo(File(dir, it.name), overwrite = true) }
+                    }
+                    tmp.deleteRecursively()
+                    paketImpor = null
+                    segarkanStiker()
+                    android.widget.Toast.makeText(
+                        ctx, "Paket stiker ditambahkan.", android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }) { Text("Tambah ke Whatspett") }
             },
             dismissButton = {
-                TextButton(onClick = { stikerMenu = null }) { Text("Tutup") }
+                TextButton(onClick = { tmp.deleteRecursively(); paketImpor = null }) { Text("Batal") }
             },
         )
     }
@@ -9045,10 +9150,46 @@ private fun Lampiran(
     }
 }
 
+/**
+ * Lembar stiker ala WhatsApp: pratinjau stiker (gambar/animasi yang
+ * sama dengan di percakapan), label "Audio" untuk stiker bersuara,
+ * lalu baris Tambah ke favorit / Tambah ke paket stiker / Edit.
+ * Menggantikan dialog "Simpan stiker" yang lama.
+ */
+@Composable
+private fun LembarStiker(
+    p: Pesan,
+    favorit: Boolean,
+    onTambahPaket: () -> Unit,
+    onEdit: () -> Unit,
+    onFavorit: (Boolean) -> Unit,
+    onTutup: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onTutup, sheetState = rememberModalBottomSheetState()) {
+        Column(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            StikerMedia(p.mediaBerkas, maksLebar = 160.dp, maksTinggi = 160.dp)
+            if (p.audioMime.isNotEmpty()) {
+                Text("Audio", style = MaterialTheme.typography.labelSmall, color = W_TeksKedua)
+            }
+            Spacer(Modifier.height(14.dp))
+            Column(Modifier.fillMaxWidth()) {
+                ItemMenu(
+                    ikon = if (favorit) Icons.Filled.Star else Icons.Outlined.Star,
+                    teks = if (favorit) "Hapus dari favorit" else "Tambah ke favorit",
+                ) { onFavorit(!favorit) }
+                ItemMenu(ikon = Icons.Filled.Add, teks = "Tambah ke paket stiker") { onTambahPaket() }
+                ItemMenu(ikon = Icons.Filled.Edit, teks = "Edit") { onEdit() }
+            }
+        }
+    }
+}
+
 /** Satu stiker tersimpan di lembar lampiran. */
 @Composable
-private fun StikerKecil(f: File, onClick: () -> Unit) {
-    val bmp by produceState<ImageBitmap?>(initialValue = null, f.absolutePath) {
+private fun StikerKecil(f: File, onClick: () -> Unit) {    val bmp by produceState<ImageBitmap?>(initialValue = null, f.absolutePath) {
         value = withContext(konteksGambar) { muatGambar(f.absolutePath, 360) }
     }
     Surface(

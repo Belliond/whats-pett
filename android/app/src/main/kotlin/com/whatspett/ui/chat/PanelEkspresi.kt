@@ -94,6 +94,8 @@ fun PanelEkspresi(
     modifier: Modifier = Modifier,
     onHapus: () -> Unit = {},
     onPilihGif: () -> Unit = {},
+    // Nama berkas stiker yang ditandai favorit (pil "Favorit").
+    favorit: Set<String> = emptySet(),
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("emoji_terakhir", Context.MODE_PRIVATE) }
@@ -159,6 +161,11 @@ fun PanelEkspresi(
                     Pil("Emoji", tab == TabEkspresi.EMOJI) { tab = TabEkspresi.EMOJI }
                     Pil("GIF", tab == TabEkspresi.GIF) { tab = TabEkspresi.GIF }
                     Pil("Stiker", tab == TabEkspresi.STIKER) { tab = TabEkspresi.STIKER }
+                    // Pil favorit hanya muncul kalau ada isinya, seperti
+                    // WhatsApp yang menyembunyikannya saat belum ada.
+                    if (favorit.isNotEmpty()) {
+                        Pil("Favorit", tab == TabEkspresi.FAVORIT) { tab = TabEkspresi.FAVORIT }
+                    }
                     // ponytail: API hanya memberi satu daftar stiker, jadi tab "+"
                     // memakai daftar yang sama. Pisahkan saat sumbernya dibedakan.
                     if (stiker.isNotEmpty()) Pil("+", tab == TabEkspresi.BUATAN) { tab = TabEkspresi.BUATAN }
@@ -194,13 +201,19 @@ fun PanelEkspresi(
                 )
                 TabEkspresi.GIF -> GridGif(daftarGif, onPilihGif, onGif)
                 TabEkspresi.STIKER -> GridStiker(daftarStiker, onBuatStiker, null, onPilihStiker)
+                TabEkspresi.FAVORIT -> GridStiker(
+                    daftarStiker.filter { it.name in favorit },
+                    onBuatStiker,
+                    null,
+                    onPilihStiker,
+                )
                 TabEkspresi.BUATAN -> GridStiker(daftarStiker, onBuatStiker, onImporStiker, onPilihStiker)
             }
         }
     }
 }
 
-private enum class TabEkspresi { EMOJI, GIF, STIKER, BUATAN }
+private enum class TabEkspresi { EMOJI, GIF, STIKER, FAVORIT, BUATAN }
 
 private const val KUNCI_TERAKHIR = "daftar"
 
