@@ -268,6 +268,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -4760,25 +4761,35 @@ private fun Percakapan(
     var sudahGulir by remember(jid) { mutableStateOf(false) }
     LaunchedEffect(idTerakhir, indeksBelum) {
         if (k.pesan.isEmpty()) return@LaunchedEffect
-        val awal = !sudahGulir
-        if (awal) {
+        if (!sudahGulir) {
+            // Tunggu LazyColumn selesai mengukur daftar ini SEBELUM
+            // menggulir. Saat pesan baru tiba, baris yang tadinya
+            // menampilkan "Memuat pesan…" baru saja berubah menjadi
+            // LazyColumn; scrollToItem yang dipanggil sebelum itemnya
+            // terukur mendarat meleset sehingga pembatas belum-dibaca
+            // tidak sampai ke layar.
+            snapshotFlow { listState.layoutInfo.totalItemsCount }
+                .first { it >= baris.size }
             sudahGulir = true
             val b = indeksBelum
             if (b != null) {
                 listState.scrollToItem(b.coerceAtMost(baris.lastIndex))
-                return@LaunchedEffect
+            } else {
+                // Tidak ada yang belum dibaca: mendarat di dasar.
+                // scrollToItem menaruh item terakhir di ATAS; untuk chat
+                // panjang ia mentok di dasar. scrollBy menyusulkan
+                // supaya pesan terakhir tidak terpotong di tepi bawah.
+                listState.scrollToItem(baris.lastIndex)
+                listState.scrollBy(100_000f)
             }
+            return@LaunchedEffect
         }
-        // scrollToItem menaruh item terakhir di ATAS; untuk chat
-        // panjang ia mentok di dasar. scrollBy menyusulkan supaya
-        // pesan baru tidak pernah terpotong di tepi bawah.
-        //
-        // Pesan berikutnya hanya menggulir kalau pengguna memang
-        // berada di dekat dasar. Tanpa ini, pesan baru yang datang
-        // saat ia membaca riwayat di atas melemparkan layarnya ke
-        // dasar — posisi baca hilang.
+        // Pesan berikutnya hanya menggulir kalau pengguna memang berada
+        // di dekat dasar. Tanpa ini, pesan baru yang datang saat ia
+        // membaca riwayat di atas melemparkan layarnya ke dasar —
+        // posisi baca hilang.
         val terlihatTerakhir = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-        if (!awal && terlihatTerakhir < baris.lastIndex - 1) return@LaunchedEffect
+        if (terlihatTerakhir < baris.lastIndex - 1) return@LaunchedEffect
         listState.scrollToItem(baris.lastIndex)
         listState.scrollBy(100_000f)
     }
