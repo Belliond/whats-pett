@@ -404,5 +404,10 @@ prioritas dengan `BackHandler` yang sudah ada (chat terbuka > mode cari > tab la
    `pasangan_jid`. UI menampilkan `~ nama` + nomor (`nomorIndah`) di kanan baris
    nama; pada pesan media baris nama dibuat selebar bingkai supaya nomor menempel
    di tepi kanan.
-3. **Gelembung foto + kutipan terpotong**: belum diperbaiki — perlu reproduksi di
-   perangkat (HP belum terhubung saat pengerjaan).
+3. **Gelembung foto + kutipan terpotong**: akarnya badan gelembung masuk tanpa
+   ekor digeser 9 dp (`insetEkorDp`) sementara padding isi media hanya 3 dp, jadi
+   nama, kutipan, foto, dan keterangan tergambar 6 dp di luar badan lalu dipotong
+   bentuk gelembung. Perbaikan: padding sisi kiri isi media masuk = `insetEkorDp()
+   + 3 dp`; media keluar tetap 3 dp. Terukur di HP: teks nama mulai x=143 px
+   sedangkan badan gelembung x=152 px sebelum perbaikan (terpotong 9 px); sesudah
+   perbaikan nama selalu di dalam badan (143→148 px).
