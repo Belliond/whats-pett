@@ -927,6 +927,64 @@ func TestMediaPathBisaDibaca(t *testing.T) {
 	}
 }
 
+// bacaBerkasMedia adalah satu-satunya pintu baca berkas kirim.
+// Jalurnya datang dari UI lewat API, jadi berkas di luar folder
+// aplikasi tidak boleh ikut terbaca — dan berkas yang kelewat besar
+// harus ditolak SEBELUM isinya dibaca penuh.
+func TestBacaBerkasMediaTerkurung(t *testing.T) {
+	akar := t.TempDir()
+	dir := filepath.Join(akar, "files")
+	cache := filepath.Join(akar, "cache")
+	for _, d := range []string{dir, cache} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatalf("buat folder: %v", err)
+		}
+	}
+	b := &Bridge{store: storeUji(t), dataDir: dir}
+
+	tulis := func(p string, isi string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte(isi), 0o600); err != nil {
+			t.Fatalf("tulis %s: %v", p, err)
+		}
+	}
+
+	// Di dalam folder data dan cache: diterima.
+	for _, p := range []string{
+		filepath.Join(dir, "media", "m.jpg"),
+		filepath.Join(cache, "siap_1.jpg"),
+	} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatalf("buat folder: %v", err)
+		}
+		tulis(p, "isi")
+		data, err := b.bacaBerkasMedia(p, 1024)
+		if err != nil || string(data) != "isi" {
+			t.Fatalf("bacaBerkasMedia(%s) = %q %v", p, data, err)
+		}
+	}
+
+	// Di luar folder aplikasi (di sini: folder sementara lain):
+	// ditolak, walau berkasnya ada.
+	luar := filepath.Join(t.TempDir(), "rahasia.txt")
+	tulis(luar, "rahasia")
+	if _, err := b.bacaBerkasMedia(luar, 1024); err == nil {
+		t.Fatal("berkas di luar folder aplikasi seharusnya ditolak")
+	}
+
+	// Melebihi batas: ditolak sebelum isinya dibaca.
+	besar := filepath.Join(cache, "besar.bin")
+	tulis(besar, strings.Repeat("x", 64))
+	if _, err := b.bacaBerkasMedia(besar, 16); err == nil {
+		t.Fatal("berkas melebihi batas seharusnya ditolak")
+	}
+
+	// Bukan berkas biasa: ditolak.
+	if _, err := b.bacaBerkasMedia(cache, 1024); err == nil {
+		t.Fatal("folder seharusnya ditolak sebagai berkas kirim")
+	}
+}
+
 // ---------------------------------------------------------
 //  Terjemahan galat grup
 // ---------------------------------------------------------

@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -87,6 +88,18 @@ func TestPratinjauPotongDiBatasRune(t *testing.T) {
 	}
 	if len(got) > 200 {
 		t.Fatalf("deskripsi belum dipotong: %d byte", len(got))
+	}
+}
+
+// Halaman tanpa og:title/<title> tidak boleh membuat ambilMeta panik:
+// dulu `m[1:]` pada hasil FindStringSubmatch yang kosong memotong slice
+// di luar batas dan mematikan proses lewat goroutine muatPratinjau.
+func TestPratinjauHalamanTanpaJudul(t *testing.T) {
+	halaman := `<html><head></head><body>tanpa judul</body></html>`
+	for _, pola := range []*regexp.Regexp{polaOGJudul, polaJudul, polaOGDeskripsi, polaDeskripsi} {
+		if got := ambilMeta(pola, halaman); got != "" {
+			t.Fatalf("harus kosong, dapat %q", got)
+		}
 	}
 }
 

@@ -1262,13 +1262,17 @@ func (s *Store) kunciAudioStiker(chat, id string) (*mediaKunci, string, error) {
 //	               video yang kita hapus masih bisa dibuka layar penuh.
 //	               Berkasnya sendiri tidak pernah dihapus dari disk.
 func (s *Store) hapusPesan(chat, id string, tahan bool) (bool, error) {
+	jids, args := s.argsJidGabungan(chat, id)
+	if jids == "" {
+		return false, nil
+	}
 	if !tahan {
 		res, err := s.db.Exec(`
 			update pesan
 			   set dihapus = 1, teks = null,
 			       jenis = case when coalesce(media_berkas, '') <> ''
 			                    then jenis else 'dihapus' end
-			 where chat_jid = ? and id = ?`, chat, id)
+			 where chat_jid in (`+jids+`) and id = ?`, args...)
 		if err != nil {
 			return false, err
 		}
@@ -1289,12 +1293,30 @@ func (s *Store) hapusPesan(chat, id string, tahan bool) (bool, error) {
 		       dihapus = 1, teks = null, jenis = 'dihapus',
 		       media_berkas = null, media_mime = null,
 		       media_ukuran = null, media_nama = null
-		 where chat_jid = ? and id = ?`, sekar(), chat, id)
+		 where chat_jid in (`+jids+`) and id = ?`, append([]any{sekar()}, args...)...)
 	if err != nil {
 		return false, err
 	}
 	n, _ := res.RowsAffected()
 	return n > 0, nil
+}
+
+// lupakanMedia melepas penunjuk berkas media pesan tanpa menghapus
+// barisnya. Dipakai kalau berkasnya memang akan dibuang dari disk:
+// baris yang masih menunjuk berkas tiada membuat gelembung medianya
+// rusak, sedangkan `hapusPesan(..., false)` sengaja MEMPERTAHANKAN
+// penunjuk itu supaya foto sendiri yang ditarik masih bisa dibuka.
+func (s *Store) lupakanMedia(chat, id string) error {
+	jids, args := s.argsJidGabungan(chat, id)
+	if jids == "" {
+		return nil
+	}
+	_, err := s.db.Exec(`
+		update pesan
+		   set media_berkas = null, media_mime = null,
+		       media_ukuran = null, media_nama = null
+		 where chat_jid in (`+jids+`) and id = ?`, args...)
+	return err
 }
 
 // arahPesan melaporkan apakah pesan sudah tersimpan dan apakah itu
@@ -1324,22 +1346,35 @@ func (s *Store) punyaIsi(chat, id string) bool {
 	return isi == 1
 }
 
-// berkasPesan mengembalikan nama berkas media pesan itu, baik
-// dari kolom utama maupun cadangan.
+// berkasPesan mengembalikan nama berkas media pesan itu, baik dari
+// kolom utama maupun cadangan. Barisnya bisa tersimpan di JID kembaran
+// (LID/nomor), jadi seluruh bentuk JID dicari.
 func (s *Store) berkasPesan(chat, id string) string {
+	jids, args := s.argsJidGabungan(chat, id)
+	if jids == "" {
+		return ""
+	}
 	var b sql.NullString
 	_ = s.db.QueryRow(`
 		select coalesce(cadangan_media_berkas, media_berkas)
-		  from pesan where chat_jid = ? and id = ?`, chat, id).Scan(&b)
+		  from pesan where chat_jid in (`+jids+`) and id = ?`, args...).Scan(&b)
 	return b.String
 }
 
 // buangPesan benar-benar membuang barisnya ("hapus untuk saya").
+//
+// Berlaku untuk SEMUA bentuk JID satu orang: kalau baris kembarannya
+// (nomor & LID) tidak ikut dibuang, pesan yang sudah dihapus tetap
+// tampil di percakapan karena jalur baca menggabungkan keduanya.
 func (s *Store) buangPesan(chat, id string) (bool, error) {
-	if _, err := s.db.Exec(`delete from reaksi where chat_jid = ? and pesan_id = ?`, chat, id); err != nil {
+	jids, args := s.argsJidGabungan(chat, id)
+	if jids == "" {
+		return false, nil
+	}
+	if _, err := s.db.Exec(`delete from reaksi where chat_jid in (`+jids+`) and pesan_id = ?`, args...); err != nil {
 		return false, err
 	}
-	res, err := s.db.Exec(`delete from pesan where chat_jid = ? and id = ?`, chat, id)
+	res, err := s.db.Exec(`delete from pesan where chat_jid in (`+jids+`) and id = ?`, args...)
 	if err != nil {
 		return false, err
 	}

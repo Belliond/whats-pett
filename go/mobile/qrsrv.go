@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/skip2/go-qrcode"
 )
@@ -49,7 +50,16 @@ func (b *Bridge) mulaiServerQR() {
 		return
 	}
 
-	srv := &http.Server{Addr: alamatQR, Handler: b.jagaToken(mux)}
+	// Batas waktu wajib: tanpa ini satu klien loopback (aplikasi lain
+	// di perangkat yang sama) yang membuka soket lalu diam menahan
+	// koneksi dan goroutine-nya tanpa batas. Token baru diperiksa di
+	// dalam handler, jadi header pun harus dibatasi.
+	srv := &http.Server{
+		Addr:              alamatQR,
+		Handler:           b.jagaToken(mux),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
 	b.server = srv
 	go func() {
 		// Port bisa dipakai proses lain; dulu galat ini hilang tanpa

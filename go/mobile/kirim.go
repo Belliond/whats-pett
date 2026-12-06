@@ -78,6 +78,71 @@ const batasUkuranMedia = 100 << 20 // 100 MB
 // kuota tanpa peringatan.
 const batasUkuranDokumen = 100 << 20
 
+// bacaBerkasMedia membaca berkas kirim dengan tiga pemeriksaan
+// SEBELUM isinya dibaca: berkas biasa (bukan folder/device/FIFO),
+// ukuran tidak melebihi batas, dan letaknya di dalam folder
+// aplikasi. Urutannya penting — jalur berkas datang dari Kotlin
+// lewat API, jadi tanpa pemeriksaan ini berkas apa pun di perangkat
+// (termasuk penyimpanan bersama) bisa dibaca lalu diunggah.
+func (b *Bridge) bacaBerkasMedia(berkas string, batas int64) ([]byte, error) {
+	f, err := os.Stat(berkas)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca berkas: %w", err)
+	}
+	if !f.Mode().IsRegular() {
+		return nil, errors.New("berkas bukan berkas biasa")
+	}
+	if f.Size() > batas {
+		return nil, fmt.Errorf("berkas terlalu besar (%d MB, batas %d MB)",
+			f.Size()>>20, batas>>20)
+	}
+	if !b.diDalamFolderAplikasi(berkas) {
+		return nil, errors.New("berkas di luar folder aplikasi")
+	}
+	data, err := os.ReadFile(berkas)
+	if err != nil {
+		return nil, fmt.Errorf("gagal membaca berkas: %w", err)
+	}
+	return data, nil
+}
+
+// diDalamFolderAplikasi memastikan berkas ada di bawah folder data
+// atau cache aplikasi, bukan di penyimpanan bersama atau folder
+// aplikasi lain. dataDir adalah <filesDir> (akun utama) atau
+// <filesDir>/akunNNN, sedangkan cache adalah saudara filesDir.
+// Stiker dan GIF selalu berada di <filesDir>/stiker dan
+// <filesDir>/gif, walau akun lain sedang aktif.
+//
+// shortcut: pemeriksaan memakai jalur, bukan symlink yang sudah
+// diselesaikan; aman selama hanya aplikasi ini yang bisa menulis ke
+// folder privatnya. Ganti ke filepath.EvalSymlinks kalau nanti ada
+// jalur yang bisa ditulis pihak luar.
+func (b *Bridge) diDalamFolderAplikasi(berkas string) bool {
+	ab, err := filepath.Abs(berkas)
+	if err != nil {
+		return false
+	}
+	induk := filepath.Dir(b.dataDir)
+	for _, akar := range []string{
+		b.dataDir,
+		filepath.Join(induk, "cache"),
+		filepath.Join(filepath.Dir(induk), "cache"),
+		filepath.Join(induk, "stiker"),
+		filepath.Join(induk, "gif"),
+	} {
+		akarAbs, err := filepath.Abs(akar)
+		if err != nil {
+			continue
+		}
+		rel, err := filepath.Rel(akarAbs, ab)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 // konteksKirim memberi batas tunggu pada setiap panggilan kirim.
 //
 // Tanpa batas, jaringan yang putus di tengah jalan membuat panggilan
@@ -379,21 +444,16 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 		return "", err
 	}
 
-	data, err := os.ReadFile(berkas)
-	if err != nil {
-		return "", fmt.Errorf("gagal membaca berkas: %w", err)
-	}
-	if len(data) == 0 {
-		return "", errors.New("berkas kosong")
-	}
-
-	batas := batasUkuranMedia
+	var batas int64 = batasUkuranMedia
 	if jenis == "dokumen" {
 		batas = batasUkuranDokumen
 	}
-	if len(data) > batas {
-		return "", fmt.Errorf("berkas terlalu besar (%d MB, batas %d MB)",
-			len(data)>>20, batas>>20)
+	data, err := b.bacaBerkasMedia(berkas, batas)
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 {
+		return "", errors.New("berkas kosong")
 	}
 
 	nama := filepath.Base(berkas)
@@ -953,12 +1013,21 @@ func (b *Bridge) HapusUntukSemua(chat string, id string) error {
 	// Baris pesannya bisa tersimpan di JID pasangan (LID/nomor),
 	// bukan di JID yang dipakai menampilkan percakapan.
 	asal := b.jidPesan(chat, id)
-	// Berkasnya ikut dibuang: pesan yang sudah ditarik tidak boleh
-	// masih bisa dipulihkan dari folder media.
-	if nama := b.store.berkasPesan(asal, id); nama != "" {
+	nama := b.store.berkasPesan(asal, id)
+	// Penunjuk berkasnya dilepas DULU supaya `hapusPesan` menetapkan
+	// jenisnya 'dihapus' (bukan media yang berkasnya sudah tiada),
+	// dan berkas di disk baru dibuang setelah barisnya benar-benar
+	// terbarui — kalau gagal, baris tidak menunjuk berkas hilang.
+	if err := b.store.lupakanMedia(asal, id); err != nil {
+		return err
+	}
+	ok, err := b.store.hapusPesan(asal, id, false)
+	if err != nil {
+		return err
+	}
+	if ok && nama != "" {
 		_ = os.Remove(b.MediaPath(nama))
 	}
-	_, _ = b.store.hapusPesan(asal, id, false)
 	b.perbaruiCuplikan(chat)
 	b.emitUpdate(chat)
 	return nil

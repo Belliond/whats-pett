@@ -545,6 +545,22 @@ func tandaTanya(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
 
+// argsJidGabungan menyiapkan klausa `chat_jid in (?...)` yang mencakup
+// SEMUA bentuk JID satu orang, beserta argumennya.
+//
+// Dipakai jalur TULIS (hapus/ubah): satu pesan bisa tersimpan di bawah
+// dua JID sekaligus (nomor & LID), dan jalur baca memang menggabungkan
+// keduanya. Kalau perubahan baris hanya mengenai satu JID, pesan yang
+// "sudah dihapus" tetap tampil dari baris kembarannya.
+func (s *Store) argsJidGabungan(jid string, ekstra ...any) (string, []any) {
+	jids := s.jidGabungan(jid)
+	args := make([]any, 0, len(jids)+len(ekstra))
+	for _, j := range jids {
+		args = append(args, j)
+	}
+	return tandaTanya(len(jids)), append(args, ekstra...)
+}
+
 // daftarJIDChat mengembalikan seluruh JID yang punya baris percakapan.
 func (s *Store) daftarJIDChat() ([]string, error) {
 	rows, err := s.db.Query(`select jid from chat`)

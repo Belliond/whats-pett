@@ -123,6 +123,13 @@ func muatPratinjau(tautan string) <-chan struct{} {
 	go func() {
 		defer close(kanal)
 		defer sedangMuat.Delete(tautan)
+		// Halaman asing tidak boleh mematikan proses hanya karena
+		// pemotongan teks atau regex gagal pada isi yang aneh.
+		defer func() {
+			if r := recover(); r != nil {
+				cachePratinjau.Store(tautan, (*Pratinjau)(nil))
+			}
+		}()
 		cachePratinjau.Store(tautan, ambilPratinjau(tautan))
 	}()
 	return kanal
@@ -189,6 +196,9 @@ func ambilPratinjau(tautan string) *Pratinjau {
 
 func ambilMeta(pola *regexp.Regexp, isi string) string {
 	m := pola.FindStringSubmatch(isi)
+	if len(m) < 2 {
+		return ""
+	}
 	for _, g := range m[1:] {
 		nilai := strings.TrimSpace(html.UnescapeString(g))
 		nilai = strings.Join(strings.Fields(nilai), " ")

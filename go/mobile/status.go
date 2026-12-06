@@ -76,15 +76,12 @@ func (b *Bridge) KirimStatusMedia(berkas, jenis, teks string) (string, error) {
 	if jenis != "gambar" && jenis != "video" {
 		return "", errors.New("status hanya mendukung gambar atau video")
 	}
-	data, err := os.ReadFile(berkas)
+	data, err := b.bacaBerkasMedia(berkas, batasUkuranMedia)
 	if err != nil {
 		return "", err
 	}
 	if len(data) == 0 {
 		return "", errors.New("berkas kosong")
-	}
-	if len(data) > batasUkuranMedia {
-		return "", errors.New("berkas terlalu besar")
 	}
 	c := b.klien()
 	if c == nil || !c.IsLoggedIn() {
@@ -262,10 +259,12 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 		// dibuang. Dulu baris kedua dilewati begitu saja, sehingga
 		// hitungan selalu 1 walau laporan datang berkali-kali dari dua
 		// JID milik orang yang sama.
-		kunci := strings.ToLower(t.Nama)
-		if kunci == "" {
-			kunci = kunciKontak(t.JID)
-		}
+		// Kunci kelompok adalah identitas ORANG (nomor telepon kalau
+		// pasangannya diketahui, selain itu JID tanpa akhiran
+		// perangkat) — bukan nama. Dulu dikelompokkan per nama,
+		// sehingga dua orang yang kebetulan bernama sama dianggap
+		// satu penonton.
+		kunci := b.store.orangDariJID(t.JID)
 		if i, sudah := ada[kunci]; sudah {
 			// Gabungkan dengan MENJUMLAHKAN: satu orang bisa melapor
 			// dari dua alamat (LID dan nomor), dan tiap laporan adalah

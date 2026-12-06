@@ -85,9 +85,15 @@ func TestPenontonStatusKembarDijumlahkan(t *testing.T) {
 	}
 	lid := types.NewJID("1111", types.HiddenUserServer).String()
 	pn := types.NewJID("2222", types.DefaultUserServer).String()
-	// Dua alamat, satu orang: namanya harus sama supaya digabung.
-	for _, j := range []string{lid, pn} {
-		if err := st.simpanNamaBukuTelepon(j, "Budi Santoso"); err != nil {
+	// Dua alamat, satu orang: yang menyatukan keduanya adalah pasangan
+	// LID↔nomor, bukan nama yang kebetulan sama. Justru nama yang sama
+	// BUKAN bukti orang yang sama, jadi tes ini sengaja memakai dua nama
+	// berbeda supaya penggabungan tidak lolos karena kebetulan nama.
+	if err := st.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	for i, j := range []string{lid, pn} {
+		if err := st.simpanNamaBukuTelepon(j, []string{"Budi Santoso", "Budi S."}[i]); err != nil {
 			t.Fatalf("simpanNamaBukuTelepon: %v", err)
 		}
 		if err := st.simpanTandaTerima(chatStatus, "s1", j, 3); err != nil {

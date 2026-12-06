@@ -91,6 +91,16 @@ type Bridge struct {
 	mu      sync.Mutex
 	stopped bool
 
+	// siklusMu membuat transisi tukar-klien (klienBaru/Logout/
+	// LupakanSesi/TransplantSesi) berjalan satu per satu. Tanpa ini
+	// dua transisi bisa balapan — mis. tombol keluar di aplikasi
+	// bersamaan dengan peristiwa LoggedOut dari server — dan klien
+	// yang kalah balapan tetap tersambung tanpa pemilik: koneksi
+	// WhatsApp yang bocor plus dua penulis ke store yang sama.
+	//
+	// Terpisah dari b.mu supaya tidak bertabrakan dengan Stop().
+	siklusMu sync.Mutex
+
 	// gen dinaikkan tiap klien baru. Goroutine QR membawa nomor
 	// generasinya; kalau sudah tidak cocok, ia berhenti dan tidak
 	// menyentuh state milik klien baru.
@@ -1220,7 +1230,14 @@ func (b *Bridge) simpanStatus(v *events.Message) {
 // di bawah LID, cuplikan lama akan tetap tampil.
 func (b *Bridge) perbaruiCuplikan(chat string) {
 	ps, err := b.store.ambilPesanGabungan(chat, 1)
-	if err != nil || len(ps) == 0 {
+	if err != nil {
+		return
+	}
+	if len(ps) == 0 {
+		// Percakapan jadi kosong: cuplikan lama masih menunjuk teks
+		// pesan yang baru dibuang, dan tidak ada jalur lain yang
+		// membersihkannya (lihat store.bersihkanChat).
+		_ = b.store.setCuplikan(chat, "")
 		return
 	}
 	p := ps[len(ps)-1]
@@ -2436,14 +2453,18 @@ func (b *Bridge) BuangLokal(chat string, id string) error {
 	// Pesan yang tampil di percakapan JID nomor bisa tersimpan di
 	// bawah LID-nya; buang baris yang benar.
 	asal := b.jidPesan(chat, id)
-	if nama := b.store.berkasPesan(asal, id); nama != "" {
-		_ = os.Remove(b.MediaPath(nama))
-	}
+	nama := b.store.berkasPesan(asal, id)
 	ok, err := b.store.buangPesan(asal, id)
 	if err != nil {
 		return err
 	}
+	// Berkas media baru dibuang setelah barisnya benar-benar
+	// terhapus; kalau penghapusan baris gagal, medianya masih
+	// dirujuk dan tidak boleh hilang.
 	if ok {
+		if nama != "" {
+			_ = os.Remove(b.MediaPath(nama))
+		}
 		b.perbaruiCuplikan(asal)
 		b.emitUpdate(chat)
 	}
@@ -2717,6 +2738,8 @@ func (b *Bridge) PairPhone(nomor string) (string, error) {
 // tidak akan pernah memancarkan QR lagi. Logout() tidak bisa dipakai
 // di sini karena ia memanggil server (dan gagal dengan 401).
 func (b *Bridge) LupakanSesi() error {
+	b.siklusMu.Lock()
+	defer b.siklusMu.Unlock()
 	b.catat("sesi dilupakan — mulai perangkat kosong")
 	lama := b.klien()
 	if lama != nil {
@@ -2728,10 +2751,12 @@ func (b *Bridge) LupakanSesi() error {
 		}
 	}
 
-	return b.klienBaru()
+	return b.klienBaruTerkunci()
 }
 
 func (b *Bridge) Logout() error {
+	b.siklusMu.Lock()
+	defer b.siklusMu.Unlock()
 	lama := b.klien()
 	if lama == nil {
 		return errors.New("klien belum siap")
@@ -2739,7 +2764,7 @@ func (b *Bridge) Logout() error {
 	if err := lama.Logout(context.Background()); err != nil {
 		return err
 	}
-	return b.klienBaru()
+	return b.klienBaruTerkunci()
 }
 
 // TransplantSesi menanam sesi WhatsApp Web yang sudah tertaut ke
@@ -2751,6 +2776,8 @@ func (b *Bridge) Logout() error {
 //
 // nomorNoise memilih kandidat kunci Noise (-1 = coba berurutan).
 func (b *Bridge) TransplantSesi(jsonSesi string, nomorNoise int) error {
+	b.siklusMu.Lock()
+	defer b.siklusMu.Unlock()
 	var sesi SesiWeb
 	if err := json.Unmarshal([]byte(jsonSesi), &sesi); err != nil {
 		return fmt.Errorf("berkas sesi tidak terbaca: %w", err)
@@ -2806,7 +2833,18 @@ func (b *Bridge) buatKlien(device *wastore.Device) *whatsmeow.Client {
 // tidak bisa dipakai lagi setelah perangkatnya dihapus
 // ("invalid use of deleted device"), baik karena kita keluar
 // maupun karena server memutus tautannya.
+//
+// Transisinya diserialkan lewat siklusMu: dipanggil dari beberapa
+// jalur yang bisa terjadi bersamaan (lihat klienBaruTerkunci).
 func (b *Bridge) klienBaru() error {
+	b.siklusMu.Lock()
+	defer b.siklusMu.Unlock()
+	return b.klienBaruTerkunci()
+}
+
+// klienBaruTerkunci adalah isi klienBaru tanpa penguncian; pemanggil
+// wajib sudah memegang siklusMu.
+func (b *Bridge) klienBaruTerkunci() error {
 	device, err := b.cont.GetFirstDevice(context.Background())
 	if err != nil {
 		return err
@@ -2875,11 +2913,18 @@ func (b *Bridge) catatPasskey(challengeJSON string) {
 
 // lupakanQR membuang kode QR yang sudah kedaluwarsa supaya
 // halaman di laptop berhenti menyajikan kode mati.
+//
+// Permintaan passkey ikut dilupakan: itu milik satu percobaan
+// tautan, dan halaman laptop menyembunyikan QR, kode taut, dan
+// transplant selama flag-nya menyala. Tanpa pengosongan di sini,
+// satu permintaan passkey (atau satu tautan yang batal) mengunci
+// halaman itu di pesan galat sampai aplikasi di-restart.
 func (b *Bridge) lupakanQR() {
 	b.qrMu.Lock()
 	b.qrTerbaru = ""
 	b.qrPNG = nil
 	b.qrPNGCode = ""
+	b.passkey = ""
 	b.qrMu.Unlock()
 }
 

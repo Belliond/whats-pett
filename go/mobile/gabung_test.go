@@ -357,10 +357,82 @@ func TestBuangPesanLIDLewatJIDNomor(t *testing.T) {
 	}
 }
 
+// Satu pesan yang tersimpan di DUA bentuk JID (nomor & LID) harus
+// hilang SELURUHNYA saat dibuang: jalur baca menggabungkan keduanya,
+// jadi baris kembaran yang tertinggal membuat pesan "yang sudah
+// dihapus" tetap tampil di percakapan.
+func TestBuangPesanKembarNomorDanLID(t *testing.T) {
+	st := storeUji(t)
+	if err := st.simpanPasanganLID("1041@lid", "6281234@s.whatsapp.net", "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	for _, j := range []string{"1041@lid", "6281234@s.whatsapp.net"} {
+		pesanUji(t, st, j, "m1", "halo", 1000, false)
+	}
+
+	// Dibuang lewat JID nomor; baris kembarannya (LID) harus ikut.
+	ok, err := st.buangPesan("6281234@s.whatsapp.net", "m1")
+	if err != nil || !ok {
+		t.Fatalf("buangPesan: ok=%v err=%v", ok, err)
+	}
+	for _, j := range []string{"6281234@s.whatsapp.net", "1041@lid"} {
+		ps, _ := st.ambilPesan(j, 10)
+		if len(ps) != 0 {
+			t.Fatalf("baris %s belum terbuang: %d", j, len(ps))
+		}
+	}
+	ps, err := st.ambilPesanGabungan("6281234@s.whatsapp.net", 10)
+	if err != nil {
+		t.Fatalf("ambilPesanGabungan: %v", err)
+	}
+	if len(ps) != 0 {
+		t.Fatalf("pesan kembar masih terbaca: %d baris", len(ps))
+	}
+}
+
+// Menarik pesan sendiri juga harus mengenai baris kembarannya, dan
+// penunjuk berkasnya ikut dilepas supaya gelembungnya tidak menunjuk
+// berkas yang sudah dibuang dari disk.
+func TestHapusPesanKembarNomorDanLID(t *testing.T) {
+	st := storeUji(t)
+	if err := st.simpanPasanganLID("1041@lid", "6281234@s.whatsapp.net", "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	for _, j := range []string{"1041@lid", "6281234@s.whatsapp.net"} {
+		if _, err := st.simpanPesan(Pesan{
+			ChatJID: j, ID: "v1", DariSaya: true, Jenis: "video", Waktu: 1000,
+		}, false); err != nil {
+			t.Fatalf("simpanPesan %s: %v", j, err)
+		}
+		if err := st.setMedia(j, "v1", "video/mp4", "v1.mp4", 2048, false); err != nil {
+			t.Fatalf("setMedia %s: %v", j, err)
+		}
+	}
+	if got := st.berkasPesan("6281234@s.whatsapp.net", "v1"); got != "v1.mp4" {
+		t.Fatalf("berkasPesan lewat JID nomor = %q, mau v1.mp4", got)
+	}
+
+	if err := st.lupakanMedia("6281234@s.whatsapp.net", "v1"); err != nil {
+		t.Fatalf("lupakanMedia: %v", err)
+	}
+	if _, err := st.hapusPesan("6281234@s.whatsapp.net", "v1", false); err != nil {
+		t.Fatalf("hapusPesan: %v", err)
+	}
+	for _, j := range []string{"6281234@s.whatsapp.net", "1041@lid"} {
+		ps, _ := st.ambilPesan(j, 10)
+		if len(ps) != 1 {
+			t.Fatalf("%s: baris = %d, mau 1", j, len(ps))
+		}
+		if ps[0].Jenis != "dihapus" || ps[0].MediaBerkas != "" {
+			t.Fatalf("%s: jenis=%q berkas=%q, mau 'dihapus' tanpa berkas",
+				j, ps[0].Jenis, ps[0].MediaBerkas)
+		}
+	}
+}
+
 // Pesan yang memang tidak ada: jidPesan mengembalikan JID asal apa
 // adanya, supaya galatnya jujur ("pesan tidak ditemukan").
-func TestJidPesanTidakAdaMengembalikanAsal(t *testing.T) {
-	st := storeUji(t)
+func TestJidPesanTidakAdaMengembalikanAsal(t *testing.T) {	st := storeUji(t)
 	if err := st.simpanPasanganLID("1041@lid", "6281234@s.whatsapp.net", "uji"); err != nil {
 		t.Fatalf("simpanPasanganLID: %v", err)
 	}

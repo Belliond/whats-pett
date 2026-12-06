@@ -164,10 +164,13 @@ func (b *Bridge) tanganiKejadianTambahan(evt any) bool {
 		// bukan di JID yang dipakai menampilkan percakapan. Tanpa
 		// ini penghapusan dari HP utama diam saja.
 		asal := b.jidPesan(chat, v.MessageID)
-		if nama := b.store.berkasPesan(asal, v.MessageID); nama != "" {
-			_ = os.Remove(b.MediaPath(nama))
-		}
-		if _, err := b.store.buangPesan(asal, v.MessageID); err == nil {
+		nama := b.store.berkasPesan(asal, v.MessageID)
+		// Baris dulu, berkas menyusul: kalau penghapusan barisnya
+		// gagal, media masih dirujuk dan tidak boleh hilang.
+		if ok, err := b.store.buangPesan(asal, v.MessageID); err == nil {
+			if ok && nama != "" {
+				_ = os.Remove(b.MediaPath(nama))
+			}
 			b.perbaruiCuplikan(chat)
 			b.emitUpdate(chat)
 		}

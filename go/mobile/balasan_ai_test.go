@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -214,10 +215,9 @@ func TestPanggilAIMemakaiEndpointChatCompletions(t *testing.T) {
 }
 
 func TestPanggilAIMemulihkanGalat429(t *testing.T) {
-	var panggilan int
+	var panggilan atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panggilan++
-		if panggilan == 1 {
+		if panggilan.Add(1) == 1 {
 			w.WriteHeader(http.StatusTooManyRequests)
 			return
 		}
@@ -231,15 +231,15 @@ func TestPanggilAIMemulihkanGalat429(t *testing.T) {
 	if err != nil {
 		t.Fatalf("panggilAI setelah 429: %v", err)
 	}
-	if teks != "oke" || panggilan != 2 {
-		t.Fatalf("teks=%q panggilan=%d", teks, panggilan)
+	if teks != "oke" || panggilan.Load() != 2 {
+		t.Fatalf("teks=%q panggilan=%d", teks, panggilan.Load())
 	}
 }
 
 func TestPanggilAIGalatTanpaPercobaanUlang(t *testing.T) {
-	var panggilan int
+	var panggilan atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panggilan++
+		panggilan.Add(1)
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"error":"token salah"}`))
 	}))
@@ -254,15 +254,17 @@ func TestPanggilAIGalatTanpaPercobaanUlang(t *testing.T) {
 	if !strings.Contains(err.Error(), "401") {
 		t.Fatalf("galat tidak memuat kode: %v", err)
 	}
-	if panggilan != 1 {
-		t.Fatalf("401 dicoba ulang %d kali", panggilan)
+	if panggilan.Load() != 1 {
+		t.Fatalf("401 dicoba ulang %d kali", panggilan.Load())
 	}
 }
 
 func TestMungkinBalasAIHanyaUntukChatAktif(t *testing.T) {
-	var panggilan int
+	// Penghitungnya atomik: handler HTTP berjalan di goroutine
+	// server sementara tes ini membacanya dari loop polling.
+	var panggilan atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panggilan++
+		panggilan.Add(1)
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"}}]}`))
 	}))
 	defer srv.Close()
@@ -277,8 +279,8 @@ func TestMungkinBalasAIHanyaUntukChatAktif(t *testing.T) {
 	// Chat belum dipilih: tidak boleh ada panggilan API.
 	b.mungkinBalasAI("c@s.whatsapp.net", p)
 	time.Sleep(200 * time.Millisecond)
-	if panggilan != 0 {
-		t.Fatalf("API dipanggil untuk chat yang tidak aktif (%d)", panggilan)
+	if panggilan.Load() != 0 {
+		t.Fatalf("API dipanggil untuk chat yang tidak aktif (%d)", panggilan.Load())
 	}
 
 	// Setelah dinyalakan, panggilan jalan di latar belakang.
@@ -287,25 +289,25 @@ func TestMungkinBalasAIHanyaUntukChatAktif(t *testing.T) {
 	}
 	b.mungkinBalasAI("c@s.whatsapp.net", p)
 	tenggat := time.Now().Add(5 * time.Second)
-	for panggilan == 0 && time.Now().Before(tenggat) {
+	for panggilan.Load() == 0 && time.Now().Before(tenggat) {
 		time.Sleep(50 * time.Millisecond)
 	}
-	if panggilan != 1 {
-		t.Fatalf("API dipanggil %d kali, mau 1", panggilan)
+	if panggilan.Load() != 1 {
+		t.Fatalf("API dipanggil %d kali, mau 1", panggilan.Load())
 	}
 
 	// Pesan kedua langsung setelahnya harus ditahan jeda minimum.
 	b.mungkinBalasAI("c@s.whatsapp.net", p)
 	time.Sleep(200 * time.Millisecond)
-	if panggilan != 1 {
-		t.Fatalf("jeda minimum tidak berlaku (%d panggilan)", panggilan)
+	if panggilan.Load() != 1 {
+		t.Fatalf("jeda minimum tidak berlaku (%d panggilan)", panggilan.Load())
 	}
 }
 
 func TestMungkinBalasAITanpaStatusTidakJalan(t *testing.T) {
-	var panggilan int
+	var panggilan atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panggilan++
+		panggilan.Add(1)
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	defer srv.Close()
@@ -320,7 +322,7 @@ func TestMungkinBalasAITanpaStatusTidakJalan(t *testing.T) {
 	}
 	b.mungkinBalasAI("c@s.whatsapp.net", Pesan{Pengirim: "c@s.whatsapp.net", Teks: "halo", Jenis: "teks"})
 	time.Sleep(300 * time.Millisecond)
-	if panggilan != 0 {
-		t.Fatalf("status kosong tapi API tetap dipanggil (%d)", panggilan)
+	if panggilan.Load() != 0 {
+		t.Fatalf("status kosong tapi API tetap dipanggil (%d)", panggilan.Load())
 	}
 }
