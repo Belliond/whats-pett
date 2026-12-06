@@ -142,6 +142,8 @@ val W_Pil: Color get() = if (Tampilan.gelap) G_Pil else T_Pil
 val W_Badge: Color get() = W_Langit
 val W_Bahaya: Color get() = if (Tampilan.gelap) Color(0xFFF27C8A) else Color(0xFFC8394E)
 val W_OnLine: Color get() = if (Tampilan.gelap) Color(0xFF5FD39B) else Color(0xFF1E8449)
+/** Cincin status belum dilihat: hijau WhatsApp, sama di kedua tema. */
+val W_StatusBaru: Color get() = Color(0xFF25D366)
 
 // Gelembung
 val W_Masuk: Color get() = if (Tampilan.gelap) G_Masuk else T_Masuk

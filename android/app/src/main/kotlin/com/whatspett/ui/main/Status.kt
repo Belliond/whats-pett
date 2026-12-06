@@ -118,7 +118,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Face
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -240,6 +243,7 @@ import com.whatspett.ui.theme.W_KacaTepi
 import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_LangitTua
 import com.whatspett.ui.theme.W_OnLine
+import com.whatspett.ui.theme.W_OnLatar
 import com.whatspett.ui.theme.W_Padat
 import com.whatspett.ui.theme.W_PadatNaik
 import com.whatspett.ui.theme.W_Pil
@@ -380,6 +384,7 @@ internal fun TabStatus(
                 k.chats.filter { it.jid.endsWith("@newsletter") }
                     .associate { it.jid to it.belumDibaca }
             },
+            fotoOrang = fotoOrang,
             modifier = Modifier.fillMaxSize(),
         )
         // Menu dipasang di sudut kepala supaya muncul dekat tombol ⋮,
@@ -579,6 +584,10 @@ internal fun StatusPenuh(
     val idx = indeksStatus.coerceIn(0, orang.daftar.lastIndex)
     val p = orang.daftar[idx]
     val milikSaya = p.dariSaya
+    // Hati status: garis putih sebelum ditekan, penuh merah sesudah.
+    // (Reaksi tersimpan di server; penanda di sini hanya umpan balik
+    // seketika saat tombolnya diketuk.)
+    var sudahReaksi by remember(p.id) { mutableStateOf(false) }
     val fotoHeader = fotoOrang[orang.jid].orEmpty()
 
     // Panjang daftar saat ini dibaca gesture lewat state, bukan ditangkap
@@ -814,6 +823,15 @@ internal fun StatusPenuh(
                                 .padding(start = 12.dp, end = 4.dp, top = padAtas + 18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // Tombol kembali di ujung kiri, seperti di
+                            // rancangan.
+                            IconButton(onClick = onTutup) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Kembali",
+                                    tint = Color.White,
+                                )
+                            }
                             Avatar(
                                 nama = o.nama,
                                 jid = o.jid,
@@ -989,30 +1007,59 @@ internal fun StatusPenuh(
                             .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = padBawah + 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        BasicTextField(
-                            value = balas,
-                            onValueChange = { balas = it },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White),
-                            cursorBrush = SolidColor(Color.White),
-                            modifier = Modifier.weight(1f)
-                                .clip(RoundedCornerShape(50))
-                                .background(Color(0x33FFFFFF))
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            decorationBox = { dalam ->
-                                if (balas.isEmpty()) {
-                                    Text(
-                                        "Balas…",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xAAFFFFFF),
-                                    )
-                                }
-                                dalam()
-                            },
-                        )
+                        // Pil balas: kaca putih, sama seperti pil komposer
+                        // di daftar chat — ikon senyum garis di kiri, baru
+                        // teks. Isi pil memakai teks navy supaya terbaca
+                        // di atas kaca putih (bukan putih di atas putih).
+                        Surface(
+                            color = W_KacaNaik,
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, W_KacaTepi),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Row(
+                                Modifier.padding(start = 12.dp, end = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Face,
+                                    contentDescription = null,
+                                    tint = W_TeksKedua,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                BasicTextField(
+                                    value = balas,
+                                    onValueChange = { balas = it },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
+                                    cursorBrush = SolidColor(W_Langit),
+                                    modifier = Modifier.weight(1f).padding(vertical = 11.dp),
+                                    decorationBox = { dalam ->
+                                        if (balas.isEmpty()) {
+                                            Text(
+                                                "Balas status...",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = W_TeksKedua,
+                                            )
+                                        }
+                                        dalam()
+                                    },
+                                )
+                            }
+                        }
                         Spacer(Modifier.width(6.dp))
-                        IconButton(onClick = { onReaksi(p.pengirim, p.id, "❤️") }) {
-                            Text("❤️", fontSize = 22.sp)
+                        // Hati GARIS putih di luar pil (di atas media);
+                        // setelah dikirim menjadi hati PENUH merah.
+                        IconButton(onClick = {
+                            sudahReaksi = true
+                            onReaksi(p.pengirim, p.id, "❤️")
+                        }) {
+                            Icon(
+                                if (sudahReaksi) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                contentDescription = "Suka",
+                                tint = if (sudahReaksi) W_Bahaya else W_OnLatar,
+                            )
                         }
                         if (balas.isNotBlank()) {
                             IconButton(

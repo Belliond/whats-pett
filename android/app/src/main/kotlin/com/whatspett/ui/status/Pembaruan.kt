@@ -69,6 +69,7 @@ import com.whatspett.ui.theme.W_Langit
 import com.whatspett.ui.theme.W_LangitTua
 import com.whatspett.ui.theme.W_OnLatar
 import com.whatspett.ui.theme.W_OnLatarRedup
+import com.whatspett.ui.theme.W_StatusBaru
 import com.whatspett.ui.theme.W_Teks
 import com.whatspett.ui.theme.W_TeksKedua
 import kotlinx.coroutines.Dispatchers
@@ -96,6 +97,8 @@ fun Pembaruan(
     onMenu: () -> Unit = {},
     belumDibacaSaluran: Map<String, Int> = emptyMap(),
     statusSaya: List<Pesan> = emptyList(),
+    // Foto profil per pengirim (kunci = jid) untuk cincin avatar status.
+    fotoOrang: Map<String, String> = emptyMap(),
 ) {
     // Kelompok per pengirim; yang belum dilihat tampil lebih dulu.
     val kelompok = remember(status) { kelompokkan(status) }
@@ -128,7 +131,7 @@ fun Pembaruan(
                         KartuSaya(milikSendiri.lastOrNull(), onBuatStatus)
                     }
                     items(kelompok, key = { it.jid }) { g ->
-                        KartuStatus(g) {
+                        KartuStatus(g, fotoOrang[g.jid].orEmpty()) {
                             // Mulai dari status pertama yang belum dilihat.
                             onBukaStatus(g.daftar, g.daftar.indexOfFirst { !it.dibaca }.coerceAtLeast(0))
                         }
@@ -304,7 +307,7 @@ private fun BingkaiKartu(
         Modifier.width(LEBAR_KARTU).height(TINGGI_KARTU)
             .clip(RoundedCornerShape(18.dp))
             .background(Brush.linearGradient(listOf(AVATAR_ABU_TERANG, AVATAR_ABU_GELAP)))
-            .border(1.dp, if (baru) W_Langit else W_KacaTepi, RoundedCornerShape(18.dp))
+            .border(1.dp, if (baru) W_StatusBaru else W_KacaTepi, RoundedCornerShape(18.dp))
             .clickable(onClick = onKlik),
     ) {
         bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
@@ -361,21 +364,36 @@ private fun KartuSaya(terakhir: Pesan?, onKlik: () -> Unit) {
 
 /** Kartu satu kontak: sampul + nama + waktu di bawah, seperti rancangan. */
 @Composable
-private fun KartuStatus(g: Kelompok, onKlik: () -> Unit) {
+private fun KartuStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
     val p = g.daftar.last()
     BingkaiKartu(p.mediaBerkas, p.jenis, baru = g.baru, onKlik = onKlik) {
-        // Status teks tanpa gambar: tulis isinya di tengah supaya
-        // kartunya tidak tampak kosong.
+        // Cincin foto profil seperti WhatsApp: hijau bila belum dilihat,
+        // putih bila sudah. Kotak luar 49 dp = 40 dp foto + 2×2 dp celah
+        // + 2×2,5 dp cincin.
+        Box(
+            Modifier.align(Alignment.TopCenter).padding(top = 12.dp)
+                .size(49.dp)
+                .border(2.5.dp, if (g.baru) W_StatusBaru else W_KacaTepi, CircleShape)
+                .padding(4.5.dp),
+        ) {
+            Avatar(g.nama, g.jid, foto, 40.dp)
+        }
+        // Status teks tanpa gambar: tulis isinya di tengah — di
+        // antara cincin avatar dan nama, supaya tidak bertumpuk.
         if (!adaSampul(p.jenis, p.mediaBerkas) && p.teks.isNotBlank()) {
-            Text(
-                p.teks,
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                maxLines = 5,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.align(Alignment.Center).padding(horizontal = 10.dp),
-            )
+            Box(
+                Modifier.fillMaxSize().padding(start = 10.dp, end = 10.dp, top = 58.dp, bottom = 42.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    p.teks,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
             Text(
