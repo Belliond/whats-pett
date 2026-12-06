@@ -2461,19 +2461,12 @@ private fun DaftarChat(
                             )
                             if (jumlah > 0) {
                                 Spacer(Modifier.width(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .background(W_OnLatar, CircleShape),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        "$jumlah",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = W_Teks,
-                                        maxLines = 1,
-                                    )
-                                }
+                                // Lencana yang sama dengan baris chat: bulatan
+                                // aksen + angka warna "di atas aksen". Versi
+                                // lama memakai bulatan W_OnLatar + angka
+                                // W_Teks — di tema gelap keduanya #F3F7FD
+                                // sehingga angkanya tak terlihat.
+                                Lencana(jumlah)
                             }
                         }
                     }
