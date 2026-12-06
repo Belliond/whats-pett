@@ -6951,7 +6951,11 @@ private fun Gelembung(
                         .padding(
                         start = when {
                             stiker -> 4.dp
-                            tampilMedia -> 3.dp
+                            // Badan gelembung masuk tanpa ekor digeser
+                            // 9 dp (insetEkorDp); padding 3 dp membuat isi
+                            // tergambar di luar badan itu sehingga nama,
+                            // kutipan, foto, dan keterangannya terpotong.
+                            tampilMedia -> if (sendiri) 3.dp else insetEkorDp() + 3.dp
                             else -> 14.dp
                         },
                         end = when {
