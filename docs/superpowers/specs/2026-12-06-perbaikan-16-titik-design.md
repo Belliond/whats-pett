@@ -390,3 +390,19 @@ prioritas dengan `BackHandler` yang sudah ada (chat terbuka > mode cari > tab la
    atau setujui tafsir di atas?
 2. **A2**: cukup menyamai WhatsApp seperti daftar di A2, atau ada detail lain yang
    Anda maksud?
+
+## Koreksi lanjutan (6 Des, keluhan baru)
+
+1. **Kartu profil** dari avatar daftar chat: dulu `MenuTema` (dropdown berjangkar,
+   avatar 64 dp) → sekarang `Dialog` di tengah layar, avatar 112 dp, dan avatar bisa
+   diketuk membuka foto layar penuh (`GambarZoom`, dialog
+   `usePlatformDefaultWidth = false`). Avatar besar memuat 3x ukuran dp (minimal
+   200 px) supaya tidak buram.
+2. **Nomor pengirim grup**: `Pesan.NomorPengirim` (Go) diisi
+   `segarkanNamaPengirim` hanya saat nama terbaik masih push name (pangkat < 2,
+   artinya orangnya tidak ada di buku telepon); nomor LID diterjemahkan lewat
+   `pasangan_jid`. UI menampilkan `~ nama` + nomor (`nomorIndah`) di kanan baris
+   nama; pada pesan media baris nama dibuat selebar bingkai supaya nomor menempel
+   di tepi kanan.
+3. **Gelembung foto + kutipan terpotong**: belum diperbaiki — perlu reproduksi di
+   perangkat (HP belum terhubung saat pengerjaan).
