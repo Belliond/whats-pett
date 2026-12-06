@@ -2318,6 +2318,33 @@ object Whatspett : Listener {
         }
     }
 
+    /**
+     * Membuang seluruh pesan sebuah percakapan LOKAL tetapi
+     * mempertahankan barisnya di daftar chat (jadi kosong), seperti
+     * "Bersihkan chat" di WhatsApp. HP primer tidak terpengaruh.
+     */
+    fun bersihkanChat(jid: String) {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.bersihkanChat(jid) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        galat = it.message ?: "gagal membersihkan chat",
+                    )
+                }
+            _keadaan.update { s ->
+                if (s.terbuka != jid) s
+                else s.copy(
+                    pesan = emptyList(),
+                    semat = emptyList(),
+                    infoPesanId = "",
+                    infoPesan = emptyList(),
+                )
+            }
+            segarkan()
+        }
+    }
+
     /** Ubah nama berkas media di database jadi jalur penuh. */
     private fun jalanMedia(ps: List<Pesan>): List<Pesan> {
         val b = jembatan ?: return ps

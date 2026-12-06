@@ -1364,6 +1364,68 @@ func (s *Store) hapusChat(jids []string) ([]string, error) {
 	return media, nil
 }
 
+// bersihkanChat membuang SELURUH isi sebuah percakapan dari basis
+// data LOKAL, tetapi baris chat-nya DIPERTAHANKAN supaya percakapan
+// tetap tampil di daftar (kosong) — seperti "Bersihkan chat" di
+// WhatsApp. Tidak ada yang dikirim ke WhatsApp, jadi HP primer tidak
+// terpengaruh. Keanggotaan grup tidak ikut dibuang: itu bukan pesan.
+//
+// Mengembalikan nama berkas media supaya pemanggil bisa menghapusnya.
+func (s *Store) bersihkanChat(jids []string) ([]string, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	var media []string
+	for _, j := range jids {
+		rows, err := tx.Query(`
+			select media_berkas, cadangan_media_berkas
+			  from pesan where chat_jid = ?`, j)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var a, b sql.NullString
+			if err := rows.Scan(&a, &b); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if a.String != "" {
+				media = append(media, a.String)
+			}
+			if b.String != "" {
+				media = append(media, b.String)
+			}
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
+		}
+
+		for _, tabel := range []string{
+			"reaksi", "tanda_terima", "semat_pesan", "poll_vote", "poll", "pesan",
+		} {
+			if _, err := tx.Exec(`delete from `+tabel+` where chat_jid = ?`, j); err != nil {
+				return nil, err
+			}
+		}
+		// Cuplikan terakhir dan hitungan belum-dibaca masih menunjuk
+		// pesan yang baru dibuang.
+		if _, err := tx.Exec(
+			`update chat set terakhir = '', belum_dibaca = 0 where jid = ?`, j,
+		); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return media, nil
+}
+
 // editPesanLokal menyimpan isi baru sebuah pesan yang SUDAH ada,
 // untuk suntingan yang datang dari ORANG LAIN (jalur pesan masuk).
 //

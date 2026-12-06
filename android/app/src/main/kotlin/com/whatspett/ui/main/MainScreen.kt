@@ -116,6 +116,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
@@ -418,6 +419,7 @@ fun MainScreen(
         onSelesaiEkspor = viewModel::selesaiEkspor,
         onHapusChatBanyak = viewModel::hapusChatBanyak,
         onSiarkan = viewModel::siarkan,
+        onBersihkanChat = viewModel::bersihkanChat,
         modifier = modifier,
     )
 }
@@ -500,6 +502,7 @@ private fun Isi(
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
     onSiarkan: (List<String>, String) -> Unit,
+    onBersihkanChat: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -558,6 +561,7 @@ private fun Isi(
                     onHapusChat = onHapusChat,
                     onHapusChatBanyak = onHapusChatBanyak,
                     onSiarkan = onSiarkan,
+                    onBersihkanChat = onBersihkanChat,
                     onSegarkan = onSegarkan,
                     onKeluar = onKeluar,
                     onBersihkanGalat = onBersihkanGalat,
@@ -565,6 +569,7 @@ private fun Isi(
                     onMuatProfil = onMuatProfil,
                     onSimpanKontak = onSimpanKontak,
                     onBlokir = onBlokir,
+                    onKeluarGrup = onKeluarGrup,
                     onSematkanKontak = onSematkanKontak,
                     onSetStatus = onSetStatus,
                     onMuatSaluran = onMuatSaluran,
@@ -861,6 +866,7 @@ private fun Beranda(
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
     onSiarkan: (List<String>, String) -> Unit,
+    onBersihkanChat: (String) -> Unit = {},
     onSegarkan: () -> Unit,
     onKeluar: () -> Unit,
     onBersihkanGalat: () -> Unit,
@@ -868,6 +874,7 @@ private fun Beranda(
     onMuatProfil: () -> Unit,
     onSimpanKontak: (String, String) -> Unit,
     onBlokir: (String, Boolean) -> Unit,
+    onKeluarGrup: (String) -> Unit = {},
     onSematkanKontak: (String, Boolean) -> Unit,
     onSetStatus: (String) -> Unit,
     onMuatSaluran: () -> Unit,
@@ -1236,6 +1243,11 @@ private fun Beranda(
                             onHapusChat = onHapusChat,
                             onHapusChatBanyak = onHapusChatBanyak,
                             onSiarkan = onSiarkan,
+                            onBersihkanChat = onBersihkanChat,
+                            onBlokir = onBlokir,
+                            onKeluarGrup = onKeluarGrup,
+                            diblokir = k.kontak.filter { it.diblokir }
+                                .map { tanpaPerangkat(it.jid) }.toSet(),
                             modifier = Modifier.fillMaxSize(),
                         )
 
@@ -1948,6 +1960,11 @@ private fun DaftarChat(
     onHapusChat: (String) -> Unit,
     onHapusChatBanyak: (List<String>) -> Unit,
     onSiarkan: (List<String>, String) -> Unit = { _, _ -> },
+    onBersihkanChat: (String) -> Unit = {},
+    onBlokir: (String, Boolean) -> Unit = { _, _ -> },
+    onKeluarGrup: (String) -> Unit = {},
+    // JID (tanpa perangkat) kontak yang diblokir, untuk menu 1:1.
+    diblokir: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     var modePilih by remember { mutableStateOf(false) }
@@ -2364,10 +2381,61 @@ private fun DaftarChat(
                         onPilih = {
                             terpilih = if (j in terpilih) terpilih - j else terpilih + j
                         },
-                        onMulaiPilih = { modePilih = true; terpilih = setOf(j) },
                         terkunci = j in terkunci,
                         belumLokal = j in belumLokal,
                         label = labels[j].orEmpty(),
+                        // Menu tekan-lama lengkap seperti WhatsApp.
+                        menu = { tutup ->
+                            val belum = c.belumDibaca > 0 || j in belumLokal
+                            ItemMenu(
+                                if (belum) "Tandai sudah dibaca" else "Tandai belum dibaca",
+                                ikon = Icons.Filled.Email,
+                            ) { tutup(); tandaiBelum(j, !belum) }
+                            ItemMenu(
+                                if (c.disematkan) "Lepas sematan" else "Sematkan chat",
+                                ikon = Icons.Filled.Star,
+                            ) { tutup(); onSematChat(j, !c.disematkan) }
+                            ItemMenu(
+                                if (c.dibisukan) "Lanjutkan notifikasi" else "Bisukan notifikasi",
+                                ikon = Icons.Filled.Notifications,
+                            ) { tutup(); onBisu(j, !c.dibisukan) }
+                            ItemMenu(
+                                if (c.diarsip) "Lepas dari arsip" else "Arsipkan",
+                                ikon = IkonArsip,
+                            ) { tutup(); onArsip(j, !c.diarsip) }
+                            ItemMenu(
+                                if (j in terkunci) "Lepas kunci" else "Kunci chat",
+                                ikon = Icons.Filled.Lock,
+                            ) { tutup(); ubahKunci(j) }
+                            ItemMenu("Beri label", ikon = Icons.Filled.Edit) {
+                                tutup(); labelUntuk = j
+                            }
+                            ItemMenu("Bersihkan chat", ikon = Icons.Filled.Delete) {
+                                tutup(); onBersihkanChat(j)
+                            }
+                            ItemMenu("Hapus chat", ikon = Icons.Filled.Delete, warna = W_Bahaya) {
+                                tutup(); terpilih = setOf(j); konfirmasiHapus = true
+                            }
+                            if (c.jid.endsWith("@g.us")) {
+                                ItemMenu(
+                                    "Keluar dari grup",
+                                    ikon = Icons.AutoMirrored.Filled.ExitToApp,
+                                    warna = W_Bahaya,
+                                ) { tutup(); onKeluarGrup(j) }
+                            } else {
+                                val terblokir = tanpaPerangkat(j) in diblokir
+                                ItemMenu(
+                                    if (terblokir) "Buka blokir" else "Blokir",
+                                    ikon = Icons.Filled.Person,
+                                    warna = W_Bahaya,
+                                ) { tutup(); onBlokir(j, !terblokir) }
+                            }
+                            // Mode centang banyak tetap tersedia; dulu
+                            // tekan lama langsung membukanya.
+                            ItemMenu("Pilih", ikon = Icons.Filled.CheckCircle) {
+                                tutup(); terpilih = setOf(j); modePilih = true
+                            }
+                        },
                     )
                 }
             }
@@ -3088,6 +3156,21 @@ internal fun MenuTema(
     )
 }
 
+/** Satu pilihan di [MenuTema]; ikon/warna opsional supaya ringkas. */
+@Composable
+private fun ItemMenu(
+    teks: String,
+    ikon: ImageVector? = null,
+    warna: Color = Color.Unspecified,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(teks, color = warna) },
+        leadingIcon = ikon?.let { i -> { Icon(i, contentDescription = null, tint = warna) } },
+        onClick = onClick,
+    )
+}
+
 @Composable
 private fun BarisChat(
     c: Chat,
@@ -3097,13 +3180,16 @@ private fun BarisChat(
     pilihAktif: Boolean = false,
     terpilih: Boolean = false,
     onPilih: () -> Unit = {},
-    onMulaiPilih: () -> Unit = {},
     terkunci: Boolean = false,
     belumLokal: Boolean = false,
     label: String = "",
+    // Isi menu tekan-lama. Diberi `tutup` supaya tiap pilihan dapat
+    // menutup menu sebelum menjalankan aksinya.
+    menu: @Composable (tutup: () -> Unit) -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama)
     val bentuk = RoundedCornerShape(22.dp)
+    var menuBuka by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
         Surface(
@@ -3122,7 +3208,7 @@ private fun BarisChat(
                 .clip(bentuk)
                 .combinedClickable(
                     onClick = { if (pilihAktif) onPilih() else onBuka(c.jid, judul) },
-                    onLongClick = { if (pilihAktif) onPilih() else onMulaiPilih() },
+                    onLongClick = { if (pilihAktif) onPilih() else menuBuka = true },
                 ),
         ) {
             Row(
@@ -3237,12 +3323,21 @@ private fun BarisChat(
                             )
                             if (c.dibisukan) Penanda("bisu")
                         }
+                        // Tanpa lencana, tinggi baris tetap sama di semua
+                        // baris (jam + ruang lencana), seperti WhatsApp.
                         else -> Spacer(Modifier.height(16.dp))
                     }
                 }
             }
         }
 
+        // Menu tekan-lama muncul berjangkar di BARIS yang ditekan —
+        // bukan bilah aksi di atas daftar, seperti WhatsApp.
+        if (menuBuka) {
+            MenuTema(expanded = true, onDismissRequest = { menuBuka = false }) {
+                menu { menuBuka = false }
+            }
+        }
         }
 }
 

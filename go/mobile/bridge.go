@@ -2490,6 +2490,23 @@ func (b *Bridge) hapusChatJIDs(daftar []string) error {
 	return nil
 }
 
+// BersihkanChat membuang seluruh pesan sebuah percakapan secara LOKAL
+// tetapi mempertahankan barisnya di daftar chat (jadi tampil kosong),
+// seperti "Bersihkan chat" di WhatsApp. Tidak ada yang dikirim ke
+// WhatsApp, jadi percakapan di HP primer tidak terpengaruh.
+func (b *Bridge) BersihkanChat(jid string) error {
+	media, err := b.store.bersihkanChat(b.store.jidGabungan(jid))
+	if err != nil {
+		return err
+	}
+	for _, m := range media {
+		if m != "" {
+			_ = os.Remove(b.MediaPath(m))
+		}
+	}
+	return nil
+}
+
 // KirimReaksi mengirim reaksi dan mencatatnya secara lokal.
 func (b *Bridge) KirimReaksi(chat string, id string, emoji string) error {
 	// Reaksi harus menempel pada percakapan tempat pesannya
