@@ -183,6 +183,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -572,11 +573,11 @@ internal fun StatusPenuh(
     var indeksStatus by remember { mutableIntStateOf(mulai) }
     var arah by remember { mutableIntStateOf(1) }
     var jeda by remember { mutableStateOf(false) }
-    var geserY by remember { mutableStateOf(0f) }
     var progres by remember { mutableStateOf(0f) }
     var menu by remember { mutableStateOf(false) }
     var balas by remember { mutableStateOf("") }
     var penonton by remember { mutableStateOf(false) }
+    var emojiTerbuka by remember { mutableStateOf(false) }
     var teruskanPesan by remember { mutableStateOf<Pesan?>(null) }
 
     val io = pager.currentPage.coerceIn(0, beku.lastIndex)
@@ -664,6 +665,26 @@ internal fun StatusPenuh(
     // jam maupun tombol navigasi.
     val padAtas = with(LocalDensity.current) { tinggiBilahSistem("status_bar_height").toDp() }
     val padBawah = with(LocalDensity.current) { tinggiBilahSistem("navigation_bar_height").toDp() }
+    // Tinggi papan ketik dibaca di sini supaya bilah balas terangkat di
+    // atasnya. Di dalam Dialog inset tidak diterapkan sendiri
+    // (`decorFitsSystemWindows = false`), jadi dulu papan ketik menutupi
+    // kartu ketik sampai yang tampak hanya papan ketiknya.
+    val imeBawah = WindowInsets.ime.getBottom(LocalDensity.current)
+    val kbd = LocalSoftwareKeyboardController.current
+    // Panel emoji MENGGANTIKAN papan ketik: selama panel terbuka kolom
+    // ketik diganti teks biasa, jadi tidak ada penyunting yang memegang
+    // IME dan papan ketik benar-benar turun (bukan menumpuk).
+    LaunchedEffect(emojiTerbuka) { if (emojiTerbuka) kbd?.hide() }
+    // Kolom ketik yang berfokus kembali saat panel ditutup lewat ketukan,
+    // supaya papan ketik muncul lagi seperti di WhatsApp.
+    val fokusKetik = remember { FocusRequester() }
+    var mintaKetik by remember { mutableStateOf(false) }
+    LaunchedEffect(mintaKetik, emojiTerbuka) {
+        if (mintaKetik && !emojiTerbuka) {
+            mintaKetik = false
+            fokusKetik.requestFocus()
+        }
+    }
     // Video memakai durasi aslinya; selain video 5 detik.
     val durasi = if (p.jenis == "video") {
         (p.durasi.takeIf { it > 0 }?.times(1000f) ?: 15_000f)
@@ -705,6 +726,11 @@ internal fun StatusPenuh(
     LaunchedEffect(p.id, milikSaya) {
         if (milikSaya) onMuatPenonton(p.id)
     }
+    // Daftar penonton DIBIARKAN termuat selama pemutar masih terbuka:
+    // kalau dikosongkan saat lembarnya ditutup, angka di tombol mata
+    // langsung jatuh ke 0. Baru saat pemutar ditinggalkan seluruhnya
+    // daftarnya dilepas (sekaligus menghentikan penyegaran berkala).
+    DisposableEffect(Unit) { onDispose { onTutupPenonton() } }
     val penontonKini = if (k.penontonStatusId == p.id) k.penontonStatus else emptyList()
     // Animasi buka/tutup lembar penonton: digeser dari bawah, bukan
     // muncul tiba-tiba.
@@ -722,8 +748,10 @@ internal fun StatusPenuh(
         ),
     ) {
         Box(
-            Modifier.fillMaxSize().background(Color.Black)
-                .offset { IntOffset(0, geserY.roundToInt()) },
+            // Latar hitam penuh. Dulu seluruh pemutar ikut bergeser
+            // naik-turun mengikuti usapan jari; animasi itulah yang
+            // terasa aneh, jadi layarnya sekarang diam.
+            Modifier.fillMaxSize().background(Color.Black),
         ) {
             Column(Modifier.fillMaxSize()) {
                 // --- Halaman per orang -------------------------------
@@ -768,24 +796,22 @@ internal fun StatusPenuh(
                             }
                             .pointerInput(s.id) {
                                 if (halaman != io) return@pointerInput
-                                // Hanya usap vertikal: buka penonton / tutup.
-                                // Mendatar dibiarkan ke HorizontalPager.
+                                // Hanya usap KE ATAS pada status sendiri
+                                // yang membuka daftar penonton. Layarnya
+                                // tidak ikut bergeser (lihat komentar di
+                                // latar hitam); geseran mendatar tetap
+                                // milik HorizontalPager.
+                                var naik = 0f
                                 detectVerticalDragGestures(
                                     onDragEnd = {
-                                        if (geserY < -180f && s.dariSaya) {
+                                        if (naik < -140f && s.dariSaya) {
                                             onMuatPenonton(s.id)
                                             penonton = true
-                                        } else if (geserY > 220f) {
-                                            onTutup()
                                         }
-                                        geserY = 0f
+                                        naik = 0f
                                     },
                                     onVerticalDrag = { _, d ->
-                                        geserY = if (geserY < 0f || d < 0f) {
-                                            (geserY + d).coerceAtMost(0f)
-                                        } else {
-                                            (geserY + d).coerceAtLeast(0f)
-                                        }
+                                        naik = (naik + d).coerceAtMost(0f)
                                     },
                                 )
                             },
@@ -1004,7 +1030,14 @@ internal fun StatusPenuh(
                 if (!milikSaya) {
                     Row(
                         Modifier.fillMaxWidth().background(Color(0x33000000))
-                            .padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = padBawah + 8.dp),
+                            // Angkat di atas papan ketik; jarak bilah
+                            // navigasi tidak dihitung dua kali saat papan
+                            // ketik terbuka karena sudah tertutup papan.
+                            .windowInsetsPadding(WindowInsets.ime)
+                            .padding(
+                                start = 10.dp, end = 10.dp, top = 8.dp,
+                                bottom = if (imeBawah > 0 || emojiTerbuka) 8.dp else padBawah + 8.dp,
+                            ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // Pil balas: kaca putih, sama seperti pil komposer
@@ -1021,31 +1054,64 @@ internal fun StatusPenuh(
                                 Modifier.padding(start = 12.dp, end = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    Icons.Outlined.Face,
-                                    contentDescription = null,
-                                    tint = W_TeksKedua,
-                                    modifier = Modifier.size(20.dp),
-                                )
+                                // Ikon senyum: membuka panel emoji, sama
+                                // seperti di bilah ketik percakapan. Dulu
+                                // ikonnya hanya gambar tanpa aksi.
+                                Box(
+                                    Modifier
+                                        .size(30.dp)
+                                        .clickable {
+                                            // Papan ketik ditutup oleh
+                                            // LaunchedEffect di atas.
+                                            emojiTerbuka = !emojiTerbuka
+                                        },
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.Face,
+                                        contentDescription = "Emoji",
+                                        tint = W_TeksKedua,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
                                 Spacer(Modifier.width(8.dp))
-                                BasicTextField(
-                                    value = balas,
-                                    onValueChange = { balas = it },
-                                    singleLine = true,
-                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
-                                    cursorBrush = SolidColor(W_Langit),
-                                    modifier = Modifier.weight(1f).padding(vertical = 11.dp),
-                                    decorationBox = { dalam ->
-                                        if (balas.isEmpty()) {
-                                            Text(
-                                                "Balas status...",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = W_TeksKedua,
-                                            )
-                                        }
-                                        dalam()
-                                    },
-                                )
+                                if (emojiTerbuka) {
+                                    // Tanpa penyunting teks selama panel
+                                    // emoji terbuka: IME ikut turun dan
+                                    // panel mengisi tempatnya. Mengetuk
+                                    // teks menutup panel (papan ketik
+                                    // kembali).
+                                    Text(
+                                        balas.ifEmpty { "Balas status..." },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = if (balas.isEmpty()) W_TeksKedua else W_Teks,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                            .padding(vertical = 11.dp)
+                                            .clickable { emojiTerbuka = false; mintaKetik = true },
+                                    )
+                                } else {
+                                    BasicTextField(
+                                        value = balas,
+                                        onValueChange = { balas = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = W_Teks),
+                                        cursorBrush = SolidColor(W_Langit),
+                                        modifier = Modifier.weight(1f).padding(vertical = 11.dp)
+                                            .focusRequester(fokusKetik),
+                                        decorationBox = { dalam ->
+                                            if (balas.isEmpty()) {
+                                                Text(
+                                                    "Balas status...",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = W_TeksKedua,
+                                                )
+                                            }
+                                            dalam()
+                                        },
+                                    )
+                                }
                             }
                         }
                         Spacer(Modifier.width(6.dp))
@@ -1073,6 +1139,29 @@ internal fun StatusPenuh(
                         }
                     }
                 }
+
+                // Panel emoji di bawah bilah balas — MENGGANTIKAN papan
+                // ketik (papan ketik disembunyikan oleh LaunchedEffect di
+                // atas), bukan menumpuk di atasnya.
+                if (emojiTerbuka && !milikSaya) {
+                    Surface(
+                        color = W_Padat.copy(alpha = 0.78f),
+                        shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+                        border = BorderStroke(1.dp, W_KacaTepi),
+                        modifier = Modifier.padding(bottom = padBawah),
+                    ) {
+                        PanelEkspresi(
+                            stiker = emptyList(),
+                            onPilihStiker = {},
+                            onImporStiker = {},
+                            onBuatStiker = {},
+                            onEmoji = { balas += it },
+                            onGif = {},
+                            onHapus = { balas = balas.dropLast(1) },
+                            hanyaEmoji = true,
+                        )
+                    }
+                }
             }
         }
     }
@@ -1080,7 +1169,7 @@ internal fun StatusPenuh(
     // Lembar penonton: muncul dengan animasi geser dari bawah.
     if (penonton || geserPenonton < 1f) {
         Dialog(
-            onDismissRequest = { penonton = false; onTutupPenonton() },
+            onDismissRequest = { penonton = false },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
@@ -1091,7 +1180,7 @@ internal fun StatusPenuh(
                     .clickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
-                    ) { penonton = false; onTutupPenonton() },
+                    ) { penonton = false },
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 Surface(
@@ -1128,7 +1217,7 @@ internal fun StatusPenuh(
                                 color = W_Teks,
                                 modifier = Modifier.weight(1f),
                             )
-                            IconButton(onClick = { penonton = false; onTutupPenonton() }) {
+                            IconButton(onClick = { penonton = false }) {
                                 Icon(Icons.Filled.Close, "Tutup", tint = W_TeksKedua)
                             }
                         }

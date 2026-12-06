@@ -96,6 +96,9 @@ fun PanelEkspresi(
     onPilihGif: () -> Unit = {},
     // Nama berkas stiker yang ditandai favorit (pil "Favorit").
     favorit: Set<String> = emptySet(),
+    // Hanya tab emoji (dipakai bilah balas status): stiker & GIF tidak
+    // relevan di sana, jadi tab dan pencarian disembunyikan.
+    hanyaEmoji: Boolean = false,
 ) {
     val ctx = LocalContext.current
     val prefs = remember(ctx) { ctx.getSharedPreferences("emoji_terakhir", Context.MODE_PRIVATE) }
@@ -144,7 +147,9 @@ fun PanelEkspresi(
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(W_KacaTepi))
 
-        Row(
+        // Emoji-saja: baris pencarian & pil tab disembunyikan supaya
+        // tidak menawarkan stiker/GIF di bilah balas status.
+        if (!hanyaEmoji) Row(
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

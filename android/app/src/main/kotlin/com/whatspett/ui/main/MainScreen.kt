@@ -3500,7 +3500,8 @@ private fun KartuProfil(
     nomor: String,
     onTutup: () -> Unit,
     onPesan: () -> Unit,
-    onInfo: () -> Unit,
+    // Boleh null: pengirim di grup tidak punya layar Info kontak.
+    onInfo: (() -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     var fotoPenuh by remember { mutableStateOf(false) }
@@ -3552,9 +3553,11 @@ private fun KartuProfil(
                         AksiProfil("Pesan", Icons.AutoMirrored.Filled.Send, onPesan)
                         // WhatsApp memakai panggilan suara; di sini membuka dialer
                         // sistem dengan nomor kontak (tanpa VoIP, jujur apa adanya).
-                        AksiProfil("Telepon", Icons.Filled.Phone) {
-                            val bersih = nomor.filter { it.isDigit() || it == '+' }
-                            if (bersih.isNotBlank()) {
+                        // Disembunyikan bila nomornya tidak diketahui — tombol
+                        // yang tidak melakukan apa pun lebih membingungkan.
+                        if (nomor.any { it.isDigit() }) {
+                            AksiProfil("Telepon", Icons.Filled.Phone) {
+                                val bersih = nomor.filter { it.isDigit() || it == '+' }
                                 runCatching {
                                     ctx.startActivity(
                                         android.content.Intent(
@@ -3565,7 +3568,7 @@ private fun KartuProfil(
                                 }
                             }
                         }
-                        AksiProfil("Info", Icons.Filled.Info, onInfo)
+                        onInfo?.let { AksiProfil("Info", Icons.Filled.Info, it) }
                     }
                 }
             }
@@ -5557,6 +5560,7 @@ private fun Percakapan(
                                 },
                                 onUnduhMedia = { onUnduhMedia(jid, b.p.id) },
                                 sedangUnduh = k.unduhMedia.contains(b.p.id),
+                                onBukaChat = onBuka,
                                 onPilihPoll = { idx -> onPilihPoll(jid, b.p.id, idx) },
                                 namaJid = { namaJid[tanpaPerangkat(it)].orEmpty() },
                                 onKetukKutipan = { id ->
@@ -6752,6 +6756,9 @@ private fun Gelembung(
     balasJenis: String = "",
     onUnduhMedia: () -> Unit = {},
     sedangUnduh: Boolean = false,
+    // Membuka percakapan dengan JID ini (dipakai kartu profil pengirim
+    // di grup, supaya bisa langsung di-chat seperti di daftar chat).
+    onBukaChat: (String, String) -> Unit = { _, _ -> },
 ) {
     val g = LocalGelembung.current
     val sendiri = p.dariSaya
@@ -6802,6 +6809,10 @@ private fun Gelembung(
     // Getaran sekali saat geseran melewati ambang balas: tanda bahwa
     // melepas jari sekarang akan membalas pesan ini.
     var sudahGetar by remember(p.id) { mutableStateOf(false) }
+    // Kartu profil pengirim (grup): bentuknya sama dengan yang muncul
+    // saat avatar ditekan di daftar chat, jadi orangnya bisa langsung
+    // di-chat dari sini.
+    var profilBuka by remember(p.id) { mutableStateOf(false) }
     val haptik = LocalHapticFeedback.current
     // Sorotan sesaat setelah lompat dari kutipan: muncul langsung,
     // lalu memudar.
@@ -6841,9 +6852,11 @@ private fun Gelembung(
         !stiker && !tampilMedia && p.poll == null
 
     // Ekor di AWAL rentetan pesan masuk, ujungnya menunjuk ke avatar
-    // pengirim di kiri-atas. Media (foto/video/GIF) dan stiker tidak
-    // berekor: ekornya akan memotong pojok bingkainya.
-    val ekorIni = ekorRentetan && !tanpaGelembung && !tampilMedia
+    // pengirim di kiri-atas. Hanya stiker & video bulat yang tidak
+    // berekor karena keduanya memang tanpa gelembung. Foto/video/GIF
+    // ikut berekor: isinya diberi jarak `insetEkorDp() + 3 dp` dari
+    // tepi, jadi ekornya tidak memotong bingkainya.
+    val ekorIni = ekorRentetan && !tanpaGelembung
     val bentuk = remember(sendiri, ekorIni) {
         BentukGelembung(masuk = !sendiri, ekor = ekorIni)
     }
@@ -6914,6 +6927,7 @@ private fun Gelembung(
                     jid = p.pengirim,
                     ukuran = 30.dp,
                     foto = foto,
+                    onClick = { profilBuka = true },
                 )
             } else {
                 Spacer(Modifier.width(30.dp))
@@ -7185,6 +7199,33 @@ private fun Gelembung(
                         }
                     }
                 }
+            }
+
+            // Kartu profil pengirim grup: bentuknya sama dengan yang
+            // muncul saat avatar di daftar chat ditekan (foto besar,
+            // nomor, tombol Pesan/Telepon), jadi orangnya bisa langsung
+            // di-chat dari percakapan.
+            if (profilBuka) {
+                KartuProfil(
+                    nama = p.nama.ifEmpty { nomorRapi(p.pengirim) },
+                    jid = p.pengirim,
+                    foto = foto,
+                    tentang = "",
+                    // Nomor hanya ditampilkan bila memang diketahui;
+                    // JID @lid tidak diubah jadi angka palsu.
+                    nomor = if (p.nomorPengirim.isNotEmpty()) {
+                        nomorIndah(p.nomorPengirim)
+                    } else if (p.pengirim.endsWith("@s.whatsapp.net")) {
+                        nomorIndah(p.pengirim)
+                    } else {
+                        ""
+                    },
+                    onTutup = { profilBuka = false },
+                    onPesan = {
+                        profilBuka = false
+                        onBukaChat(p.pengirim, p.nama.ifEmpty { nomorRapi(p.pengirim) })
+                    },
+                )
             }
         }
     }
@@ -8392,10 +8433,11 @@ private fun GambarMedia(
  * Bingkai media: foto, video, video bulat (ptv), dan GIF digambar
  * sebagai media yang benar-benar tampil — bukan baris teks.
  *
- * Ukurannya mengikuti WhatsApp: bingkai dimuat dalam kotak maksimum
- * dengan rasio dipertahankan, lalu keterangan dibungkus selebar
- * bingkai yang BENAR-BENAR tergambar. Itulah yang mencegah
- * gelembung melebar melewati gambar dan menyisakan kolom kosong.
+ * Ukurannya TETAP (kotak persegi 250 dp) lalu medianya dipangkas
+ * tengah lewat [ContentScale.Crop]. Media yang rasionya bukan 4:4
+ * tampil terpotong di gelembung; versi utuhnya dibuka dengan menekan
+ * bingkai. Ukuran tetap juga menahan keterangan agar tidak membungkus
+ * menjadi kolom panjang ke bawah.
  *
  * ponytail: ptv/gif diputar di tempat dengan satu MediaPlayer per
  * gelembung yang terlihat; jadikan satu pemutar bersama kalau daftar
@@ -8419,13 +8461,9 @@ private fun BingkaiMedia(
         }
     }
     val b = poster
-    // Foto potret yang sangat tinggi dulu menghasilkan bingkai SEMPIT
-    // (mis. 135 dp) sehingga keterangannya membungkus menjadi kolom
-    // panjang ke bawah — "chat bertumpuk". WhatsApp memakai kotak
-    // maksimum dengan pangkas-tengah; itu juga di sini.
-    val mentah = if (ptv) 214.dp to 214.dp
-    else ukuranMedia(b?.width ?: 0, b?.height ?: 0, 250.dp, 300.dp)
-    val (lebar, tinggi) = if (!ptv && mentah.first < 200.dp) 250.dp to 300.dp else mentah
+    // Ukuran tetap: foto/video/GIF memakai kotak persegi yang sama,
+    // lalu dipangkas tengah (ContentScale.Crop).
+    val (lebar, tinggi) = if (ptv) 214.dp to 214.dp else 250.dp to 250.dp
 
     // Lapisan isi bingkai: medianya + lencana yang menempel di atasnya.
     val isi: @Composable BoxScope.() -> Unit = {
@@ -8853,14 +8891,6 @@ private class TexturePotong(context: Context) : TextureView(context) {
             }
         )
     }
-}
-
-/** Ukuran bingkai media: rasio dipertahankan, muat dalam kotak maksimum. */
-private fun ukuranMedia(l: Int, t: Int, maksL: Dp, maksT: Dp): Pair<Dp, Dp> {
-    if (l <= 0 || t <= 0) return maksL to maksT
-    val rasio = l.toFloat() / t.toFloat()
-    return if (maksL.value / rasio <= maksT.value) maksL to (maksL.value / rasio).dp
-    else (maksT.value * rasio).dp to maksT
 }
 
 /** Bingkai pertama sebuah video, untuk dipakai sebagai poster. */
