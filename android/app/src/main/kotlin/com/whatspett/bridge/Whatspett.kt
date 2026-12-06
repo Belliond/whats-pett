@@ -80,6 +80,10 @@ data class Pesan(
     val id: String = "",
     val pengirim: String = "",
     val nama: String = "",
+    // Nomor pengirim hanya diisi Go saat namanya masih push name
+    // (orangnya tidak ada di buku telepon); ditampilkan di kanan nama
+    // gelembung grup seperti WhatsApp.
+    val nomorPengirim: String = "",
     val dariSaya: Boolean = false,
     val waktu: Long = 0,
     val jenis: String = "teks",

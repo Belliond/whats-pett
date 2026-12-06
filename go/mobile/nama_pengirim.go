@@ -78,7 +78,7 @@ func jidOrang(jid string) bool {
 // bisa menang atas baris nomor telepon yang berisi nama buku
 // telepon — persis bug yang membuat gelembung grup menampilkan
 // "Budi S." padahal buku alamat berisi "Budi Santoso".
-func (s *Store) petaNamaOrang(peta map[string]string, pakaiNamaWA bool) map[string]string {
+func (s *Store) petaNamaOrang(peta map[string]string, pakaiNamaWA bool) (map[string]string, map[string]int) {
 	kunciOrang := func(jid string) string {
 		k := kunciKontak(jid)
 		if pn, ada := peta[k]; ada {
@@ -93,7 +93,7 @@ func (s *Store) petaNamaOrang(peta map[string]string, pakaiNamaWA bool) map[stri
 		       coalesce(nama_hp, ''), kustom
 		  from kontak`)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	defer rows.Close()
 
@@ -106,7 +106,7 @@ func (s *Store) petaNamaOrang(peta map[string]string, pakaiNamaWA bool) map[stri
 		var jid, nama, namaWA, namaHP string
 		var kustom int
 		if err := rows.Scan(&jid, &nama, &namaWA, &namaHP, &kustom); err != nil {
-			return nil
+			return nil, nil
 		}
 		n, pangkat := namaTerkuat(nama, namaWA, namaHP, kustom == 1, pakaiNamaWA)
 		if n == "" {
@@ -124,10 +124,12 @@ func (s *Store) petaNamaOrang(peta map[string]string, pakaiNamaWA bool) map[stri
 	}
 
 	out := make(map[string]string, len(perOrang))
+	pangkat := make(map[string]int, len(perOrang))
 	for k, v := range perOrang {
 		out[k] = v.nama
+		pangkat[k] = v.pangkat
 	}
-	return out
+	return out, pangkat
 }
 
 // segarkanNamaChatDaftar mengganti judul percakapan pada daftar chat
@@ -153,7 +155,7 @@ func (s *Store) segarkanNamaChatDaftar(cs []Chat) []Chat {
 		return cs
 	}
 	peta := s.petaPasangan()
-	nama := s.petaNamaOrang(peta, false)
+	nama, _ := s.petaNamaOrang(peta, false)
 	for i := range cs {
 		if cs[i].NamaKustom != "" || !jidOrang(cs[i].JID) {
 			continue
@@ -191,17 +193,24 @@ func (s *Store) segarkanNamaPengirim(ps []Pesan) []Pesan {
 		return ps
 	}
 	peta := s.petaPasangan()
-	nama := s.petaNamaOrang(peta, true)
-	if len(nama) == 0 {
-		return ps
-	}
+	nama, pangkat := s.petaNamaOrang(peta, true)
 	for i := range ps {
 		if ps[i].DariSaya || ps[i].Pengirim == "" {
 			continue
 		}
-		k := kunciKontak(ps[i].Pengirim)
-		if pn, ada := peta[k]; ada {
+		kunci := kunciKontak(ps[i].Pengirim)
+		k := kunci
+		if pn, ada := peta[kunci]; ada {
 			k = pn
+		}
+		// Orang yang belum ada di buku telepon tetap dikenali lewat
+		// nomornya; UI menaruhnya di kanan nama (khusus grup).
+		if pangkat[k] < 2 {
+			if pn, ada := peta[kunci]; ada && strings.HasSuffix(pn, "@"+serverPN) {
+				ps[i].NomorPengirim = penggunaJID(pn)
+			} else if strings.HasSuffix(ps[i].Pengirim, "@"+serverPN) {
+				ps[i].NomorPengirim = penggunaJID(ps[i].Pengirim)
+			}
 		}
 		n, ada := nama[k]
 		if !ada || n == "" || n == ps[i].Nama {

@@ -3468,28 +3468,28 @@ private fun BarisChat(
             }
         }
 
-        // Kartu profil dari avatar (1:1) — berjangkar di barisnya,
+        // Kartu profil dari avatar (1:1) — dialog di tengah layar,
         // seperti WhatsApp; tidak langsung membuka percakapan.
         if (profilBuka) {
-            MenuTema(expanded = true, onDismissRequest = { profilBuka = false }) {
-                KartuProfil(
-                    nama = judul,
-                    jid = c.jid,
-                    foto = foto,
-                    tentang = c.tentang,
-                    // Nomor hanya untuk 1:1 (bukan grup).
-                    nomor = nomorRapi(c.jid),
-                    onPesan = { profilBuka = false; onBuka(c.jid, judul) },
-                    onInfo = { profilBuka = false; onInfo(c) },
-                )
-            }
+            KartuProfil(
+                nama = judul,
+                jid = c.jid,
+                foto = foto,
+                tentang = c.tentang,
+                // Nomor hanya untuk 1:1 (bukan grup).
+                nomor = nomorRapi(c.jid),
+                onTutup = { profilBuka = false },
+                onPesan = { profilBuka = false; onBuka(c.jid, judul) },
+                onInfo = { profilBuka = false; onInfo(c) },
+            )
         }
         }
 }
 
 /**
  * Isi kartu profil yang muncul saat avatar diketuk di daftar chat:
- * foto besar, nama, nomor/tentang, lalu tombol Pesan / Telepon / Info.
+ * foto besar di tengah (bisa diketuk untuk layar penuh), nama,
+ * nomor/tentang, lalu tombol Pesan / Telepon / Info.
  */
 @Composable
 private fun KartuProfil(
@@ -3498,46 +3498,94 @@ private fun KartuProfil(
     foto: String,
     tentang: String,
     nomor: String,
+    onTutup: () -> Unit,
     onPesan: () -> Unit,
     onInfo: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Avatar(nama = nama, jid = jid, ukuran = 64.dp, foto = foto)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            nama,
-            style = MaterialTheme.typography.titleMedium,
-            color = W_Teks,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            tentang.ifBlank { nomor },
-            style = MaterialTheme.typography.bodySmall,
-            color = W_TeksKedua,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AksiProfil("Pesan", Icons.AutoMirrored.Filled.Send, onPesan)
-            // WhatsApp memakai panggilan suara; di sini membuka dialer
-            // sistem dengan nomor kontak (tanpa VoIP, jujur apa adanya).
-            AksiProfil("Telepon", Icons.Filled.Phone) {
-                val bersih = nomor.filter { it.isDigit() || it == '+' }
-                if (bersih.isNotBlank()) {
-                    runCatching {
-                        ctx.startActivity(
-                            android.content.Intent(
-                                android.content.Intent.ACTION_DIAL,
-                                android.net.Uri.parse("tel:$bersih"),
-                            ),
-                        )
+    var fotoPenuh by remember { mutableStateOf(false) }
+
+    Dialog(
+        onDismissRequest = onTutup,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            Modifier.fillMaxSize().padding(28.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                color = W_PadatNaik,
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, W_KacaTepi),
+                shadowElevation = 0.dp,
+            ) {
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Avatar(
+                        nama = nama,
+                        jid = jid,
+                        ukuran = 112.dp,
+                        foto = foto,
+                        onClick = if (foto.isNotEmpty()) ({ fotoPenuh = true }) else null,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        nama,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = W_Teks,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        tentang.ifBlank { nomor },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = W_TeksKedua,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AksiProfil("Pesan", Icons.AutoMirrored.Filled.Send, onPesan)
+                        // WhatsApp memakai panggilan suara; di sini membuka dialer
+                        // sistem dengan nomor kontak (tanpa VoIP, jujur apa adanya).
+                        AksiProfil("Telepon", Icons.Filled.Phone) {
+                            val bersih = nomor.filter { it.isDigit() || it == '+' }
+                            if (bersih.isNotBlank()) {
+                                runCatching {
+                                    ctx.startActivity(
+                                        android.content.Intent(
+                                            android.content.Intent.ACTION_DIAL,
+                                            android.net.Uri.parse("tel:$bersih"),
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                        AksiProfil("Info", Icons.Filled.Info, onInfo)
                     }
                 }
             }
-            AksiProfil("Info", Icons.Filled.Info, onInfo)
+        }
+    }
+
+    if (fotoPenuh) {
+        Dialog(
+            onDismissRequest = { fotoPenuh = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                GambarZoom(foto) { fotoPenuh = false }
+                IconButton(
+                    onClick = { fotoPenuh = false },
+                    modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Tutup", tint = Color.White)
+                }
+            }
         }
     }
 }
@@ -6924,17 +6972,50 @@ private fun Gelembung(
                     )
                 ) {
         if (grup && tampilkanNama && p.nama.isNotEmpty() && !stiker) {
-                        Text(
-                            p.nama,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = when {
-                                sendiri -> W_LangitTua
-                                grup -> warnaNama(p.pengirim)
-                                else -> W_Langit
-                            },
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        val namaTeks: @Composable () -> Unit = {
+                            Text(
+                                // "~" menandai nama pilihan pemilik akun
+                                // (push name), bukan nama kontak — sama
+                                // dengan WhatsApp.
+                                if (p.nomorPengirim.isEmpty()) p.nama else "~ ${p.nama}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = when {
+                                    sendiri -> W_LangitTua
+                                    grup -> warnaNama(p.pengirim)
+                                    else -> W_Langit
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        val nomorTeks: @Composable () -> Unit = {
+                            if (p.nomorPengirim.isNotEmpty()) Text(
+                                nomorIndah(p.nomorPengirim),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (sendiri) g.metaKeluar else g.metaMasuk,
+                                maxLines = 1,
+                            )
+                        }
+                        // Nomor hanya muncul untuk pengirim yang belum ada
+                        // di buku telepon. Pada media baris nama dibuat
+                        // selebar bingkai supaya nomornya menempel di tepi
+                        // kanan, seperti WhatsApp.
+                        if (tampilMedia && p.nomorPengirim.isNotEmpty()) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.weight(1f)) { namaTeks() }
+                                Spacer(Modifier.width(6.dp))
+                                nomorTeks()
+                            }
+                        } else {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                namaTeks()
+                                Spacer(Modifier.width(6.dp))
+                                nomorTeks()
+                            }
+                        }
                     }
 
                     if (p.diteruskan) {

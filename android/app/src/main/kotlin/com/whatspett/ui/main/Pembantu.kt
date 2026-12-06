@@ -60,7 +60,11 @@ internal fun Avatar(
     // Kalau berkasnya hilang atau rusak, siluet tetap tampil —
     // avatar tidak boleh jadi kotak kosong.
     val bmp by produceState<ImageBitmap?>(initialValue = null, foto) {
-        value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) { muatGambar(foto, 200) }
+        value = if (foto.isEmpty()) null else withContext(Dispatchers.IO) {
+            // Avatar besar (kartu profil) butuh piksel lebih banyak
+            // daripada daftar chat; 200 px tetap jadi batas bawah.
+            muatGambar(foto, maxOf(200, (ukuran.value * 3).toInt()))
+        }
     }
 
     Box(

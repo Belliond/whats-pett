@@ -216,3 +216,74 @@ func TestNamaPengirimTanpaKontakTetap(t *testing.T) {
 		t.Fatalf("nama lama harus dipertahankan: %+v", ps)
 	}
 }
+
+// Nomor pengirim hanya diisi saat nama yang tampil masih push name:
+// orangnya belum ada di buku telepon. Nomor diambil dari pasangan
+// LID↔nomor karena pengirim grup datang sebagai LID.
+func TestNomorPengirimSaatBukanKontak(t *testing.T) {
+	st := storeUji(t)
+
+	if err := st.simpanPasanganLID(
+		"10000000000005@lid", "6281000000001@s.whatsapp.net", "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	pesanUji(t, st, "120363000000000001@g.us", "m1", "halo", 1, false)
+	if _, err := st.db.Exec(
+		`update pesan set pengirim = ?, pengirim_nama = ? where id = ?`,
+		"10000000000005@lid", "dp149", "m1"); err != nil {
+		t.Fatalf("update pesan: %v", err)
+	}
+
+	ps, _ := st.ambilPesan("120363000000000001@g.us", 10)
+	ps = st.segarkanNamaPengirim(ps)
+	if len(ps) != 1 {
+		t.Fatalf("harus 1 pesan, dapat %d", len(ps))
+	}
+	if ps[0].Nama != "dp149" {
+		t.Fatalf("nama push harus dipertahankan, dapat %q", ps[0].Nama)
+	}
+	if ps[0].NomorPengirim != "6281000000001" {
+		t.Fatalf("nomor LID harus diterjemahkan, dapat %q", ps[0].NomorPengirim)
+	}
+}
+
+// Kalau orangnya ada di buku telepon, nomornya tidak perlu ditampilkan.
+func TestNomorPengirimKosongSaatKontak(t *testing.T) {
+	st := storeUji(t)
+
+	if err := st.simpanNamaBukuTelepon(
+		"6281000000001@s.whatsapp.net", "Budi Santoso"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon: %v", err)
+	}
+	pesanUji(t, st, "120363000000000001@g.us", "m1", "halo", 1, false)
+	if _, err := st.db.Exec(
+		`update pesan set pengirim = ?, pengirim_nama = ? where id = ?`,
+		"6281000000001@s.whatsapp.net", "Budi S.", "m1"); err != nil {
+		t.Fatalf("update pesan: %v", err)
+	}
+
+	ps, _ := st.ambilPesan("120363000000000001@g.us", 10)
+	ps = st.segarkanNamaPengirim(ps)
+	if len(ps) != 1 || ps[0].NomorPengirim != "" {
+		t.Fatalf("nomor tidak boleh tampil untuk kontak: %+v", ps)
+	}
+}
+
+// Pengirim yang sudah berupa nomor telepon (bukan LID) tetap dapat
+// nomornya walau tidak ada di buku telepon dan belum punya pasangan.
+func TestNomorPengirimDariJIDNomor(t *testing.T) {
+	st := storeUji(t)
+
+	pesanUji(t, st, "120363000000000001@g.us", "m1", "halo", 1, false)
+	if _, err := st.db.Exec(
+		`update pesan set pengirim = ?, pengirim_nama = ? where id = ?`,
+		"6281999999999@s.whatsapp.net", "Orang", "m1"); err != nil {
+		t.Fatalf("update pesan: %v", err)
+	}
+
+	ps, _ := st.ambilPesan("120363000000000001@g.us", 10)
+	ps = st.segarkanNamaPengirim(ps)
+	if len(ps) != 1 || ps[0].NomorPengirim != "6281999999999" {
+		t.Fatalf("nomor dari JID harus diisi: %+v", ps)
+	}
+}

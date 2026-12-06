@@ -55,6 +55,10 @@ type Pesan struct {
 	ID            string `json:"id"`
 	Pengirim      string `json:"pengirim"`
 	Nama          string `json:"nama"`
+	// NomorPengirim diisi HANYA saat nama pengirim masih push name
+	// (orangnya tidak ada di buku telepon). UI menampilkannya di kanan
+	// baris nama gelembung grup, seperti WhatsApp.
+	NomorPengirim string `json:"nomorPengirim,omitempty"`
 	DariSaya      bool   `json:"dariSaya"`
 	Waktu         int64  `json:"waktu"`
 	Jenis         string `json:"jenis"`
