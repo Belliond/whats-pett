@@ -49,6 +49,15 @@ wa-session.json
 design/
 pratinjau/
 alat/uji_gambar.jpg
+# Tangkapan layar / rekaman / dump di akar repo. Sengaja hanya di akar
+# (pola diawali "/"): gambar di android/app/src/main/res tetap bisa
+# ditambahkan seperti biasa.
+/*.png
+/*.jpg
+/*.jpeg
+/*.mp4
+*.hprof
+.idea/
 
 # Python
 __pycache__/

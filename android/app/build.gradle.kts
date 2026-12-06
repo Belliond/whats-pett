@@ -28,17 +28,23 @@ val versiGit: Pair<Int, String> = run {
 // Kata sandi keystore TIDAK ditulis di repo publik. Isi di
 // android/local.properties (whatspett.storePassword=... dan
 // whatspett.keyPassword=...) atau variabel lingkungan
-// WHATSPETT_STOREPASSWORD / WHATSPETT_KEYPASSWORD. Nilai bawaan
-// dipertahankan supaya build di mesin pemilik tetap jalan tanpa
-// konfigurasi tambahan (berkas keystore-nya sendiri tidak ikut repo).
+// WHATSPETT_STOREPASSWORD / WHATSPETT_KEYPASSWORD.
+//
+// Dulu ada nilai bawaan "whatspett" yang ter-hardcode di sini: kata
+// sandi keystore yang ikut publik. Sekarang tidak ada bawaan — kalau
+// keystore ada tapi kata sandinya tidak diisi, build berhenti dengan
+// pesan yang jelas alih-alih diam-diam memakai sandi yang bocor.
 val propertiLokal = Properties().apply {
   val f = rootProject.file("local.properties")
   if (f.exists()) f.inputStream().use { load(it) }
 }
-fun rahasiaBuild(nama: String, bawaan: String): String =
+fun rahasiaBuild(nama: String): String =
   System.getenv("WHATSPETT_${nama.uppercase()}")
     ?: propertiLokal.getProperty("whatspett.$nama")
-    ?: bawaan
+    ?: error(
+      "Kata sandi keystore belum diisi: tulis whatspett.$nama di " +
+        "android/local.properties atau set WHATSPETT_${nama.uppercase()}."
+    )
 
 android {
   namespace = "com.whatspett"
@@ -53,12 +59,18 @@ android {
 
   // Kunci rilis WhatsPett. Ini aplikasi pribadi; tanpa kunci ini
   // APK rilis tidak bisa dipasang sama sekali.
-  signingConfigs {
-    create("rilis") {
-      storeFile = file("whatspett.keystore")
-      storePassword = rahasiaBuild("storePassword", "whatspett")
-      keyAlias = "whatspett"
-      keyPassword = rahasiaBuild("keyPassword", "whatspett")
+  //
+  // Blok ini hanya dibuat kalau berkas keystore-nya ada, supaya mesin
+  // yang tidak punya keystore (mis. CI yang cuma menjalankan tes
+  // debug) tidak perlu kata sandi sama sekali.
+  if (file("whatspett.keystore").exists()) {
+    signingConfigs {
+      create("rilis") {
+        storeFile = file("whatspett.keystore")
+        storePassword = rahasiaBuild("storePassword")
+        keyAlias = "whatspett"
+        keyPassword = rahasiaBuild("keyPassword")
+      }
     }
   }
 
@@ -68,7 +80,7 @@ android {
       // proguard-rules.pro); yang menyusut hanya pustaka pendukung.
       isMinifyEnabled = true
       isShrinkResources = true
-      signingConfig = signingConfigs.getByName("rilis")
+      signingConfig = signingConfigs.findByName("rilis")
       // Hanya arm64: itu arsitektur hampir semua HP sekarang,
       // dan inilah yang membuat APK rilis jauh lebih kecil.
       ndk { abiFilters.add("arm64-v8a") }

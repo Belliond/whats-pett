@@ -978,6 +978,7 @@ private fun Beranda(
     var tokenServer by remember { mutableStateOf("") }
     var daftarCadangan by remember { mutableStateOf<List<CadanganInfo>>(emptyList()) }
     var pulihkanNama by remember { mutableStateOf<String?>(null) }
+    val skopSimpan = rememberCoroutineScope()
     fun aturBlokirTangkap(on: Boolean) {
         prefAman.edit().putBoolean("blokir_tangkapan", on).apply()
         val jendela = (ctxAman as? android.app.Activity)?.window
@@ -1088,14 +1089,17 @@ private fun Beranda(
             }
 
             if (dialogSimpan) {
-                // Dihitung sekali saat dialog dibuka, bukan tiap recompose.
-                val ukuran = remember {
-                    listOf(
-                        "Basis data" to File(ctxAman.filesDir, "whatspett.db").length(),
-                        "Media" to ukuranFolder(File(ctxAman.filesDir, "media")),
-                        "Cadangan" to ukuranFolder(File(ctxAman.filesDir, "cadangan")),
-                        "Cache" to ukuranFolder(ctxAman.cacheDir),
-                    )
+                // Dihitung sekali saat dialog dibuka, di luar main thread:
+                // walkTopDown() ke folder media menyusuri ribuan berkas.
+                val ukuran by produceState<List<Pair<String, Long>>?>(null) {
+                    value = withContext(Dispatchers.IO) {
+                        listOf(
+                            "Basis data" to File(ctxAman.filesDir, "whatspett.db").length(),
+                            "Media" to ukuranFolder(File(ctxAman.filesDir, "media")),
+                            "Cadangan" to ukuranFolder(File(ctxAman.filesDir, "cadangan")),
+                            "Cache" to ukuranFolder(ctxAman.cacheDir),
+                        )
+                    }
                 }
                 LaunchedEffect(Unit) { daftarCadangan = Whatspett.daftarCadangan() }
                 AlertDialog(
@@ -1103,7 +1107,10 @@ private fun Beranda(
                     title = { Text("Penyimpanan") },
                     text = {
                         Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
-                            ukuran.forEach { (label, b) ->
+                            if (ukuran == null) {
+                                Text("Menghitung…", style = MaterialTheme.typography.bodySmall, color = W_TeksKedua)
+                            }
+                            ukuran.orEmpty().forEach { (label, b) ->
                                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                                     Text(label, modifier = Modifier.weight(1f))
                                     Text(ukuranTeks(b), color = W_TeksKedua)
@@ -1146,8 +1153,14 @@ private fun Beranda(
                     },
                     confirmButton = {
                         TextButton(onClick = {
-                            ctxAman.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
                             dialogSimpan = false
+                            // Hapus rekursif cache bisa makan waktu; jangan di main thread.
+                            skopSimpan.launch {
+                                withContext(Dispatchers.IO) {
+                                    ctxAman.cacheDir.listFiles()?.forEach { it.deleteRecursively() }
+                                }
+                                Toast.makeText(ctxAman, "Cache dihapus", Toast.LENGTH_SHORT).show()
+                            }
                         }) { Text("Hapus cache") }
                     },
                     dismissButton = {
@@ -9417,20 +9430,33 @@ private fun MediaPenuh(
 
     // Bagikan: berkas media ada di penyimpanan privat app, sedangkan
     // FileProvider hanya membuka cache. Jadi salin dulu ke cache, baru
-    // dibagikan — tidak perlu izin penyimpanan sama sekali.
+    // dibagikan — tidak perlu izin penyimpanan sama sekali. Salinan
+    // bisa berukuran ratusan MB, jadi tidak boleh di main thread.
     fun bagikan() {
-        runCatching {
-            val salin = File(ctxP.cacheDir, "bagi_${System.currentTimeMillis()}_$nama")
-            File(p.mediaBerkas).copyTo(salin, overwrite = true)
-            val uri = FileProvider.getUriForFile(ctxP, ctxP.packageName + ".fileprovider", salin)
-            val niat = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                type = mime
-                putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        skopP.launch {
+            val salin = withContext(Dispatchers.IO) {
+                runCatching {
+                    File(ctxP.cacheDir, "bagi_${System.currentTimeMillis()}_$nama").apply {
+                        File(p.mediaBerkas).copyTo(this, overwrite = true)
+                    }
+                }.getOrNull()
             }
-            ctxP.startActivity(android.content.Intent.createChooser(niat, "Bagikan"))
-        }.onFailure {
-            android.widget.Toast.makeText(ctxP, "Gagal membagikan berkas", android.widget.Toast.LENGTH_SHORT).show()
+            if (salin == null) {
+                android.widget.Toast.makeText(ctxP, "Gagal membagikan berkas", android.widget.Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val tampil = runCatching {
+                val uri = FileProvider.getUriForFile(ctxP, ctxP.packageName + ".fileprovider", salin)
+                val niat = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = mime
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                ctxP.startActivity(android.content.Intent.createChooser(niat, "Bagikan"))
+            }.isSuccess
+            if (!tampil) {
+                android.widget.Toast.makeText(ctxP, "Gagal membagikan berkas", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
     }
 

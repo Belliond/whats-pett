@@ -8,10 +8,22 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.theme.TersimpanTampilan
 import com.whatspett.ui.theme.WhatsPettTheme
@@ -19,18 +31,30 @@ import com.whatspett.ui.theme.WhatsPettTheme
 class MainActivity : ComponentActivity() {
   private val prefKeamanan by lazy { getSharedPreferences("keamanan", MODE_PRIVATE) }
 
-  /** Sudah lolos kunci aplikasi pada proses ini? */
-  private var terbuka = false
+  /**
+   * Sudah lolos kunci aplikasi pada proses ini? Nilai ini menggerbang
+   * UI: selama false, isi percakapan tidak pernah digambar.
+   */
+  private val terbuka = mutableStateOf(false)
 
   /** Sedang menampilkan layar konfirmasi PIN/pola perangkat. */
   private var meminta = false
+
+  /**
+   * Konfirmasi perlu dimunculkan sendiri begitu layar aktif? Diisi
+   * sekali saat proses mulai dan setiap kali aplikasi ditinggalkan,
+   * lalu dikosongkan setelah dimunculkan — supaya "Batal" tidak
+   * memicu prompt berulang tanpa henti.
+   */
+  private var perluKonfirmasi = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
 
     // Kalau kunci aplikasi aktif, layar harus dikonfirmasi dulu
     // sebelum isi percakapan terlihat.
-    terbuka = !prefKeamanan.getBoolean("kunci_aplikasi", false)
+    terbuka.value = !prefKeamanan.getBoolean("kunci_aplikasi", false)
+    perluKonfirmasi = !terbuka.value
 
     // Izin notifikasi (Android 13+). Ditolak pun aplikasi tetap
     // jalan; hanya pemberitahuan pesan baru yang tidak muncul.
@@ -68,8 +92,10 @@ class MainActivity : ComponentActivity() {
       WhatsPettTheme {
         // Ikon bilah sistem harus gelap di tema terang dan terang di
         // tema gelap; dijalankan ulang setiap kali tema berubah.
-        androidx.compose.runtime.SideEffect { terapkanBilah() }
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { MainNavigation() }
+        SideEffect { terapkanBilah() }
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+          if (terbuka.value) MainNavigation() else LayarTerkunci(buka = ::mintaKonfirmasi)
+        }
       }
     }
   }
@@ -97,11 +123,26 @@ class MainActivity : ComponentActivity() {
    */
   override fun onResume() {
     super.onResume()
-    if (terbuka || meminta) return
+    if (terbuka.value || meminta) return
     if (!prefKeamanan.getBoolean("kunci_aplikasi", false)) {
-      terbuka = true
+      terbuka.value = true
       return
     }
+    // Dimunculkan sendiri cuma sekali per "kunci". Setelah pengguna
+    // membatalkan, layar terkunci tinggal menampilkan tombol "Buka";
+    // dulu onResume memunculkannya lagi tanpa henti.
+    if (perluKonfirmasi) {
+      perluKonfirmasi = false
+      mintaKonfirmasi()
+    }
+  }
+
+  /**
+   * Memunculkan konfirmasi PIN/pola perangkat bawaan Android. Tidak
+   * dijaga oleh [meminta] supaya tombol "Buka" tetap bekerja kalau
+   * hasil konfirmasi sebelumnya tidak pernah sampai.
+   */
+  private fun mintaKonfirmasi() {
     val km = getSystemService(KEYGUARD_SERVICE) as? android.app.KeyguardManager
     val niat = if (km?.isDeviceSecure == true) {
       km.createConfirmDeviceCredentialIntent("WhatsPett terkunci", "Konfirmasi untuk membuka")
@@ -110,7 +151,7 @@ class MainActivity : ComponentActivity() {
     }
     if (niat == null) {
       // Tidak ada kunci layar: jangan biarkan pengguna terkunci.
-      terbuka = true
+      terbuka.value = true
       return
     }
     meminta = true
@@ -123,8 +164,8 @@ class MainActivity : ComponentActivity() {
     super.onActivityResult(requestCode, resultCode, data)
     if (requestCode == 771) {
       meminta = false
-      // Batal = tetap terkunci; onResume akan menawarkan lagi.
-      if (resultCode == RESULT_OK) terbuka = true
+      perluKonfirmasi = false
+      if (resultCode == RESULT_OK) terbuka.value = true
     }
   }
 
@@ -135,7 +176,10 @@ class MainActivity : ComponentActivity() {
    */
   override fun onStop() {
     super.onStop()
-    if (prefKeamanan.getBoolean("kunci_aplikasi", false)) terbuka = false
+    if (prefKeamanan.getBoolean("kunci_aplikasi", false)) {
+      terbuka.value = false
+      perluKonfirmasi = true
+    }
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -149,5 +193,23 @@ class MainActivity : ComponentActivity() {
     val chat = intent?.getStringExtra(Notifikasi.EKSTRA_CHAT) ?: return
     val nama = intent.getStringExtra(Notifikasi.EKSTRA_NAMA).orEmpty()
     com.whatspett.bridge.Whatspett.mintaBukaChat(chat, nama)
+  }
+}
+
+/**
+ * Layar ganti selama kunci aplikasi belum dilewati: tidak ada bagian
+ * percakapan yang digambar, hanya tombol untuk memunculkan konfirmasi
+ * PIN/pola perangkat.
+ */
+@Composable
+private fun LayarTerkunci(buka: () -> Unit) {
+  Column(
+    modifier = Modifier.fillMaxSize().padding(32.dp),
+    verticalArrangement = Arrangement.Center,
+    horizontalAlignment = Alignment.CenterHorizontally,
+  ) {
+    Text(text = "WhatsPett terkunci", style = MaterialTheme.typography.titleMedium)
+    Spacer(Modifier.height(16.dp))
+    Button(onClick = buka) { Text("Buka") }
   }
 }

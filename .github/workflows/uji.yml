@@ -2,6 +2,12 @@
 # (whatspett.aar tidak ikut repo, jadi dibangun dulu di job Android).
 name: Uji
 
+# Hak minimal: hanya baca isi repo. Tanpa ini, GITHUB_TOKEN bawaan
+# bisa punya hak tulis dan workflow pihak ketiga yang disusupi bisa
+# mengubah repo.
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]

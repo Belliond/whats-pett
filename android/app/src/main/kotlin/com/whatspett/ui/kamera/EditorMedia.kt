@@ -184,11 +184,17 @@ internal fun LayarPratinjau(
 
     fun putar() {
         val b = bitmap ?: return
-        bitmap = Bitmap.createBitmap(
-            b, 0, 0, b.width, b.height,
-            Matrix().apply { postRotate(90f) },
-            true,
-        )
+        // Memutar bitmap bisa memakan ratusan MB (8000 px ~ 190 MB
+        // ARGB_8888); dulu dijalankan di main thread sampai ANR/OOM.
+        skop.launch {
+        val diputar = withContext(Dispatchers.Default) {
+            Bitmap.createBitmap(
+                b, 0, 0, b.width, b.height,
+                Matrix().apply { postRotate(90f) },
+                true,
+            )
+        }
+        bitmap = diputar
         // Koordinat ternormalisasi ikut diputar 90° searah jarum jam supaya
         // coretan/teks/stiker tetap menempel pada objek yang sama.
         goresan.forEach { g ->
@@ -199,6 +205,7 @@ internal fun LayarPratinjau(
         lapisTeks.forEach { t -> val x = t.x; val y = t.y; t.x = 1f - y; t.y = x }
         lapisStiker.forEach { s -> val x = s.x; val y = s.y; s.x = 1f - y; s.y = x }
         ulangPandangan()
+        }
     }
 
     fun potong(x0: Float, y0: Float, x1: Float, y1: Float) {
@@ -213,7 +220,11 @@ internal fun LayarPratinjau(
             info = "Area potong terlalu kecil"
             return
         }
-        bitmap = Bitmap.createBitmap(b, kiri, atas, lebar, tinggi)
+        // Pemotongan bitmap juga berat; dibuat di luar main thread.
+        skop.launch {
+        bitmap = withContext(Dispatchers.Default) {
+            Bitmap.createBitmap(b, kiri, atas, lebar, tinggi)
+        }
         fun nx(x: Float) = ((x * b.width - kiri) / lebar).coerceIn(0f, 1f)
         fun ny(y: Float) = ((y * b.height - atas) / tinggi).coerceIn(0f, 1f)
         goresan.forEach { g ->
@@ -224,6 +235,7 @@ internal fun LayarPratinjau(
         lapisTeks.forEach { it.x = nx(it.x); it.y = ny(it.y) }
         lapisStiker.forEach { it.x = nx(it.x); it.y = ny(it.y) }
         ulangPandangan()
+        }
     }
 
     // Potong persis bagian yang sedang terlihat (setelah zoom/geser).
