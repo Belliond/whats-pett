@@ -2491,10 +2491,11 @@ object Whatspett : Listener {
             // saat Go mengirim bentuk JID yang lain (LID vs nomor).
             val baris = jidBaris(chat)
             val grup = baris.endsWith("@g.us")
+            val barisChat = _keadaan.value.chats.firstOrNull { it.jid == baris }
             val judul: String
             val isi: String
             if (grup) {
-                var namaGrup = _keadaan.value.chats.firstOrNull { it.jid == baris }?.nama
+                var namaGrup = barisChat?.nama
                 if (namaGrup.isNullOrEmpty()) {
                     // Daftar chat belum termuat (mis. aplikasi baru
                     // dihidupkan dari notifikasi): tanya Go langsung
@@ -2507,13 +2508,22 @@ object Whatspett : Listener {
                 judul = namaGrup?.takeIf { it.isNotEmpty() } ?: "Grup"
                 isi = if (nama.isNotEmpty()) "$nama: $teks" else teks
             } else {
-                judul = nama.ifEmpty { nomorSingkat(baris) }
+                // Judul 1:1 mengikuti daftar chat (nama kontak, atau
+                // nomor kalau belum disimpan) — bukan push name.
+                judul = (barisChat?.nama ?: nama).ifEmpty { nomorSingkat(baris) }
                 isi = teks
             }
+            // Foto pengirim diambil dari buku kontak supaya tiap baris
+            // notifikasi bergambar seperti WhatsApp.
+            val fotoPengirim = _keadaan.value.kontak
+                .firstOrNull { orangSama(it.jid, pengirim) }?.fotoBerkas.orEmpty()
             Notifikasi.perlihatkan(
                 ctx, baris, judul, isi, sekaliLihat,
                 pengirim = nama,
                 grup = grup,
+                fotoChat = barisChat?.fotoBerkas.orEmpty(),
+                fotoPengirim = fotoPengirim,
+                jumlah = barisChat?.belumDibaca ?: 0,
             )
         }
     }

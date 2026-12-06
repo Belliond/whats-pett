@@ -6,11 +6,17 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Build
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.app.RemoteInput
+import androidx.core.graphics.drawable.IconCompat
 import com.whatspett.bridge.Whatspett
+import com.whatspett.ui.main.muatGambar
+import com.whatspett.ui.theme.W_Langit
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
@@ -46,12 +52,16 @@ object Notifikasi {
         val nama: String,
         val isi: String,
         val waktu: Long,
+        /** Berkas foto pengirim (jalur absolut), kosong kalau tidak ada. */
+        val foto: String = "",
     )
 
     /** Riwayat pesan per chat untuk MessagingStyle (maks [MAKS_PESAN]). */
     private data class Riwayat(
         val judul: String,
         val pesan: MutableList<BarisRiwayat> = mutableListOf(),
+        /** Foto percakapan (jalur absolut) untuk ikon besar. */
+        var fotoChat: String = "",
     )
 
     private val riwayat = ConcurrentHashMap<String, Riwayat>()
@@ -92,6 +102,9 @@ object Notifikasi {
         sekaliLihat: Boolean,
         pengirim: String = "",
         grup: Boolean = false,
+        fotoChat: String = "",
+        fotoPengirim: String = "",
+        jumlah: Int = 0,
     ) {
         if (!aktif(ctx)) return
         val s = Whatspett.keadaan.value
@@ -109,15 +122,14 @@ object Notifikasi {
         }
 
         val teks = if (sekaliLihat) "Pesan sekali lihat" else isi
-        val namaPengirim = when {
-            pengirim.isNotBlank() && grup -> pengirim
-            pengirim.isNotBlank() -> pengirim
-            else -> judul
-        }
+        val namaPengirim = if (pengirim.isNotBlank()) pengirim else judul
 
         val r = riwayat.getOrPut(chat) { Riwayat(judul) }
         synchronized(r) {
-            r.pesan.add(BarisRiwayat(namaPengirim, teks, System.currentTimeMillis()))
+            if (fotoChat.isNotEmpty()) r.fotoChat = fotoChat
+            r.pesan.add(
+                BarisRiwayat(namaPengirim, teks, System.currentTimeMillis(), fotoPengirim),
+            )
             while (r.pesan.size > MAKS_PESAN) r.pesan.removeAt(0)
         }
 
@@ -151,17 +163,36 @@ object Notifikasi {
             R.drawable.ic_notifikasi, "Tandai dibaca", niatTandai,
         ).build()
 
+        // "Senyapkan" membisukan percakapan lalu membersihkan
+        // notifikasinya, sama seperti WhatsApp.
+        val niatSenyap = PendingIntent.getBroadcast(
+            ctx, chat.hashCode() + 13,
+            Intent(ctx, PenerimaSenyap::class.java).putExtra(EKSTRA_CHAT, chat),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val aksiSenyap = NotificationCompat.Action.Builder(
+            R.drawable.ic_notifikasi, "Senyapkan", niatSenyap,
+        ).build()
+
+        // Setiap pesan membawa nama DAN foto pengirimnya, seperti
+        // percakapan WhatsApp saat notifikasi dibentangkan.
+        val salinan = synchronized(r) { r.pesan.toList() }
+        val ikonOrang = HashMap<String, Bitmap?>()
         val gaya = NotificationCompat.MessagingStyle(Person.Builder().setName("Kamu").build())
-        synchronized(r) {
-            r.pesan.forEach { b ->
-                gaya.addMessage(b.isi, b.waktu, Person.Builder().setName(b.nama).build())
-            }
+        salinan.forEach { b ->
+            val orang = Person.Builder().setName(b.nama)
+            val bmp = if (b.foto.isEmpty()) null else ikonOrang.getOrPut(b.foto) { gambar(b.foto) }
+            if (bmp != null) orang.setIcon(IconCompat.createWithBitmap(bmp))
+            gaya.addMessage(b.isi, b.waktu, orang.build())
         }
 
         val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
             .setSmallIcon(R.drawable.ic_notifikasi)
             .setContentTitle(judul)
             .setContentText(teks)
+            .setSubText("WhatsPett")
+            .setColor(W_Langit.toArgb())
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setStyle(gaya)
             .setAutoCancel(true)
             .setContentIntent(niatBuka)
@@ -170,8 +201,10 @@ object Notifikasi {
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .addAction(aksiBalas)
             .addAction(aksiTandai)
-            .build()
-        runCatching { nm.notify(chat.hashCode(), n) }
+            .addAction(aksiSenyap)
+        r.fotoChat.takeIf { it.isNotEmpty() }?.let { p -> gambar(p)?.let { n.setLargeIcon(it) } }
+        if (jumlah > 0) n.setNumber(jumlah)
+        runCatching { nm.notify(chat.hashCode(), n.build()) }
         terkirim.add(chat)
         tampilkanRingkasan(ctx, nm)
     }
@@ -191,22 +224,25 @@ object Notifikasi {
             }
             return
         }
-        val gaya = NotificationCompat.InboxStyle()
         var jumlah = 0
         isi.forEach { (_, r) ->
             synchronized(r) {
                 jumlah += r.pesan.size
             }
         }
-        // Maksimal 6 baris agar ringkasan tidak terpotong, tapi jumlah
-        // di judul tetap menghitung SEMUA chat, bukan hanya yang tampil.
+        // Ringkasan bergaya percakapan (bukan InboxStyle "Grup: ..."):
+        // tiap baris = satu percakapan, lengkap dengan foto dan cuplikan
+        // pesan terakhir — persis daftar ringkas WhatsApp. Maksimal 6
+        // baris agar tidak terpotong, tapi jumlah di judul tetap
+        // menghitung SEMUA chat, bukan hanya yang tampil.
+        val gaya = NotificationCompat.MessagingStyle(Person.Builder().setName("Kamu").build())
         isi.take(6).forEach { (_, r) ->
-            synchronized(r) {
-                val terakhir = r.pesan.lastOrNull()?.isi.orEmpty()
-                gaya.addLine("${r.judul}: $terakhir")
-            }
+            val terakhir = synchronized(r) { r.pesan.lastOrNull() } ?: return@forEach
+            val orang = Person.Builder().setName(r.judul)
+            val bmp = gambar(r.fotoChat.ifEmpty { terakhir.foto })
+            if (bmp != null) orang.setIcon(IconCompat.createWithBitmap(bmp))
+            gaya.addMessage(terakhir.isi, terakhir.waktu, orang.build())
         }
-        gaya.setBigContentTitle("$jumlah pesan baru")
         // Ringkasan harus bisa diketuk; tanpa ini mengetuknya tidak
         // melakukan apa pun.
         val niatBuka = PendingIntent.getActivity(
@@ -217,6 +253,9 @@ object Notifikasi {
         val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
             .setSmallIcon(R.drawable.ic_notifikasi)
             .setContentTitle("$jumlah pesan baru")
+            .setSubText("WhatsPett")
+            .setColor(W_Langit.toArgb())
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setStyle(gaya)
             .setGroup("pesan")
             .setGroupSummary(true)
@@ -227,6 +266,15 @@ object Notifikasi {
             .build()
         runCatching { nm.notify(RINGKASAN_ID, n) }
     }
+
+    /**
+     * Memuat foto dari berkas lokal untuk ikon notifikasi.
+     *
+     * Memakai pemuat gambar yang sama dengan daftar chat, jadi foto
+     * yang sedang tampil di layar tidak didekode dua kali.
+     */
+    private fun gambar(berkas: String): Bitmap? =
+        runCatching { muatGambar(berkas, 200)?.asAndroidBitmap() }.getOrNull()
 
     private fun pref(cntx: Context) =
         cntx.getSharedPreferences("notifikasi", Context.MODE_PRIVATE)
@@ -249,6 +297,15 @@ class PenerimaTandai : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val chat = intent.getStringExtra(Notifikasi.EKSTRA_CHAT) ?: return
         Whatspett.tandaiDibacaChat(chat)
+        Notifikasi.lupakan(ctx, chat)
+    }
+}
+
+/** "Senyapkan" dari notifikasi: bisukan percakapan dan bersihkan. */
+class PenerimaSenyap : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val chat = intent.getStringExtra(Notifikasi.EKSTRA_CHAT) ?: return
+        Whatspett.setBisu(chat, true)
         Notifikasi.lupakan(ctx, chat)
     }
 }
