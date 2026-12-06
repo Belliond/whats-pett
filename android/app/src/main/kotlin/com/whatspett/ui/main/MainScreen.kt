@@ -9109,7 +9109,11 @@ private fun Lampiran(
     onTutup: () -> Unit,
     onPilih: (String) -> Unit,
 ) {
-    val lembar = rememberModalBottomSheetState()
+    // Konten lembar ini lebih tinggi dari setengah layar; tanpa
+    // skipPartiallyExpanded sheet M3 berhenti di jangkar "partial"
+    // (± tinggi konten / 2) sehingga item paling bawah terpotong dan
+    // tidak bisa dijangkau.
+    val lembar = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(onDismissRequest = onTutup, sheetState = lembar) {
         Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
             Text("Lampiran", style = MaterialTheme.typography.titleMedium, color = W_Teks)
@@ -9158,12 +9162,23 @@ private fun LembarStiker(
     onFavorit: (Boolean) -> Unit,
     onTutup: () -> Unit,
 ) {
-    ModalBottomSheet(onDismissRequest = onTutup, sheetState = rememberModalBottomSheetState()) {
+    // Tanpa skipPartiallyExpanded, M3 berhenti di jangkar "partial" (± tinggi
+    // konten / 2) sehingga baris menu terpotong.
+    ModalBottomSheet(
+        onDismissRequest = onTutup,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            StikerMedia(p.mediaBerkas, maksLebar = 160.dp, maksTinggi = 160.dp)
+            // Slot tetap 160 dp: tanpa ini tinggi konten berubah dari ±32 px
+            // (bitmap stiker belum selesai didekode) menjadi 396 px, dan
+            // sheet — yang tingginya dikunci dari measure pertama — tetap
+            // pendek sehingga ketiga baris menu terpotong di bawah layar.
+            Box(Modifier.size(160.dp), contentAlignment = Alignment.Center) {
+                StikerMedia(p.mediaBerkas, maksLebar = 160.dp, maksTinggi = 160.dp)
+            }
             if (p.audioMime.isNotEmpty()) {
                 Text("Audio", style = MaterialTheme.typography.labelSmall, color = W_TeksKedua)
             }

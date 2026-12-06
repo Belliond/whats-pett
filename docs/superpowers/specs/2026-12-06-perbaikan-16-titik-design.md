@@ -199,6 +199,25 @@ Pratinjau paket (nama + penulis) juga belum ada — `StikerImpor.kt` hanya menge
 (karena penyimpanan stiker sekarang rata di `filesDir/stiker`, tanpa paket). Kalau
 kelak butuh banyak paket, barulah tabel paket ditambahkan.
 
+**Koreksi (6 Des, bukti di HP).** Lembar terbuka tapi hanya pratinjau yang terlihat;
+ketiga baris (Tambah ke favorit / Tambah ke paket stiker / Edit) terpotong di bawah
+layar dan swipe tidak menggeser (dump uiautomator byte-identik tiap buka).
+
+Dua sebab terpisah:
+
+1. `Lampiran`: `ModalBottomSheet` M3 tanpa `skipPartiallyExpanded` berhenti di
+   jangkar "partial" (tinggi konten / 2) karena kontennya ± 10 `ItemMenu` + grid
+   140 dp. `skipPartiallyExpanded = true` cukup; seluruh item terlihat.
+2. `LembarStiker`: `skipPartiallyExpanded` saja **tidak cukup**. Panel tetap 596 px
+   (puncak 1804) walau isi kolom 842 px. Terukur lewat `Modifier.layout` sementara:
+   kolom diukur 478 px (bitmap stiker belum selesai didekode) lalu 842 px, sementara
+   tinggi sheet sudah dikunci dari measure pertama (118 px drag handle + 478).
+   Perbaikan: pratinjau dimasukkan ke `Box(Modifier.size(160.dp))` sehingga tinggi
+   isi sama sejak measure pertama (596 → 960 px; semua baris terlihat).
+
+Sheet pendek (daftar grup ~1494, kartu kontak ~6032, sebutan ~9850) dibiarkan:
+jangkar partial di sana sama dengan tinggi kontennya.
+
 ---
 
 ### A8 — Komposer: teks dan ikon emoji tidak terlihat
