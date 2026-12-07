@@ -631,9 +631,15 @@ object Whatspett : Listener {
             migrasiKunciAI(b)
             _keadaan.value = _keadaan.value.copy(
                 jalan = true,
-                // Sama seperti /status: sesi basi (ID ada tapi
-                // server menolak) tidak boleh dianggap tertaut.
-                tertaut = b.loggedIn() && b.connected(),
+                // "tertaut" = ada sesi WhatsApp, bukan "sedang online".
+                // Dulu syaratnya ikut `connected()`, sehingga jaringan
+                // yang belum siap saat aplikasi dinyalakan (mis. layanan
+                // PenerimaBoot tepat setelah HP menyala) membuat layar
+                // melompat ke "Tautkan WhatsApp" padahal sesinya utuh -
+                // dan menetap di sana sampai klien berhasil tersambung.
+                // Sesi yang benar-benar dicabut server ditandai lewat
+                // onError ("perangkat keluar"), bukan lewat flag ini.
+                tertaut = b.loggedIn(),
                 tersambung = b.connected(),
                 saya = b.myJID(),
             )
@@ -2440,7 +2446,13 @@ object Whatspett : Listener {
         // "tertaut" dibiarkan true, UI menampilkan Beranda dan
         // pengguna mengira berhasil — padahal tiap percobaan baru
         // menambah hitungan di akun yang sedang ditolak.
-        val ditolak = msg.contains("516") || msg.contains("ditolak server")
+        //
+        // "perangkat keluar" (events.LoggedOut) juga mengakhiri sesi:
+        // server/HP primer mencabut tautan. Karena tertaut kini tidak
+        // lagi bergantung connected(), tanpa ini UI akan menetap di
+        // Beranda walau sesinya sudah hilang.
+        val ditolak = msg.contains("516") || msg.contains("ditolak server") ||
+            msg.contains("perangkat keluar")
         scope.launch {
             _keadaan.update { s ->
                 s.copy(

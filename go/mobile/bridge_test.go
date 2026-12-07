@@ -985,3 +985,23 @@ func TestCuplikanChatPribadiTanpaNamaPengirim(t *testing.T) {
 		t.Fatalf("cuplikan pribadi = %q, mau %q", cs[0].Terakhir, "hai")
 	}
 }
+
+// ---------------------------------------------------------
+//  Setelan klien
+// ---------------------------------------------------------
+
+// Percobaan sambung PERTAMA harus dicoba lagi di latar kalau
+// jaringannya belum siap. Bawaan whatsmeow mematikan sambung-ulang
+// untuk percobaan pertama; karena Start() menganggap kegagalan itu
+// fatal, satu kali jaringan belum siap saat aplikasi/boot dinyalakan
+// mematikan seluruh mesin sampai aplikasi dibuka ulang (gejala:
+// "gagal menyambung" + layar "Tautkan WhatsApp" walau sesi utuh).
+func TestKlienMenyambungUlangPadaPercobaanPertama(t *testing.T) {
+	c := (&Bridge{}).buatKlien(&wastore.Device{})
+	if !c.EnableAutoReconnect {
+		t.Fatal("EnableAutoReconnect harus menyala")
+	}
+	if !c.InitialAutoReconnect {
+		t.Fatal("InitialAutoReconnect harus menyala supaya kegagalan sambung pertama tidak fatal")
+	}
+}

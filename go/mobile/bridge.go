@@ -2825,6 +2825,16 @@ func (b *Bridge) buatKlien(device *wastore.Device) *whatsmeow.Client {
 	// tidak tersimpan, tidak bisa diminta ulang.
 	c.AutomaticMessageRerequestFromPhone = true
 
+	// Percobaan sambung PERTAMA harus dicoba lagi di latar kalau
+	// gagal. Bawaan whatsmeow mematikannya: satu kegagalan jaringan
+	// (mis. layanan dinyalakan PenerimaBoot tepat setelah HP menyala,
+	// sebelum jaringan siap) langsung dibiarkan gagal, dan karena
+	// Start() menganggapnya fatal seluruh mesin mati - aplikasi
+	// menampilkan "gagal menyambung" + layar "Tautkan WhatsApp"
+	// sampai dibuka ulang. Keduanya (Enable + Initial) disyaratkan
+	// whatsmeow; Enable sudah benar bawaannya, Initial tidak.
+	c.InitialAutoReconnect = true
+
 	c.AddEventHandler(b.onEvent)
 	return c
 }
