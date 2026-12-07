@@ -1293,11 +1293,14 @@ internal fun StatusPenuh(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
-                                        Text(
-                                            penontonSubjudul(t),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = W_TeksKedua,
-                                        )
+                                        val sub = penontonSubjudul(t)
+                                        if (sub.isNotEmpty()) {
+                                            Text(
+                                                sub,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = W_TeksKedua,
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1329,17 +1332,27 @@ private fun waktuPenonton(ms: Long): String {
 }
 
 /**
- * Baris kecil di bawah nama penonton: waktu, ditambah "dilihat N×" —
- * berapa kali ORANG ITU membuka status ini.
+ * Baris kecil di bawah nama penonton: kapan orang itu melihat.
  *
- * Dulu angkanya hanya muncul bila lebih dari satu kali, sehingga
- * pengguna yang mencari "berapa kali dilihat" tidak menemukannya di
- * mana pun (WhatsApp sendiri tidak menampilkan angka ini).
+ * WhatsApp asli menampilkan SATU baris per penonton, tanpa angka "berapa
+ * kali". Itu bukan keterbatasan tampilan: server WhatsApp memang hanya
+ * mengirim satu laporan baca per orang per status. Dibuktikan dari
+ * stanza mentah di /status — status dibuka 3× dari satu akun, server
+ * mengirim tepat satu `<receipt type="read">` (tanpa atribut jumlah).
+ * Jadi "1×" selalu sama untuk setiap orang dan hanya mengotori tampilan.
+ *
+ * Angka tetap ditampilkan bila benarnya lebih dari satu kali: itu bisa
+ * terjadi hanya bila penontonnya memakai WhatsPett, yang mengirim
+ * laporan baru setiap kali status dibuka.
  */
 internal fun penontonSubjudul(t: TandaTerima): String {
-    val kali = if (t.kali > 0) t.kali else 1
     val waktu = waktuPenonton(t.waktu)
-    return if (waktu.isEmpty()) "dilihat ${kali}×" else "$waktu · dilihat ${kali}×"
+    val kali = if (t.kali > 0) t.kali else 1
+    return when {
+        kali > 1 && waktu.isEmpty() -> "dilihat $kali×"
+        kali > 1 -> "$waktu · dilihat $kali×"
+        else -> waktu
+    }
 }
 
 /**
