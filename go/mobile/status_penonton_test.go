@@ -158,6 +158,87 @@ func TestPenontonStatusAbaikanReadSelf(t *testing.T) {
 	}
 }
 
+// Penonton status hampir selalu datang sebagai LID, sedangkan nama
+// kontaknya menempel di baris nomor telepon. Daftar "Dilihat oleh"
+// harus memakai nama TERKUAT untuk orang itu (buku telepon / kustom),
+// bukan push name yang cuma ada di baris LID.
+func TestPenontonStatusPakaiNamaKontakBukanPushName(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "me@s.whatsapp.net", DariSaya: true,
+		Jenis: "teks", Teks: "hai", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus: %v", err)
+	}
+	lid := types.NewJID("1111", types.HiddenUserServer).String()
+	pn := types.NewJID("2222", types.DefaultUserServer).String()
+	if err := st.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	if err := st.simpanNamaBukuTelepon(pn, "Maalik anak deni"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon: %v", err)
+	}
+	// Push name hanya di baris LID-nya. Dulu baris ini dianggap "sudah
+	// punya nama", jadi nama kontaknya tidak pernah dipakai.
+	if err := st.simpanKontak(Kontak{JID: lid, Nama: "c"}); err != nil {
+		t.Fatalf("simpanKontak: %v", err)
+	}
+	if err := st.simpanTandaTerima(chatStatus, "s1", lid, 3); err != nil {
+		t.Fatalf("simpanTandaTerima: %v", err)
+	}
+
+	b := &Bridge{store: st}
+	keluar, err := b.PenontonStatus("s1")
+	if err != nil {
+		t.Fatalf("PenontonStatus: %v", err)
+	}
+	var ts []TandaTerima
+	if err := json.Unmarshal([]byte(keluar), &ts); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(ts) != 1 || ts[0].Nama != "Maalik anak deni" {
+		t.Fatalf("nama penonton bukan nama buku telepon: %s", keluar)
+	}
+}
+
+// Nama kustom (diketik pengguna) harus menang atas nama buku telepon.
+func TestPenontonStatusNamaKustomMenang(t *testing.T) {
+	st := storeUji(t)
+	if _, err := st.simpanStatus(Pesan{
+		ID: "s1", Pengirim: "me@s.whatsapp.net", DariSaya: true,
+		Jenis: "teks", Teks: "hai", Waktu: 1,
+	}); err != nil {
+		t.Fatalf("simpanStatus: %v", err)
+	}
+	lid := types.NewJID("1111", types.HiddenUserServer).String()
+	pn := types.NewJID("2222", types.DefaultUserServer).String()
+	if err := st.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	if err := st.simpanNamaBukuTelepon(pn, "Maalik anak deni"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon: %v", err)
+	}
+	if err := st.setNamaKontak(pn, "Malik"); err != nil {
+		t.Fatalf("setNamaKontak: %v", err)
+	}
+	if err := st.simpanTandaTerima(chatStatus, "s1", lid, 3); err != nil {
+		t.Fatalf("simpanTandaTerima: %v", err)
+	}
+
+	b := &Bridge{store: st}
+	keluar, err := b.PenontonStatus("s1")
+	if err != nil {
+		t.Fatalf("PenontonStatus: %v", err)
+	}
+	var ts []TandaTerima
+	if err := json.Unmarshal([]byte(keluar), &ts); err != nil {
+		t.Fatalf("json: %v", err)
+	}
+	if len(ts) != 1 || ts[0].Nama != "Malik" {
+		t.Fatalf("nama kustom tidak menang: %s", keluar)
+	}
+}
+
 // Status orang lain tidak boleh punya daftar penonton.
 func TestPenontonStatusMilikOrangLainKosong(t *testing.T) {
 	st := storeUji(t)

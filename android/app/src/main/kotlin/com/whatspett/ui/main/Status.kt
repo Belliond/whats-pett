@@ -1264,12 +1264,22 @@ internal fun StatusPenuh(
                         }
                         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
                             items(penontonKini, key = { it.jid + "|" + it.waktu }) { t ->
+                                // Foto profil penonton diunduh menyusul:
+                                // tanpa ini avatar-nya selalu siluet.
+                                LaunchedEffect(t.jid) {
+                                    if (fotoOrang[t.jid].isNullOrEmpty()) Whatspett.muatFotoOrang(t.jid)
+                                }
                                 Row(
                                     Modifier.fillMaxWidth()
                                         .padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Avatar(nama = t.nama.ifBlank { t.jid }, jid = t.jid, ukuran = 36.dp)
+                                    Avatar(
+                                        nama = t.nama.ifBlank { t.jid },
+                                        jid = t.jid,
+                                        ukuran = 36.dp,
+                                        foto = fotoOrang[t.jid].orEmpty(),
+                                    )
                                     Spacer(Modifier.width(12.dp))
                                     Column(Modifier.weight(1f)) {
                                         Text(

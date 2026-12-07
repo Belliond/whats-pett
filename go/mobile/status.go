@@ -242,16 +242,20 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Penonton status hampir selalu datang sebagai LID, sedangkan
-	// namanya menempel di JID nomor (atau sebaliknya). Tanpa
-	// penelusuran ini daftar "Dilihat oleh" hanya berisi angka.
+	// Nama penonton diambil dari nama TERKUAT untuk ORANG itu
+	// (kustom > buku telepon > nama WhatsApp), bukan dari push name
+	// yang cuma menempel di baris LID-nya. Penonton hampir selalu
+	// datang sebagai LID; nama buku alamatnya ada di baris nomor
+	// telepon, jadi tanpa penggabungan ini daftar "Dilihat oleh"
+	// menampilkan username pilihan pemilik akun — bukan nama kontak.
+	peta := b.store.petaPasangan()
+	namaOrang, _ := b.store.petaNamaOrang(peta, true)
 	hasil := make([]TandaTerima, 0, len(ts))
 	ada := make(map[string]int, len(ts))
-	dicari := 0
 	for _, t := range ts {
-		if t.Nama == "" && dicari < 12 {
-			t.Nama = b.namaTerbaik(t.JID)
-			dicari++
+		kunci := b.store.orangDariJID(t.JID)
+		if n := namaOrang[kunciKontak(kunci)]; n != "" {
+			t.Nama = n
 		}
 		// Satu orang bisa melapor dari dua perangkat/JID (LID dan nomor
 		// teleponnya); tampilkan sekali saja seperti WhatsApp — tetapi
@@ -264,7 +268,6 @@ func (b *Bridge) PenontonStatus(id string) (string, error) {
 		// perangkat) — bukan nama. Dulu dikelompokkan per nama,
 		// sehingga dua orang yang kebetulan bernama sama dianggap
 		// satu penonton.
-		kunci := b.store.orangDariJID(t.JID)
 		if i, sudah := ada[kunci]; sudah {
 			// Gabungkan dengan MENJUMLAHKAN: satu orang bisa melapor
 			// dari dua alamat (LID dan nomor), dan tiap laporan adalah
