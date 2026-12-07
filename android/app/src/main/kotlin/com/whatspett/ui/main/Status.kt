@@ -37,6 +37,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
@@ -1010,7 +1011,7 @@ internal fun StatusPenuh(
                                     Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("👁", fontSize = 15.sp)
+                                    IkonMata(Modifier.size(17.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         // WhatsApp menghitung ORANG; hitungan
@@ -1299,6 +1300,31 @@ private fun penontonSubjudul(t: TandaTerima): String {
         t.kali > 1 && waktu.isNotEmpty() -> "$waktu · dilihat ${t.kali}×"
         t.kali > 1 -> "dilihat ${t.kali}×"
         else -> waktu
+    }
+}
+
+/**
+ * Ikon mata untuk tombol penonton di status sendiri.
+ *
+ * Digambar (vector) dan bukan emoji "👁", dengan gaya garis yang sama
+ * seperti ikon hati di status orang lain — permintaan pengguna. Ikon
+ * material `Visibility` tidak dipakai karena hanya `material-icons-core`
+ * yang terpasang di proyek ini.
+ */
+@Composable
+private fun IkonMata(modifier: Modifier = Modifier, warna: Color = Color.White) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        // Kelopak: dua busur yang bertemu di sudut kiri dan kanan.
+        val kelopak = Path().apply {
+            moveTo(0f, h / 2f)
+            quadraticBezierTo(w / 2f, -h * 0.08f, w, h / 2f)
+            quadraticBezierTo(w / 2f, h * 1.08f, 0f, h / 2f)
+            close()
+        }
+        drawPath(kelopak, warna, style = Stroke(width = w * 0.09f))
+        drawCircle(warna, radius = w * 0.16f, center = Offset(w / 2f, h / 2f))
     }
 }
 

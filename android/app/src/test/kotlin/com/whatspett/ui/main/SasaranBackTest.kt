@@ -38,4 +38,20 @@ class SasaranBackTest {
     fun pencarianDiTabLain_tutupPencarianDulu() {
         assertEquals(Back.CARI, sasaranBack(3, modeCari = true, modeBintang = false, layarSetelan = false))
     }
+
+    @Test
+    fun modePilihDitutupSebelumKeluar() {
+        assertEquals(
+            Back.PILIH,
+            sasaranBack(0, modeCari = false, modeBintang = false, layarSetelan = false, modePilih = true),
+        )
+    }
+
+    @Test
+    fun setelanMenangAtasModePilih() {
+        assertEquals(
+            Back.SETELAN,
+            sasaranBack(0, modeCari = false, modeBintang = false, layarSetelan = true, modePilih = true),
+        )
+    }
 }

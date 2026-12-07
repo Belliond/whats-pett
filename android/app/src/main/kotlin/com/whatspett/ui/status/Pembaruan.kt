@@ -291,7 +291,6 @@ private fun dekodeVideo(berkas: String): ImageBitmap? {
 private fun BingkaiKartu(
     berkas: String,
     jenis: String,
-    baru: Boolean,
     onKlik: () -> Unit,
     isi: @Composable BoxScope.() -> Unit,
 ) {
@@ -307,7 +306,6 @@ private fun BingkaiKartu(
         Modifier.width(LEBAR_KARTU).height(TINGGI_KARTU)
             .clip(RoundedCornerShape(18.dp))
             .background(Brush.linearGradient(listOf(AVATAR_ABU_TERANG, AVATAR_ABU_GELAP)))
-            .border(1.dp, if (baru) W_StatusBaru else W_KacaTepi, RoundedCornerShape(18.dp))
             .clickable(onClick = onKlik),
     ) {
         bmp?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
@@ -324,7 +322,7 @@ private fun BingkaiKartu(
 private fun KartuSaya(terakhir: Pesan?, onKlik: () -> Unit) {
     val gambar = terakhir?.mediaBerkas.orEmpty()
     val jenis = terakhir?.jenis.orEmpty()
-    BingkaiKartu(gambar, jenis, baru = false, onKlik = onKlik) {
+    BingkaiKartu(gambar, jenis, onKlik = onKlik) {
         // Belum ada status bergambar: pakai lanskap bawaan.
         if (!adaSampul(jenis, gambar)) {
             Image(
@@ -366,7 +364,7 @@ private fun KartuSaya(terakhir: Pesan?, onKlik: () -> Unit) {
 @Composable
 private fun KartuStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
     val p = g.daftar.last()
-    BingkaiKartu(p.mediaBerkas, p.jenis, baru = g.baru, onKlik = onKlik) {
+    BingkaiKartu(p.mediaBerkas, p.jenis, onKlik = onKlik) {
         // Cincin foto profil seperti WhatsApp: hijau bila belum dilihat,
         // putih bila sudah. Kotak luar 49 dp = 40 dp foto + 2×2 dp celah
         // + 2×2,5 dp cincin.

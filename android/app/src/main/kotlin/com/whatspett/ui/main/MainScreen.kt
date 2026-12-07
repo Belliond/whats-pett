@@ -858,13 +858,24 @@ private enum class Tab(val label: String) {
 private val PilTampil = listOf(Tab.CHAT, Tab.STATUS, Tab.PANGGL)
 
 /** Apa yang harus ditutup/dituju tombol Back di beranda. */
-internal enum class Back { CARI, BINTANG, SETELAN, CHAT }
+internal enum class Back { CARI, BINTANG, SETELAN, PILIH, CHAT }
+
+/**
+ * Mode pilih daftar chat diangkat ke [Beranda] supaya bilah atas
+ * aplikasi bisa diganti bilah aksi (pin/bisukan/arsip/hapus) saat
+ * memilih — bukan menu sembulan. Dipegang satu holder agar
+ * [DaftarChat] tetap membacanya sebagai state Compose biasa.
+ */
+private class PilihDaftar {
+    val aktif = mutableStateOf(false)
+    val terpilih = mutableStateOf<Set<String>>(emptySet())
+}
 
 /**
  * Keputusan tombol Back di beranda saat tidak ada percakapan terbuka.
- * Dilapisan paling atas dulu: cari → bintang → setelan → tab bukan
- * daftar chat (kembali ke Chat). `null` = sudah di daftar chat,
- * serahkan ke Activity (menutup aplikasi) — perilaku bawaan.
+ * Dilapisan paling atas dulu: bintang → cari → setelan → mode pilih →
+ * tab bukan daftar chat (kembali ke Chat). `null` = sudah di daftar
+ * chat, serahkan ke Activity (menutup aplikasi) — perilaku bawaan.
  *
  * Murni supaya bisa diuji tanpa Compose.
  */
@@ -873,10 +884,12 @@ internal fun sasaranBack(
     modeCari: Boolean,
     modeBintang: Boolean,
     layarSetelan: Boolean,
+    modePilih: Boolean = false,
 ): Back? = when {
     modeBintang -> Back.BINTANG
     modeCari -> Back.CARI
     layarSetelan -> Back.SETELAN
+    modePilih -> Back.PILIH
     tab != Tab.CHAT.ordinal -> Back.CHAT
     else -> null
 }
@@ -957,6 +970,9 @@ private fun Beranda(
     // Lembar info kontak / grup yang dibuka dari avatar daftar chat.
     var infoKontakJid by remember { mutableStateOf<String?>(null) }
     var infoGrupJid by remember { mutableStateOf<String?>(null) }
+    // Mode pilih daftar chat (tekan lama). Dipegang di sini supaya bilah
+    // atas aplikasi bisa diganti bilah aksi, bukan hanya daftarnya.
+    val pilih = remember { PilihDaftar() }
 
     // Setelan aplikasi yang dulu menumpuk di menu ⋮ daftar chat kini
     // tinggal di layar Setelan; state-nya dipegang di sini supaya
@@ -1004,9 +1020,13 @@ private fun Beranda(
     // Back di beranda: tutup lapisan atas dulu, lalu kembali ke daftar
     // chat dari tab lain (Kontak/Saluran/...). Di daftar chat sendiri
     // Back dibiarkan ke perilaku bawaan (keluar aplikasi).
-    val sasaranKembali = sasaranBack(tab, modeCari, modeBintang, layarSetelan)
+    val sasaranKembali = sasaranBack(tab, modeCari, modeBintang, layarSetelan, pilih.aktif.value)
     BackHandler(enabled = sasaranKembali != null) {
         when (sasaranKembali) {
+            Back.PILIH -> {
+                pilih.aktif.value = false
+                pilih.terpilih.value = emptySet()
+            }
             Back.BINTANG -> modeBintang = false
             Back.CARI -> {
                 modeCari = false
@@ -1050,7 +1070,9 @@ private fun Beranda(
         Column(Modifier.fillMaxSize()) {
             // Halaman "Pesan dibintangi" memakai kepalanya sendiri
             // (panah kembali + judul), seperti rancangan layar 09.
-            if (!modeBintang) {
+            // Saat memilih chat, kepala beranda juga disembunyikan:
+            // DaftarChat menaruh bilah aksinya tepat di atas layar.
+            if (!modeBintang && !pilih.aktif.value) {
                 KepalaBeranda(
                     modeCari = modeCari,
                     cari = cari,
@@ -1299,13 +1321,14 @@ private fun Beranda(
                 else -> HorizontalPager(
                     state = pager,
                     modifier = Modifier.weight(1f),
-                    userScrollEnabled = !modeCari && !modeBintang,
+                    userScrollEnabled = !modeCari && !modeBintang && !pilih.aktif.value,
                 ) { hal ->
                     when (PilTampil[hal]) {
                         Tab.CHAT -> DaftarChat(
                             chats = k.chats,
                             saring = saring,
                             onSaring = { saring = it },
+                            pilih = pilih,
                             ketik = k.ketik,
                             foto = k.fotoOrang,
                             onMuatFoto = onMuatFotoOrang,
@@ -2099,6 +2122,9 @@ private fun DaftarChat(
     chats: List<Chat>,
     saring: Int,
     onSaring: (Int) -> Unit,
+    // Mode pilih dipegang [Beranda] supaya bilah atas aplikasi ikut
+    // berganti saat memilih (lihat PilihDaftar).
+    pilih: PilihDaftar,
     ketik: Map<String, String>,
     foto: Map<String, String> = emptyMap(),
     onMuatFoto: (String) -> Unit = {},
@@ -2118,8 +2144,8 @@ private fun DaftarChat(
     onInfo: (Chat) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var modePilih by remember { mutableStateOf(false) }
-    var terpilih by remember { mutableStateOf(emptySet<String>()) }
+    var modePilih by pilih.aktif
+    var terpilih by pilih.terpilih
     var konfirmasiHapus by remember { mutableStateOf(false) }
     var dialogSiaran by remember { mutableStateOf(false) }
     var labelUntuk by remember { mutableStateOf<String?>(null) }
@@ -2277,15 +2303,21 @@ private fun DaftarChat(
             var menuPilih by remember { mutableStateOf(false) }
             val dipilih = tampil.filter { it.jid in terpilih }
             val satu = dipilih.size == 1
-            Surface(
-                color = W_PadatNaik,
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, W_KacaTepi),
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            // Bilah aksi menggantikan kepala beranda (lihat Beranda):
+            // tinggi 64 dp sama dengan KepalaBeranda supaya perpindahan
+            // mode tidak menggeser daftar.
+            Surface(color = W_PadatNaik, modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().height(64.dp)
+                        .padding(start = 4.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     IconButton(onClick = { modePilih = false; terpilih = emptySet() }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Tutup pilihan", tint = W_Teks)
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Tutup pilihan",
+                            tint = W_Teks,
+                        )
                     }
                     Text(
                         "${terpilih.size} dipilih",
@@ -2389,6 +2421,60 @@ private fun DaftarChat(
                                         onClick = {
                                             menuPilih = false
                                             simpanLabel(jSatu, "")
+                                            modePilih = false
+                                            terpilih = emptySet()
+                                        },
+                                    )
+                                }
+                                // Sisa aksi menu tekan-lama yang dulu berupa
+                                // sembulan; kini di menu "Lainnya" bilah
+                                // pilih supaya tidak ada fitur yang hilang.
+                                DropdownMenuItem(
+                                    text = { Text("Bersihkan chat") },
+                                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+                                    onClick = {
+                                        menuPilih = false
+                                        jSatu?.let { onBersihkanChat(it) }
+                                        modePilih = false
+                                        terpilih = emptySet()
+                                    },
+                                )
+                                if (dipilih.first().jid.endsWith("@g.us")) {
+                                    DropdownMenuItem(
+                                        text = { Text("Keluar dari grup", color = W_Bahaya) },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.AutoMirrored.Filled.ExitToApp,
+                                                contentDescription = null,
+                                                tint = W_Bahaya,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuPilih = false
+                                            jSatu?.let { onKeluarGrup(it) }
+                                            modePilih = false
+                                            terpilih = emptySet()
+                                        },
+                                    )
+                                } else {
+                                    val terblokir = tanpaPerangkat(dipilih.first().jid) in diblokir
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                if (terblokir) "Buka blokir" else "Blokir",
+                                                color = W_Bahaya,
+                                            )
+                                        },
+                                        leadingIcon = {
+                                            Icon(
+                                                Icons.Filled.Person,
+                                                contentDescription = null,
+                                                tint = W_Bahaya,
+                                            )
+                                        },
+                                        onClick = {
+                                            menuPilih = false
+                                            jSatu?.let { onBlokir(it, !terblokir) }
                                             modePilih = false
                                             terpilih = emptySet()
                                         },
@@ -2523,64 +2609,19 @@ private fun DaftarChat(
                         pilihAktif = modePilih,
                         terpilih = j in terpilih,
                         onPilih = {
-                            terpilih = if (j in terpilih) terpilih - j else terpilih + j
+                            if (modePilih) {
+                                terpilih = if (j in terpilih) terpilih - j else terpilih + j
+                            } else {
+                                // Tekan lama: langsung masuk mode pilih dan
+                                // pilih baris ini, bukan menu sembulan.
+                                modePilih = true
+                                terpilih = setOf(j)
+                            }
                         },
                         terkunci = j in terkunci,
                         belumLokal = j in belumLokal,
                         label = labels[j].orEmpty(),
                         onInfo = onInfo,
-                        // Menu tekan-lama lengkap seperti WhatsApp.
-                        menu = { tutup ->
-                            val belum = c.belumDibaca > 0 || j in belumLokal
-                            ItemMenu(
-                                if (belum) "Tandai sudah dibaca" else "Tandai belum dibaca",
-                                ikon = Icons.Filled.Email,
-                            ) { tutup(); tandaiBelum(j, !belum) }
-                            ItemMenu(
-                                if (c.disematkan) "Lepas sematan" else "Sematkan chat",
-                                ikon = Icons.Filled.Star,
-                            ) { tutup(); onSematChat(j, !c.disematkan) }
-                            ItemMenu(
-                                if (c.dibisukan) "Lanjutkan notifikasi" else "Bisukan notifikasi",
-                                ikon = Icons.Filled.Notifications,
-                            ) { tutup(); onBisu(j, !c.dibisukan) }
-                            ItemMenu(
-                                if (c.diarsip) "Lepas dari arsip" else "Arsipkan",
-                                ikon = IkonArsip,
-                            ) { tutup(); onArsip(j, !c.diarsip) }
-                            ItemMenu(
-                                if (j in terkunci) "Lepas kunci" else "Kunci chat",
-                                ikon = Icons.Filled.Lock,
-                            ) { tutup(); ubahKunci(j) }
-                            ItemMenu("Beri label", ikon = Icons.Filled.Edit) {
-                                tutup(); labelUntuk = j
-                            }
-                            ItemMenu("Bersihkan chat", ikon = Icons.Filled.Delete) {
-                                tutup(); onBersihkanChat(j)
-                            }
-                            ItemMenu("Hapus chat", ikon = Icons.Filled.Delete, warna = W_Bahaya) {
-                                tutup(); terpilih = setOf(j); konfirmasiHapus = true
-                            }
-                            if (c.jid.endsWith("@g.us")) {
-                                ItemMenu(
-                                    "Keluar dari grup",
-                                    ikon = Icons.AutoMirrored.Filled.ExitToApp,
-                                    warna = W_Bahaya,
-                                ) { tutup(); onKeluarGrup(j) }
-                            } else {
-                                val terblokir = tanpaPerangkat(j) in diblokir
-                                ItemMenu(
-                                    if (terblokir) "Buka blokir" else "Blokir",
-                                    ikon = Icons.Filled.Person,
-                                    warna = W_Bahaya,
-                                ) { tutup(); onBlokir(j, !terblokir) }
-                            }
-                            // Mode centang banyak tetap tersedia; dulu
-                            // tekan lama langsung membukanya.
-                            ItemMenu("Pilih", ikon = Icons.Filled.CheckCircle) {
-                                tutup(); terpilih = setOf(j); modePilih = true
-                            }
-                        },
                     )
                 }
             }
@@ -3322,15 +3363,11 @@ private fun BarisChat(
     terkunci: Boolean = false,
     belumLokal: Boolean = false,
     label: String = "",
-    // Isi menu tekan-lama. Diberi `tutup` supaya tiap pilihan dapat
-    // menutup menu sebelum menjalankan aksinya.
-    menu: @Composable (tutup: () -> Unit) -> Unit = {},
     // Ketuk avatar: 1:1 → kartu profil; grup → info grup.
     onInfo: (Chat) -> Unit = {},
 ) {
     val judul = judulChat(c.jid, c.nama, c.nomor)
     val bentuk = RoundedCornerShape(22.dp)
-    var menuBuka by remember { mutableStateOf(false) }
     var profilBuka by remember { mutableStateOf(false) }
 
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
@@ -3350,7 +3387,9 @@ private fun BarisChat(
                 .clip(bentuk)
                 .combinedClickable(
                     onClick = { if (pilihAktif) onPilih() else onBuka(c.jid, judul) },
-                    onLongClick = { if (pilihAktif) onPilih() else menuBuka = true },
+                    // Tekan lama = langsung masuk mode pilih (permintaan
+                    // pengguna), bukan menu sembulan.
+                    onLongClick = onPilih,
                 ),
         ) {
             Row(
@@ -3478,14 +3517,6 @@ private fun BarisChat(
                         else -> Spacer(Modifier.height(16.dp))
                     }
                 }
-            }
-        }
-
-        // Menu tekan-lama muncul berjangkar di BARIS yang ditekan —
-        // bukan bilah aksi di atas daftar, seperti WhatsApp.
-        if (menuBuka) {
-            MenuTema(expanded = true, onDismissRequest = { menuBuka = false }) {
-                menu { menuBuka = false }
             }
         }
 
@@ -5528,8 +5559,11 @@ private fun Percakapan(
                             // yang belum dibaca.
                             if (i == indeksBelum) PemisahBelumDibaca()
                             // Media pesan yang dikutip (kalau ada & filenya ada).
+                            // Video bulat/video ikut: kutipannya harus menampilkan
+                            // pratinjau, bukan hanya tulisan "Video bulat".
                             val bq = if (b.p.balasId.isNotEmpty()) petaPesan[b.p.balasId] else null
-                            val med = if (bq != null && (bq.jenis == "gambar" || bq.jenis == "stiker") &&
+                            val med = if (bq != null && (bq.jenis == "gambar" || bq.jenis == "stiker" ||
+                                    bq.jenis == "ptv" || bq.jenis == "video") &&
                                 bq.mediaBerkas.isNotEmpty() && File(bq.mediaBerkas).exists()
                             ) bq.mediaBerkas else ""
                             Gelembung(
@@ -7018,6 +7052,15 @@ private fun Gelembung(
                         },
                     )
                 ) {
+        // Video bulat tidak memakai gelembung, jadi nama pengirimnya
+        // diberi gelembung kecil sendiri supaya tidak mengambang di
+        // atas latar (permintaan pengguna).
+        val gelembungNama = if (p.jenis == "ptv") {
+            Modifier.clip(RoundedCornerShape(10.dp)).background(warnaMasuk)
+                .padding(horizontal = 9.dp, vertical = 3.dp)
+        } else {
+            Modifier
+        }
         if (grup && tampilkanNama && p.nama.isNotEmpty() && !stiker) {
                         val namaTeks: @Composable () -> Unit = {
                             Text(
@@ -7049,7 +7092,7 @@ private fun Gelembung(
                         // kanan, seperti WhatsApp.
                         if (tampilMedia && p.nomorPengirim.isNotEmpty()) {
                             Row(
-                                Modifier.fillMaxWidth(),
+                                Modifier.fillMaxWidth().then(gelembungNama),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Box(Modifier.weight(1f)) { namaTeks() }
@@ -7057,7 +7100,10 @@ private fun Gelembung(
                                 nomorTeks()
                             }
                         } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
+                            Row(
+                                Modifier.then(gelembungNama),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 namaTeks()
                                 Spacer(Modifier.width(6.dp))
                                 nomorTeks()
@@ -7095,6 +7141,7 @@ private fun Gelembung(
                             sendiri = sendiri,
                             warnaIbar = warnaKutipan,
                             media = balasMedia,
+                            mediaJenis = balasJenis,
                             lebarPenuh = kutipanLebar,
                             onKlik = { if (p.balasId.isNotEmpty()) onKetukKutipan(p.balasId) },
                         )
@@ -7370,6 +7417,10 @@ private fun Kutipan(
     sendiri: Boolean,
     warnaIbar: Color,
     media: String,
+    // Jenis media yang dikutip ("gambar"/"video"/"ptv"/"stiker"/"gif").
+    // Video & video bulat dipratinjau lewat bingkai pertamanya, bukan
+    // dibiarkan jatuh ke tulisan "Video bulat" saja.
+    mediaJenis: String = "",
     onKlik: () -> Unit,
     // true: kutipan dilebarkan selebar gelembung. false: mengikuti
     // isi (media/stiker/poll).
@@ -7396,7 +7447,23 @@ private fun Kutipan(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (media.isNotEmpty()) {
-                    GambarMedia(media, maksLebar = 36.dp, maksTinggi = 36.dp)
+                    if (mediaJenis == "video" || mediaJenis == "ptv" || mediaJenis == "gif") {
+                        val poster by produceState<ImageBitmap?>(null, media) {
+                            value = withContext(konteksGambar) { posterVideo(media) }
+                        }
+                        poster?.let {
+                            Image(
+                                bitmap = it,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(if (mediaJenis == "ptv") CircleShape else RoundedCornerShape(6.dp)),
+                            )
+                        }
+                    } else {
+                        GambarMedia(media, maksLebar = 36.dp, maksTinggi = 36.dp)
+                    }
                     Spacer(Modifier.width(7.dp))
                 }
                 Column {
