@@ -663,11 +663,20 @@ func (s *Store) pesanMilikSaya(chat, id string) bool {
 // diproses satu jalur saja di kejadian.go; dua jalur untuk laporan yang
 // sama membuat hitungannya dobel.
 func (s *Store) simpanTandaTerima(chat, id, jid string, status int) error {
+	// Dasar hitungan = max(kali, sudah dibaca ? 1 : 0).
+	//
+	// Baris yang sudah "dibaca" SEBELUM kolom `kali` ada bernilai 0
+	// padahal statusnya 3. Dulu dasar itu 0, jadi laporan berikutnya
+	// menghasilkan 0+1 = 1 — sama dengan angka yang sudah tampil, dan
+	// tontonan ulang orang itu tidak pernah terlihat naik. Dengan
+	// dasar 1, laporan berikutnya menjadi 2.
 	_, err := s.db.Exec(`
 		insert into tanda_terima (chat_jid, pesan_id, jid, status, waktu, kali)
 		values (?, ?, ?, ?, ?, case when ? >= 3 then 1 else 0 end)
 		on conflict(chat_jid, pesan_id, jid) do update set
-			kali   = tanda_terima.kali + case when excluded.status >= 3 then 1 else 0 end,
+			kali   = max(tanda_terima.kali,
+			             case when tanda_terima.status >= 3 then 1 else 0 end)
+			         + case when excluded.status >= 3 then 1 else 0 end,
 			status = max(tanda_terima.status, excluded.status),
 			waktu  = excluded.waktu`,
 		chat, id, jid, status, sekar(), status)

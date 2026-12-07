@@ -94,3 +94,34 @@ func TestKaliPenontonStatus(t *testing.T) {
 		}
 	}
 }
+
+// Baris "dibaca" dari sebelum kolom `kali` ada bernilai 0 padahal
+// statusnya 3. Satu laporan berikutnya harus menaikkannya ke 2 —
+// bukan tetap 1, karena tontonan ulang orang itu jadi tidak terlihat
+// (persis keluhan "sudah dilihat berkali-kali, tetap tertulis 1×").
+func TestKaliNaikDariBarisLama(t *testing.T) {
+	st := storeUji(t)
+
+	if err := st.simpanTandaTerima(chatStatus, "s2", "a", 3); err != nil {
+		t.Fatalf("simpanTandaTerima: %v", err)
+	}
+	// Tiru baris lama: sudah dibaca, hitungan belum pernah dicatat.
+	if _, err := st.db.Exec(
+		`update tanda_terima set kali = 0 where pesan_id = 's2' and jid = 'a'`); err != nil {
+		t.Fatalf("reset kali: %v", err)
+	}
+	if err := st.simpanTandaTerima(chatStatus, "s2", "a", 3); err != nil {
+		t.Fatalf("simpanTandaTerima kedua: %v", err)
+	}
+
+	terima, err := st.daftarTandaTerima(chatStatus, "s2")
+	if err != nil {
+		t.Fatalf("daftarTandaTerima: %v", err)
+	}
+	if len(terima) != 1 {
+		t.Fatalf("harap 1 baris, dapat %d", len(terima))
+	}
+	if terima[0].Kali != 2 {
+		t.Fatalf("tontonan ulang baris lama harus jadi 2×, dapat %d", terima[0].Kali)
+	}
+}

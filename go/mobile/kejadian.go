@@ -193,6 +193,17 @@ func (b *Bridge) tanganiKejadianTambahan(evt any) bool {
 // "diterima", dan menurunkannya akan membuat centang mundur.
 func (b *Bridge) tanganiTandaTerima(v *events.Receipt) {
 	chat := v.Chat.String()
+	// Jejak MENTAH setiap laporan, dicatat SEBELUM disaring jenisnya,
+	// supaya terbukti apakah server mengirim ulang saat status dibuka
+	// berkali-kali oleh orang yang sama. SEMUA jenis ikut dicatat untuk
+	// chat status (termasuk `delivered`), plus `*_self` dan laporan
+	// tanpa id pesan (n=0). `delivered` chat biasa tidak dicatat agar
+	// jejak tidak banjir.
+	if chat == chatStatus || v.Type != types.ReceiptTypeDelivered {
+		b.catat(fmt.Sprintf("terima %s oleh %s chat=%s n=%d ids=%v",
+			v.Type, v.Sender.String(), v.Chat.String(), len(v.MessageIDs), v.MessageIDs))
+	}
+
 	status := 0
 	switch v.Type {
 	case types.ReceiptTypeDelivered:

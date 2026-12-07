@@ -3062,14 +3062,19 @@ func (b *Bridge) emitKehadiran(jid string, online bool) {
 	b.safe(func() { b.list.OnKehadiran(jid, online) })
 }
 
-// catat menyimpan kejadian terakhir (maksimal 12) supaya bisa
+// catat menyimpan kejadian terakhir (maksimal 200) supaya bisa
 // dibaca dari /status di laptop.
+//
+// 200, bukan 12: pertanyaan seperti "apakah server mengirim ulang
+// laporan baca saat status dibuka berkali-kali" hanya bisa dijawab
+// dari jejak ini, dan buffer kecil mudah terhapus oleh kejadian lain
+// (pesan masuk) sebelum sempat dibaca.
 func (b *Bridge) catat(baris string) {
 	b.catatanMu.Lock()
 	defer b.catatanMu.Unlock()
 	b.catatan = append(b.catatan, time.Now().Format("15:04:05")+" "+baris)
-	if len(b.catatan) > 12 {
-		b.catatan = b.catatan[len(b.catatan)-12:]
+	if len(b.catatan) > 200 {
+		b.catatan = b.catatan[len(b.catatan)-200:]
 	}
 }
 
