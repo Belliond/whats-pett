@@ -89,6 +89,9 @@ fun Pembaruan(
     saluran: List<Saluran>,
     galatSaluran: String,
     onBuatStatus: () -> Unit,
+    // Tombol kamera di sudut: membuka layar kamera status (bukan dialog
+    // "Buat status" — itu dipakai kartu "Status saya").
+    onKamera: () -> Unit,
     onBukaStatus: (List<Pesan>, Int) -> Unit,
     onIkutiSaluran: (String) -> Unit,
     onSegarkanSaluran: () -> Unit,
@@ -199,7 +202,7 @@ fun Pembaruan(
                 .size(56.dp)
                 .clip(RoundedCornerShape(18.dp))
                 .background(W_KacaNaik)
-                .clickable(onClick = onBuatStatus),
+                .clickable(onClick = onKamera),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

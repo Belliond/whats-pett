@@ -231,6 +231,7 @@ import com.whatspett.bridge.SekaliTampil
 import com.whatspett.bridge.TandaTerima
 import com.whatspett.ui.chat.PanelEkspresi
 import com.whatspett.ui.kamera.KameraCepat
+import com.whatspett.ui.kamera.KameraStatus
 import com.whatspett.ui.kamera.PerekamBulat
 import com.whatspett.ui.status.Pembaruan
 import com.whatspett.bridge.SetelanPrivasi
@@ -344,6 +345,7 @@ internal fun TabStatus(
     var awalOrang by remember { mutableIntStateOf(0) }
     var mulai by remember { mutableIntStateOf(0) }
     var buat by remember { mutableStateOf(false) }
+    var kamera by remember { mutableStateOf(false) }
     var menuStatus by remember { mutableStateOf(false) }
     var privasiStatus by remember { mutableStateOf(false) }
 
@@ -365,6 +367,7 @@ internal fun TabStatus(
                     buka = true
                 }
             },
+            onKamera = { kamera = true },
             onBukaStatus = { daftar, i ->
                 val p = daftar.getOrNull(i) ?: daftar.firstOrNull()
                 val jid = p?.pengirim?.ifBlank { p.chatJid }
@@ -402,6 +405,31 @@ internal fun TabStatus(
                     onClick = { menuStatus = false; onMuatStatus() },
                 )
             }
+        }
+    }
+
+    // Layar kamera status (rancangan "Kamera Status"): pratinjau penuh,
+    // jepret, galeri, dan pilihan Teks | Foto | Video. Jendela dialog
+    // penuh layar — pola yang sama dengan pemutar [StatusPenuh] — supaya
+    // geseran tab di belakangnya tidak ikut bergerak.
+    if (kamera) {
+        Dialog(
+            onDismissRequest = { kamera = false },
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
+        ) {
+            KameraStatus(
+                onTutup = { kamera = false },
+                // Tab "Teks" menutup kamera dan membuka penulis status teks.
+                onTeks = { kamera = false; buat = true },
+                // Hasil jepretan/pilihan galeri langsung dikirim ke status.
+                onKirim = { berkas, jenis ->
+                    kamera = false
+                    onKirimStatusMedia(berkas, jenis, "")
+                },
+            )
         }
     }
 
@@ -1319,8 +1347,8 @@ private fun IkonMata(modifier: Modifier = Modifier, warna: Color = Color.White) 
         // Kelopak: dua busur yang bertemu di sudut kiri dan kanan.
         val kelopak = Path().apply {
             moveTo(0f, h / 2f)
-            quadraticBezierTo(w / 2f, -h * 0.08f, w, h / 2f)
-            quadraticBezierTo(w / 2f, h * 1.08f, 0f, h / 2f)
+            quadraticTo(w / 2f, -h * 0.08f, w, h / 2f)
+            quadraticTo(w / 2f, h * 1.08f, 0f, h / 2f)
             close()
         }
         drawPath(kelopak, warna, style = Stroke(width = w * 0.09f))
