@@ -2820,8 +2820,33 @@ func (b *Bridge) TransplantSesi(jsonSesi string, nomorNoise int) error {
 // pengaturannya ditulis ulang di tiap jalur, dan itu berbahaya:
 // satu jalur yang lupa memasang sesuatu membuat fitur mati diam-diam
 // hanya pada jalur itu.
+// logStanza meneruskan baris log whatsmeow ke logger bawaan, dan
+// menyalin stanza MENTAH dari server yang menyangkut status ke jejak
+// /status. Peristiwa yang sudah diurai tidak cukup untuk membuktikan
+// apakah server mengirim laporan ulang saat status dibuka berkali-kali
+// oleh orang yang sama: hanya stanza aslinya yang bisa menjawabnya.
+type logStanza struct {
+	b    *Bridge
+	base waLog.Logger
+}
+
+func (l logStanza) Warnf(m string, a ...any)  { l.base.Warnf(m, a...) }
+func (l logStanza) Errorf(m string, a ...any) { l.base.Errorf(m, a...) }
+func (l logStanza) Infof(m string, a ...any)  { l.base.Infof(m, a...) }
+
+func (l logStanza) Debugf(m string, a ...any) {
+	l.base.Debugf(m, a...)
+	if baris := fmt.Sprintf(m, a...); strings.Contains(baris, "status@broadcast") {
+		l.b.catat("RAW " + baris)
+	}
+}
+
+func (l logStanza) Sub(mod string) waLog.Logger {
+	return logStanza{b: l.b, base: l.base.Sub(mod)}
+}
+
 func (b *Bridge) buatKlien(device *wastore.Device) *whatsmeow.Client {
-	c := whatsmeow.NewClient(device, waLog.Stdout("wa", "WARN", true))
+	c := whatsmeow.NewClient(device, logStanza{b: b, base: waLog.Stdout("wa", "WARN", true)})
 	c.QRClientType = whatsmeow.PairClientChrome
 
 	// Pesan yang gagal didekripsi (biasanya pesan grup saat sender
