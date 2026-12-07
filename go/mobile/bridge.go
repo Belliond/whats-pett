@@ -454,6 +454,11 @@ func (b *Bridge) onEvent(evt any) {
 	case *events.Connected:
 		b.catat("tersambung sebagai " + b.MyJID())
 		b.emitConnected()
+		// Nama buku alamat yang disinkron WhatsApp hanya ada di
+		// basis data whatsmeow. Tanpa disalin, kontak yang
+		// tersimpan di WhatsApp — tetapi tidak ada di buku telepon
+		// perangkat ini — tetap tampil sebagai nomor.
+		go b.safe(b.sinkronNamaWA)
 	case *events.Disconnected:
 		b.catat("terputus")
 		b.emitDisconnected("terputus")

@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.mau.fi/whatsmeow/types"
 )
 
 // daftarkanAPI memasang seluruh endpoint fitur baru.
@@ -198,7 +200,7 @@ func (b *Bridge) apiDiagPasangan(w http.ResponseWriter, _ *http.Request) {
 // Hanya membaca: tidak ada yang ditulis ke tabel mana pun. Dipakai
 // untuk menjawab "apakah nama yang hilang masih ada di suatu tempat?"
 // sebelum memutuskan perlu tidaknya pemulihan otomatis.
-func (b *Bridge) apiDiagNama(w http.ResponseWriter, _ *http.Request) {
+func (b *Bridge) apiDiagNama(w http.ResponseWriter, r *http.Request) {
 	c := b.klien()
 	if c == nil || c.Store == nil || c.Store.Contacts == nil {
 		jawabGalat(w, http.StatusServiceUnavailable, errString("belum tertaut"))
@@ -206,6 +208,30 @@ func (b *Bridge) apiDiagNama(w http.ResponseWriter, _ *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
+
+	// Satu JID bisa ditanyakan langsung: dipakai untuk memastikan dari
+	// mana nama sebuah percakapan berasal (buku alamat vs push name).
+	if jid := r.FormValue("jid"); jid != "" {
+		j, err := types.ParseJID(jid)
+		if err != nil {
+			jawabGalat(w, http.StatusBadRequest, err)
+			return
+		}
+		info, err := c.Store.Contacts.GetContact(ctx, j)
+		if err != nil {
+			jawabGalat(w, http.StatusInternalServerError, err)
+			return
+		}
+		jawabJSON(w, map[string]any{
+			"jid":       jid,
+			"ada":       info.Found,
+			"fullName":  info.FullName,
+			"firstName": info.FirstName,
+			"pushName":  info.PushName,
+			"bisnis":    info.BusinessName,
+		})
+		return
+	}
 
 	semua, err := c.Store.Contacts.GetAllContacts(ctx)
 	if err != nil {
