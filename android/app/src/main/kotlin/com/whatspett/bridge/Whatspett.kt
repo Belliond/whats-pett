@@ -412,6 +412,8 @@ data class Keadaan(
     /** Status kita yang daftar penontonnya sedang dibuka. */
     val penontonStatusId: String = "",
     val penontonStatus: List<TandaTerima> = emptyList(),
+    /** Daftar penonton masih diambil: UI belum tahu jumlahnya. */
+    val penontonStatusMemuat: Boolean = false,
     /** Pesan yang tersemat di percakapan yang sedang dibuka (maks 3). */
     val semat: List<Pesan> = emptyList(),
     /** Jalur berkas hasil ekspor chat yang siap dibagikan. */
@@ -1915,19 +1917,40 @@ object Whatspett : Listener {
             it.copy(
                 penontonStatusId = id,
                 penontonStatus = if (it.penontonStatusId == id) it.penontonStatus else emptyList(),
+                // Selama permintaan berjalan jumlahnya BELUM diketahui.
+                // Dulu tidak ada penandanya, jadi lembar penonton yang
+                // baru dibuka sempat menampilkan "0"/"Belum ada penonton"
+                // padahal daftarnya sedang diambil.
+                penontonStatusMemuat = true,
             )
         }
         scope.launch {
-            val hasil = runCatching {
-                json.decodeFromString<List<TandaTerima>>(b.penontonStatus(id))
-            }.getOrDefault(emptyList())
+            // Sampai DUA percobaan, seperti [muatPesan]: basis data
+            // sesekali menolak permintaan yang datang bersamaan.
+            // Sebelum ini satu kegagalan sekilas langsung tampil sebagai
+            // "0 penonton" dan tidak pernah dicoba lagi.
+            var hasil: List<TandaTerima>? = null
+            for (percobaan in 1..2) {
+                hasil = runCatching {
+                    json.decodeFromString<List<TandaTerima>>(b.penontonStatus(id))
+                }.getOrNull()
+                if (hasil != null) break
+                if (percobaan == 1) delay(250)
+            }
             if (_keadaan.value.penontonStatusId != id) return@launch
-            _keadaan.update { it.copy(penontonStatus = hasil) }
+            _keadaan.update {
+                it.copy(
+                    penontonStatus = hasil ?: it.penontonStatus,
+                    penontonStatusMemuat = false,
+                )
+            }
         }
     }
 
     fun tutupPenontonStatus() {
-        _keadaan.update { it.copy(penontonStatusId = "", penontonStatus = emptyList()) }
+        _keadaan.update {
+            it.copy(penontonStatusId = "", penontonStatus = emptyList(), penontonStatusMemuat = false)
+        }
     }
 
     /** Memeriksa apakah nomor-nomor ini terdaftar di WhatsApp. */

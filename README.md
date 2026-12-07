@@ -1001,6 +1001,7 @@ release dan logcat tidak menampilkan apa pun dari Go.
 | `GET /api/media-tertunda` | hitung media yang belum berberkas, dikelompokkan per jenis |
 | `GET /api/diag-nama` | hitung nama yang masih tersimpan di basis data whatsmeow |
 | `GET /api/diag-pasangan` | baca-saja: isi `pasangan_jid` + pemetaan tiap baris LID ke nomor teleponnya |
+| `GET /api/diag-penonton` | baca-saja: penonton status kita dari `tanda_terima` + berapa kali (`kali`) tiap orang; `id` membatasi satu status |
 
 `tertaut` bernilai `loggedIn() && connected()` — **bukan** hanya
 "punya ID". Setelah 516, `Store.ID` sudah terisi padahal server

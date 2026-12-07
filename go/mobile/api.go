@@ -64,6 +64,7 @@ func (b *Bridge) daftarkanAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/cadangan", b.apiCadangan)
 	mux.HandleFunc("/api/diag-nama", b.apiDiagNama)
 	mux.HandleFunc("/api/diag-pasangan", b.apiDiagPasangan)
+	mux.HandleFunc("/api/diag-penonton", b.apiDiagPenonton)
 	mux.HandleFunc("/api/sinkron-kontak", b.apiSinkronKontak)
 	mux.HandleFunc("/api/buku-telepon", b.apiBukuTelepon)
 	mux.HandleFunc("/api/unduh-media", b.apiUnduhMedia)
@@ -192,6 +193,67 @@ func (b *Bridge) apiDiagPasangan(w http.ResponseWriter, _ *http.Request) {
 		"jumlahLid":      len(out),
 		"baris":          out,
 	})
+}
+
+// apiDiagPenonton melaporkan isi tabel `tanda_terima` untuk status
+// KITA: siapa saja penontonnya dan berapa kali tiap orang tercatat
+// membuka tiap status (`kali`).
+//
+// Hanya membaca. Dipakai untuk memastikan laporan "dibaca" benar-benar
+// tersimpan sebelum menyalahkan tampilan, dan untuk menjawab "berapa
+// kali orang yang sama melihat status saya".
+//
+// Parameter `id` (opsional) membatasi ke satu status.
+func (b *Bridge) apiDiagPenonton(w http.ResponseWriter, r *http.Request) {
+	id := r.FormValue("id")
+	rows, err := b.store.db.Query(`
+		select pesan_id, jid, status, coalesce(kali, 0), waktu
+		  from tanda_terima
+		 where chat_jid = ? and (? = '' or pesan_id = ?)
+		 order by pesan_id, waktu`, chatStatus, id, id)
+	if err != nil {
+		jawabGalat(w, http.StatusInternalServerError, err)
+		return
+	}
+	defer rows.Close()
+
+	type baris struct {
+		Pesan  string `json:"pesan"`
+		JID    string `json:"jid"`
+		Status int    `json:"status"`
+		Kali   int    `json:"kali"`
+		Waktu  int64  `json:"waktu"`
+	}
+	type ringkas struct {
+		Pesan    string `json:"pesan"`
+		Orang    int    `json:"orang"`
+		Tayangan int    `json:"tayangan"`
+		KaliMaks int    `json:"kaliMaks"`
+	}
+	out := make([]baris, 0, 64)
+	var ringkasan []ringkas
+	for rows.Next() {
+		var t baris
+		if err := rows.Scan(&t.Pesan, &t.JID, &t.Status, &t.Kali, &t.Waktu); err != nil {
+			jawabGalat(w, http.StatusInternalServerError, err)
+			return
+		}
+		out = append(out, t)
+		if n := len(ringkasan); n == 0 || ringkasan[n-1].Pesan != t.Pesan {
+			ringkasan = append(ringkasan, ringkas{Pesan: t.Pesan})
+		}
+		s := &ringkasan[len(ringkasan)-1]
+		s.Orang++
+		s.Tayangan += t.Kali
+		if t.Kali > s.KaliMaks {
+			s.KaliMaks = t.Kali
+		}
+	}
+	if err := rows.Err(); err != nil {
+		jawabGalat(w, http.StatusInternalServerError, err)
+		return
+	}
+	jawabOK(w, map[string]any{"jumlah": len(out), "ringkas": ringkasan, "baris": out})
 }
 
 // apiDiagNama melaporkan seberapa banyak nama yang masih bisa

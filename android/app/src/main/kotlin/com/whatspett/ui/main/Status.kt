@@ -1044,8 +1044,11 @@ internal fun StatusPenuh(
                                     Text(
                                         // WhatsApp menghitung ORANG; hitungan
                                         // "dilihat N×" per orang ada di
-                                        // lembar penonton.
-                                        "${penontonKini.size}",
+                                        // lembar penonton. Selama daftarnya
+                                        // masih diambil, "0" tidak ditampilkan
+                                        // dulu supaya tidak menyesatkan.
+                                        if (penontonKini.isEmpty() && k.penontonStatusMemuat) "…"
+                                        else "${penontonKini.size}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color.White,
                                     )
@@ -1255,7 +1258,8 @@ internal fun StatusPenuh(
                             // sebagai laporan "dibaca". Kalau laporan
                             // dibaca dimatikan, daftarnya memang kosong.
                             Text(
-                                "Belum ada penonton yang tercatat. Daftar ini datang dari laporan dibaca " +
+                                if (k.penontonStatusMemuat) "Memuat penonton…"
+                                else "Belum ada penonton yang tercatat. Daftar ini datang dari laporan dibaca " +
                                     "WhatsApp, jadi bila laporan dibaca dimatikan daftarnya tidak terisi.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = W_TeksKedua,
@@ -1325,20 +1329,17 @@ private fun waktuPenonton(ms: Long): String {
 }
 
 /**
- * Baris kecil di bawah nama penonton: waktu, ditambah "dilihat N×" HANYA
- * bila benar-benar lebih dari sekali.
+ * Baris kecil di bawah nama penonton: waktu, ditambah "dilihat N×" —
+ * berapa kali ORANG ITU membuka status ini.
  *
- * WhatsApp mengirim SATU laporan "dibaca" per penonton, jadi angka 1
- * berarti "sudah dilihat", bukan sekali tayangan. Menampilkannya sebagai
- * "dilihat 1×" membuat hitungannya tampak rusak.
+ * Dulu angkanya hanya muncul bila lebih dari satu kali, sehingga
+ * pengguna yang mencari "berapa kali dilihat" tidak menemukannya di
+ * mana pun (WhatsApp sendiri tidak menampilkan angka ini).
  */
-private fun penontonSubjudul(t: TandaTerima): String {
+internal fun penontonSubjudul(t: TandaTerima): String {
+    val kali = if (t.kali > 0) t.kali else 1
     val waktu = waktuPenonton(t.waktu)
-    return when {
-        t.kali > 1 && waktu.isNotEmpty() -> "$waktu · dilihat ${t.kali}×"
-        t.kali > 1 -> "dilihat ${t.kali}×"
-        else -> waktu
-    }
+    return if (waktu.isEmpty()) "dilihat ${kali}×" else "$waktu · dilihat ${kali}×"
 }
 
 /**

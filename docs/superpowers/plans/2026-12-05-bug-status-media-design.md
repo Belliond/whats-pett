@@ -26,6 +26,15 @@
   menyebut total tayangan. Batas protokol dilaporkan ke pengguna; tidak ada cara
   klien untuk mengarang angka.
 
+### Pembaruan 2026-12-07 (keputusan diganti)
+
+Label per orang kini SELALU tampil ("Hari ini, 13:32 · dilihat 1×"): pengguna
+mencari "berapa kali dilihat oleh orang yang sama" dan tidak menemukannya di mana
+pun, karena angka 1 disembunyikan. Bukti `/api/diag-penonton` pada status video
+sendiri (38 penonton): `kaliMaks = 1` — WhatsApp memang hanya mengirim SATU
+laporan "dibaca" per orang per status, jadi angka di atas 1 baru muncul kalau
+orang itu benar-benar membuka statusnya lagi.
+
 ## Pendekatan design
 
 Satu perubahan token di `ui/theme/Color.kt` + `Theme.kt` + `Type.kt` (kaca terang,
