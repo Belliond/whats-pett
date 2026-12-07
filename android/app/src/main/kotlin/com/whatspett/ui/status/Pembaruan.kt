@@ -37,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import com.whatspett.R
 import com.whatspett.bridge.Pesan
 import com.whatspett.bridge.Saluran
+import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.main.AVATAR_ABU_GELAP
 import com.whatspett.ui.main.AVATAR_ABU_TERANG
 import com.whatspett.ui.main.IkonJelajah
@@ -366,6 +368,11 @@ private fun KartuSaya(terakhir: Pesan?, onKlik: () -> Unit) {
 /** Kartu satu kontak: sampul + nama + waktu di bawah, seperti rancangan. */
 @Composable
 private fun KartuStatus(g: Kelompok, foto: String, onKlik: () -> Unit) {
+    // Foto profil pengirim status diunduh menyusul. Tanpa ini kartu
+    // selalu bersiluet walaupun WhatsApp menampilkan fotonya.
+    LaunchedEffect(g.jid, foto) {
+        if (foto.isEmpty() && g.jid.isNotBlank()) Whatspett.muatFotoOrang(g.jid)
+    }
     val p = g.daftar.last()
     BingkaiKartu(p.mediaBerkas, p.jenis, onKlik = onKlik) {
         // Cincin foto profil seperti WhatsApp: hijau bila belum dilihat,
