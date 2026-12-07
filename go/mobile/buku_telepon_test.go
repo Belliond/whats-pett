@@ -233,3 +233,67 @@ func TestImporBukuTeleponDaftarRusak(t *testing.T) {
 		t.Fatalf("daftar kosong: %v", err)
 	}
 }
+
+// Nomor yang punya PERCAKAPAN tetapi belum punya baris `kontak` tetap
+// harus mendapat nama. Dulu kandidat JID hanya diambil dari tabel
+// `kontak`, jadi percakapan berbentuk nomor yang belum pernah dibuatkan
+// baris kontak jatuh ke tampilan nomor ("+62 831-9481-1784") walau
+// nomornya tersimpan di buku telepon HP.
+func TestImporBukuTeleponIsiNomorPunyaChat(t *testing.T) {
+	b := bridgeUji(t)
+	jid := "6283194811784@s.whatsapp.net"
+	if err := b.store.simpanChat(jid, "", "halo", 5); err != nil {
+		t.Fatalf("simpanChat: %v", err)
+	}
+
+	daftar := `[{"nama":"Petrus","nomor":"+62 831-9481-1784"}]`
+	if _, err := b.ImporBukuTelepon(daftar); err != nil {
+		t.Fatalf("ImporBukuTelepon: %v", err)
+	}
+
+	if got := b.store.namaKontak(jid); got != "Petrus" {
+		t.Fatalf("kontak tidak dibuat/diisi: %q", got)
+	}
+	cs := b.store.segarkanNamaChatDaftar(mustChat(t, b))
+	if len(cs) != 1 || cs[0].Nama != "Petrus" {
+		t.Fatalf("judul chat tidak memakai nama buku telepon: %+v", cs)
+	}
+}
+
+// Orang yang datang sebagai LID hanya punya nomornya di `pasangan_jid`.
+// Nomor itu juga harus jadi kandidat, supaya percakapan LID mendapat
+// nama dari buku telepon.
+func TestImporBukuTeleponLewatPasanganLID(t *testing.T) {
+	b := bridgeUji(t)
+	const lid = "14199665238156@lid"
+	const pn = "6288276694644@s.whatsapp.net"
+	if err := b.store.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	if err := b.store.simpanChat(lid, "", "halo", 5); err != nil {
+		t.Fatalf("simpanChat: %v", err)
+	}
+
+	daftar := `[{"nama":"Bot Saya","nomor":"+62 882-7669-4644"}]`
+	if _, err := b.ImporBukuTelepon(daftar); err != nil {
+		t.Fatalf("ImporBukuTelepon: %v", err)
+	}
+
+	if got := b.store.namaKontak(pn); got != "Bot Saya" {
+		t.Fatalf("kontak pasangan tidak diisi: %q", got)
+	}
+	cs := b.store.segarkanNamaChatDaftar(mustChat(t, b))
+	if len(cs) != 1 || cs[0].Nama != "Bot Saya" {
+		t.Fatalf("judul chat LID tidak memakai nama buku telepon: %+v", cs)
+	}
+}
+
+// mustChat membaca daftar chat mentah (tanpa penyegaran nama).
+func mustChat(t *testing.T, b *Bridge) []Chat {
+	t.Helper()
+	cs, err := b.store.daftarChat()
+	if err != nil {
+		t.Fatalf("daftarChat: %v", err)
+	}
+	return cs
+}

@@ -97,10 +97,22 @@ func (b *Bridge) ImporBukuTelepon(daftarJSON string) (string, error) {
 		}
 	}
 
-	// Cocokkan dengan JID yang SUDAH ada di tabel kontak. Membaca
+	// Cocokkan dengan JID yang SUDAH dikenal aplikasi. Membaca
 	// seluruhnya sekaligus: jumlahnya ribuan, dan satu query jauh
 	// lebih murah daripada satu query per nomor.
-	rows, err := b.store.db.Query(`select jid from kontak`)
+	//
+	// Sumbernya bukan cuma tabel `kontak`: percakapan bisa ada di
+	// tabel `chat` tanpa baris `kontak`, dan orang yang datang dengan
+	// LID hanya punya nomornya di `pasangan_jid`. Dulu hanya `kontak`
+	// yang dibaca, sehingga nomor yang tersimpan di buku telepon HP
+	// tidak pernah mendapat nama dan daftar chat jatuh ke nomor
+	// ("+62 831-9481-1784") padahal WhatsApp asli menampilkan namanya.
+	rows, err := b.store.db.Query(`
+		select jid from kontak
+		union
+		select jid from chat
+		union
+		select pn from pasangan_jid`)
 	if err != nil {
 		return "", err
 	}
