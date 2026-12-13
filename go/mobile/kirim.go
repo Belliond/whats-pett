@@ -531,6 +531,33 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 	ci := konteksPesan(chat, k, tujuan)
 	var msg *waE2E.Message
 
+	// Stiker bersuara: berkas damping audio di folder stiker ikut
+	// diunggah sebagai media audio, lalu ditempel ke StickerMessage.
+	// Gagal mengunggah audio TIDAK menggagalkan stiker — lebih baik
+	// stiker diam terkirim daripada tidak terkirim sama sekali.
+	var suaraStiker *waE2E.AudioMessage
+	if jenis == "stiker" {
+		if jalur := suaraDamping(berkas); jalur != "" {
+			suaraData, rerr := os.ReadFile(jalur)
+			if rerr != nil || len(suaraData) == 0 {
+				b.catatGalat("audio stiker tidak bisa dibaca: " + jalur)
+			} else if up2, uerr := c.Upload(ctx, suaraData, whatsmeow.MediaAudio); uerr != nil {
+				b.catatGalat("audio stiker gagal diunggah: " + uerr.Error())
+			} else {
+				suaraStiker = &waE2E.AudioMessage{
+					URL:           proto.String(up2.URL),
+					DirectPath:    proto.String(up2.DirectPath),
+					MediaKey:      up2.MediaKey,
+					FileEncSHA256: up2.FileEncSHA256,
+					FileSHA256:    up2.FileSHA256,
+					FileLength:    proto.Uint64(up2.FileLength),
+					Mimetype:      proto.String(mimeDari("audio", jalur)),
+					PTT:           proto.Bool(false),
+				}
+			}
+		}
+	}
+
 	switch jenis {
 	case "gambar":
 		msg = &waE2E.Message{ImageMessage: &waE2E.ImageMessage{
@@ -621,7 +648,7 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			ContextInfo:   ci,
 		}}
 	case "stiker":
-		msg = &waE2E.Message{StickerMessage: &waE2E.StickerMessage{
+		st := &waE2E.StickerMessage{
 			URL:           proto.String(up.URL),
 			DirectPath:    proto.String(up.DirectPath),
 			MediaKey:      up.MediaKey,
@@ -631,7 +658,13 @@ func (b *Bridge) KirimMedia(chat string, jenis string, berkas string, teks strin
 			Mimetype:      proto.String(mime),
 			IsAnimated:    proto.Bool(false),
 			ContextInfo:   ci,
-		}}
+		}
+		// Stiker bersuara: audionya adalah media tersendiri yang
+		// menempel di StickerMessage.audio.
+		if suaraStiker != nil {
+			st.Audio = &waE2E.StickerMessage_AudioMessage{AudioMessage: suaraStiker}
+		}
+		msg = &waE2E.Message{StickerMessage: st}
 	default:
 		return "", fmt.Errorf("jenis media tidak dikenal: %q", jenis)
 	}
@@ -1100,6 +1133,23 @@ func opusDiDalamOgg(data []byte) bool {
 // mimeDari menebak tipe MIME dari jenis media dan nama berkas.
 // WhatsApp butuh MIME yang benar; tebakan yang salah membuat
 // penerima gagal membuka berkasnya.
+// ekstensiSuaraStiker adalah ekstensi berkas audio yang boleh menemani
+// stiker bersuara di folder stiker. `.mp4` dan `.webm` sengaja tidak
+// ikut: keduanya stiker bergerak, bukan suara.
+var ekstensiSuaraStiker = []string{".ogg", ".opus", ".m4a", ".mp3", ".aac", ".wav", ".amr"}
+
+// suaraDamping mencari berkas audio dengan nama dasar sama di folder
+// yang sama dengan stiker. Kosong berarti stiker ini tidak bersuara.
+func suaraDamping(berkas string) string {
+	dasar := strings.TrimSuffix(berkas, filepath.Ext(berkas))
+	for _, ext := range ekstensiSuaraStiker {
+		if _, err := os.Stat(dasar + ext); err == nil {
+			return dasar + ext
+		}
+	}
+	return ""
+}
+
 func mimeDari(jenis, nama string) string {
 	switch strings.ToLower(filepath.Ext(nama)) {
 	case ".jpg", ".jpeg":
