@@ -176,6 +176,49 @@ func TestPromptAITidakMengulangPerkenalan(t *testing.T) {
 	}
 }
 
+// Revisi 2: setelah obrolan mengendap 30 menit, asisten wajib
+// memperkenalkan diri sebagai asisten pada balasan pertamanya.
+func TestPromptAIPerkenalanAsistenMenurutJendela30Menit(t *testing.T) {
+	chat := "628111@s.whatsapp.net"
+	uji := func(t *testing.T, umurBalasan time.Duration, wajibPerkenalan bool) {
+		t.Helper()
+		st := storeUji(t)
+		for _, p := range []Pesan{
+			{ChatJID: chat, ID: "m1", Pengirim: chat, DariSaya: false, Teks: "halo", Jenis: "teks", Waktu: sekar() - 5*60*1000},
+			{ChatJID: chat, ID: "m2", Pengirim: chat, DariSaya: true, Teks: "iya", Jenis: "teks", Waktu: sekar() - umurBalasan.Milliseconds()},
+			{ChatJID: chat, ID: "m3", Pengirim: chat, DariSaya: false, Teks: "oi", Jenis: "teks", Waktu: sekar()},
+		} {
+			if _, err := st.simpanPesan(p, false); err != nil {
+				t.Fatalf("simpanPesan %s: %v", p.ID, err)
+			}
+		}
+		b := &Bridge{store: st}
+		pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+		if err != nil {
+			t.Fatalf("promptAI: %v", err)
+		}
+		sistem := pesan[0]["content"]
+		if wajibPerkenalan {
+			if !strings.Contains(sistem, "asisten") || !strings.Contains(strings.ToLower(sistem), "bukan") {
+				t.Fatalf("prompt tidak menyuruh perkenalan asisten: %s", sistem)
+			}
+			if strings.Contains(sistem, "sudah pernah membalas") {
+				t.Fatalf("prompt menganggap percakapan sudah dibalas: %s", sistem)
+			}
+			return
+		}
+		if !strings.Contains(sistem, "sudah pernah membalas") {
+			t.Fatalf("prompt tidak menandai balasan lanjutan: %s", sistem)
+		}
+	}
+	t.Run("balasan 31 menit lalu dianggap percakapan baru", func(t *testing.T) {
+		uji(t, 31*time.Minute, true)
+	})
+	t.Run("balasan 10 menit lalu tidak diperkenalkan lagi", func(t *testing.T) {
+		uji(t, 10*time.Minute, false)
+	})
+}
+
 func TestPromptAIMemakaiNamaPemilikDariSetelan(t *testing.T) {
 	st := storeUji(t)
 	chat := "628111@s.whatsapp.net"

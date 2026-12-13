@@ -705,7 +705,7 @@ func TestPromptAIPerkenalanAsistenMenurutJendela30Menit(t *testing.T) {
 		}
 		sistem := pesan[0]["content"]
 		if wajibPerkenalan {
-			if !strings.Contains(sistem, "asisten") || !strings.Contains(sistem, "bukan") {
+			if !strings.Contains(sistem, "asisten") || !strings.Contains(strings.ToLower(sistem), "bukan") {
 				t.Fatalf("prompt tidak menyuruh perkenalan asisten: %s", sistem)
 			}
 			if strings.Contains(sistem, "sudah pernah membalas") {
