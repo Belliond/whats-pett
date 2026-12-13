@@ -66,10 +66,12 @@ bersuara. Semuanya soal perilaku yang terlihat di HP, bukan arsitektur baru.
 
 ## Pilihan yang saya ambil sendiri (boleh dibantah)
 
-- **Batas "sudah pernah dibalas" tidak ikut 30 menit.** Kalau ikut, tiap 30
+- **Batas "sudah pernah dibalas" tidak ikut 30 menit.** ~~Kalau ikut, tiap 30
   menit asisten memperkenalkan lagi "saya sedang <status>" — mengulang
   kalimat yang membosankan. Dipakai jendela 24 jam lewat satu kueri hitung
-  kecil (`adaBalasanSayaSejak`).
+  kecil (`adaBalasanSayaSejak`).~~ **Dibatalkan pemilik di Revisi 2:** jendelanya
+  justru dibuat 30 menit, supaya asisten memperkenalkan diri lagi setelah
+  obrolan mengendap.
 - **Jeda 30 menit sebagai tetapan** `konteksJedaAI`, bukan isian UI.
 - **Berkas damping ditandai dari nama**, bukan tabel baru: `<id>.<ext>` gambar
   dan `<id>.<ext>` audio dalam satu folder. Tidak ada migrasi basis data.
@@ -84,7 +86,8 @@ bersuara. Semuanya soal perilaku yang terlihat di HP, bukan arsitektur baru.
 
 - `konteksJedaAI = 30 * time.Minute`.
 - `promptAI`: saring riwayat dengan `sejak`; cadangan satu pesan terbaru.
-- `sudah` dihitung dari `adaBalasanSayaSejak(chat, 24*time.Jam)`.
+- `sudah` dihitung dari `adaBalasanSayaSejak(chat, batas 30 menit)` — lihat
+  bagian **Revisi 2** di bawah; semula 24 jam.
 - `balasanDenganAI(chat, p Pesan)`: `p` = pesan pemicu.
 - `sudahDibalasSendiri(chat, p)`: benar bila pesan terbaru chat itu
   `dari_saya` dan (waktu, id) lebih besar daripada pemicu. Dipanggil sebelum
@@ -147,3 +150,47 @@ bersuara. Semuanya soal perilaku yang terlihat di HP, bukan arsitektur baru.
 - Berkas damping menghapus kemungkinan dua stiker memakai nama dasar sama;
   nama dasar adalah ID pesan, jadi benturan hanya bisa terjadi bila dua pesan
   ber-ID sama di folder yang sama.
+
+## Revisi 2 — perkenalan asisten setelah 30 menit mengendap
+
+Diminta pemilik saat uji tangan: "saat chat pertama dengan orang, mau apa pun
+chat yang dikirim lawan bicara, saya mau AI-nya mengenalkan diri dulu sebagai
+asisten, bukan langsung membalas seolah-olah itu saya."
+
+### Keadaan sekarang
+
+- `promptAI` menghitung `sudah` = ada pesan `dari_saya` sejak **24 jam** lalu.
+- Kalau `sudah` salah, aturan no. 1 cuma menyuruh "sampaikan dengan wajar bahwa
+  <pemilik> sedang <status> dan kamu yang menemani ngobrol dulu". Kalimat itu
+  tidak pernah menyebut dirinya asisten, jadi model gampang membalas sebagai
+  pemilik.
+
+### Keputusan (dipilih pemilik)
+
+- **D7 — Jendelanya 30 menit, bukan 24 jam (pilihan B).** Setelah obrolan
+  mengendap 30 menit, asisten memperkenalkan diri lagi. Konsekuensi yang
+  dipilih pemilik: orang yang cuma mengobrol sekali lalu hilang berbulan-bulan
+  akan diperkenalkan lagi, dan balasan manual pemilik juga me-reset jendela itu,
+  karena pesan asisten dan pesan pemilik sama-sama tercatat `dari_saya`.
+
+### Bagian yang berubah
+
+- `balasan_ai.go`: konstanta `jedaPernahBalasAI` (24 jam) dihapus; `promptAI`
+  memakai batas 30 menit yang sudah dihitungnya untuk konteks (`konteksJedaAI`),
+  jadi satu jendela untuk dua hal.
+- `balasan_ai.go`: aturan no. 1 pada kasus "belum ada balasan dalam 30 menit"
+  dipertegas — balasan **wajib dibuka** dengan menyebut dirinya asisten milik
+  pemilik, menyebut pemilik sedang <status>, dan menegaskan ia **bukan** pemilik;
+  baru sesudah itu menanggapi isi pesan, apa pun isinya. Kasus "sudah ada
+  balasan dalam 30 menit" tidak berubah.
+- Berlaku sama di grup (panggilan saya; di grup pun orang bisa mengira itu
+  pemiliknya).
+
+### Bukti yang harus ada
+
+- Uji Go baru: pesan pemilik 31 menit lalu dianggap percakapan baru, 10 menit
+  lalu tidak.
+- Uji Go baru: teks aturan pada percakapan baru memuat kata "asisten" dan
+  "bukan"; pada percakapan yang sudah dibalas tidak muncul.
+- Uji tangan di HP: orang yang baru pertama chat dibalas dengan perkenalan
+  asisten lebih dulu, apa pun isi pesannya.

@@ -15,7 +15,7 @@
 - Semua teks yang dibaca pengguna dan semua komentar kode berbahasa Indonesia, mengikuti gaya berkas sekitarnya.
 - Perintah Go dijalankan dari `go/` (`go vet ./...`, `go test ./...`).
 - Perintah Gradle dijalankan dengan workdir `android`: `.\gradlew.bat :app:testDebugUnitTest`.
-- Nilai tetap dari spec: `konteksJedaAI = 30 * time.Minute`, `jedaPernahBalasAI = 24 * time.Hour`, `konteksPesanAI = 15`, `batasHarianAI = 40`, `jedaMinAI = 15s`, `jedaMaksAI = 90s`.
+- Nilai tetap dari spec: `konteksJedaAI = 30 * time.Minute`, `konteksPesanAI = 15`, `batasHarianAI = 40`, `jedaMinAI = 15s`, `jedaMaksAI = 90s`. Jendela "sudah pernah dibalas" memakai `konteksJedaAI` yang sama; konstanta `jedaPernahBalasAI` (24 jam) dihapus di Task 8 (Revisi 2 spec).
 - Ekstensi audio damping, urut pencarian: `.ogg .opus .m4a .mp3 .aac .wav .amr`.
 - Kolom `pesan.waktu` bersatuan **milidetik** epoch (`sekar()` di `store.go`); jangan mencampur dengan detik.
 - Tidak menambah dependensi Go/Kotlin. Tidak menambah tabel atau kolom basis data.
@@ -31,6 +31,7 @@
 4. **Stiker video (`.mp4`/`.webm`)** di folder stiker tidak boleh dianggap bersuara; hanya berkas berekstensi audio yang dilampirkan. Task 4 memaku lewat `TestSuaraDampingHanyaEkstensiAudio`.
 5. **Balasan di grup (`@g.us`) dan di chat lain** tidak boleh saling membatalkan. Task 2 memaku lewat `TestSudahDibalasSendiriTerpisahPerChat`.
 6. **Kontak yang juga muncul sebagai baris chat** tidak boleh tampil dua kali dengan saklar berbeda. Tidak ada uji Compose di repo; dibuktikan tangan di Task 7 (langkah 5).
+7. **Percakapan yang mengendap 30 menit** harus dibalas dengan perkenalan asisten lebih dulu, apa pun isi pesan masuknya — pengguna mengharapkan lawan bicara tahu ia sedang bicara dengan asisten, bukan dengan pemiliknya. Task 8 memaku lewat `TestPromptAIPerkenalanAsistenMenurutJendela30Menit` (dua sub-uji: 31 menit lalu, 10 menit lalu).
 
 ---
 
@@ -663,3 +664,138 @@ git add docs/superpowers/specs/2026-12-13-balasan-ai-dan-stiker-bersuara-design.
 git commit -m "uji: hasil uji tangan balasan AI dan stiker bersuara di V2237"
 git push origin main
 ```
+
+---
+
+### Task 8: Perkenalan asisten setelah 30 menit mengendap (Revisi 2)
+
+**Files:**
+- Modify: `go/mobile/balasan_ai.go` (konstanta sekitar baris 52-56; aturan no. 1 di `promptAI`, sekitar baris 514-517)
+- Test: `go/mobile/balasan_ai_test.go` (satu uji baru, dua sub-uji)
+
+**Interfaces:**
+- Consumes: `adaBalasanSayaSejak(jid string, sejak int64)` (Task 1), `konteksJedaAI`, batas waktu `batas` yang sudah dihitung `promptAI` untuk konteks, `sekar()`.
+- Produces: tidak ada tanda tangan fungsi baru. Konstanta `jedaPernahBalasAI` **dihapus**; jendela "sudah pernah dibalas" memakai `batas` (30 menit).
+
+- [ ] **Step 1: Tulis uji baru yang gagal**
+
+Di `go/mobile/balasan_ai_test.go`:
+
+```go
+// Revisi 2: setelah obrolan mengendap 30 menit, asisten wajib
+// memperkenalkan diri sebagai asisten pada balasan pertamanya.
+func TestPromptAIPerkenalanAsistenMenurutJendela30Menit(t *testing.T) {
+	chat := "628111@s.whatsapp.net"
+	uji := func(t *testing.T, umurBalasan time.Duration, wajibPerkenalan bool) {
+		t.Helper()
+		st := storeUji(t)
+		for _, p := range []Pesan{
+			{ChatJID: chat, ID: "m1", Pengirim: chat, DariSaya: false, Teks: "halo", Jenis: "teks", Waktu: sekar() - 5*60*1000},
+			{ChatJID: chat, ID: "m2", Pengirim: chat, DariSaya: true, Teks: "iya", Jenis: "teks", Waktu: sekar() - umurBalasan.Milliseconds()},
+			{ChatJID: chat, ID: "m3", Pengirim: chat, DariSaya: false, Teks: "oi", Jenis: "teks", Waktu: sekar()},
+		} {
+			if _, err := st.simpanPesan(p, false); err != nil {
+				t.Fatalf("simpanPesan %s: %v", p.ID, err)
+			}
+		}
+		b := &Bridge{store: st}
+		pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+		if err != nil {
+			t.Fatalf("promptAI: %v", err)
+		}
+		sistem := pesan[0]["content"]
+		if wajibPerkenalan {
+			if !strings.Contains(sistem, "asisten") || !strings.Contains(sistem, "bukan") {
+				t.Fatalf("prompt tidak menyuruh perkenalan asisten: %s", sistem)
+			}
+			if strings.Contains(sistem, "sudah pernah membalas") {
+				t.Fatalf("prompt menganggap percakapan sudah dibalas: %s", sistem)
+			}
+			return
+		}
+		if !strings.Contains(sistem, "sudah pernah membalas") {
+			t.Fatalf("prompt tidak menandai balasan lanjutan: %s", sistem)
+		}
+	}
+	t.Run("balasan 31 menit lalu dianggap percakapan baru", func(t *testing.T) {
+		uji(t, 31*time.Minute, true)
+	})
+	t.Run("balasan 10 menit lalu tidak diperkenalkan lagi", func(t *testing.T) {
+		uji(t, 10*time.Minute, false)
+	})
+}
+```
+
+- [ ] **Step 2: Jalankan uji, pastikan gagal**
+
+Run (di `go/`): `go test ./mobile -run TestPromptAIPerkenalanAsistenMenurutJendela30Menit -v`
+Expected: FAIL pada sub-uji "31 menit lalu" — `prompt menganggap percakapan sudah dibalas` (jendela lama 24 jam masih menghitung pesan 31 menit lalu).
+
+- [ ] **Step 3: Hapus `jedaPernahBalasAI`, pakai batas 30 menit**
+
+Di `go/mobile/balasan_ai.go`, hapus deklarasi konstanta `jedaPernahBalasAI` beserta komentarnya, lalu di `promptAI` ganti:
+
+```go
+sudah, err := b.store.adaBalasanSayaSejak(chat, time.Now().Add(-jedaPernahBalasAI).UnixMilli())
+```
+
+menjadi (memakai `batas` yang sudah dihitung di atasnya untuk saringan konteks):
+
+```go
+sudah, err := b.store.adaBalasanSayaSejak(chat, batas)
+```
+
+Tambahkan komentar satu baris: jendelanya sengaja sama dengan jendela konteks supaya asisten memperkenalkan diri lagi setelah obrolan mengendap.
+
+- [ ] **Step 4: Pertegas aturan no. 1**
+
+Di `go/mobile/balasan_ai.go`, ganti teks kasus `false` pada aturan no. 1 (susunan `map[bool]string`) menjadi:
+
+```go
+false: "Ini balasan pertama setelah percakapan mengendap. WAJIB buka balasanmu dengan memperkenalkan diri sebagai asisten: sebut terus terang bahwa kamu asisten AI milik " + namaSaya + ", bahwa kamu yang menjawab karena " + namaSaya + " sedang " + s.Status + ", dan bahwa kamu BUKAN " + namaSaya + ". Apa pun isi pesan yang masuk, perkenalan itu tetap harus ada; sesudah itu baru tanggapi pesannya.",
+```
+
+Kasus `true` tidak diubah.
+
+- [ ] **Step 5: Jalankan uji, pastikan lulus**
+
+Run (di `go/`): `go test ./mobile -run TestPromptAI -v`
+Expected: PASS untuk seluruh uji `TestPromptAI*`, termasuk `TestPromptAITidakMengulangPerkenalan` (pesan pemilik 4 detik lalu masih di dalam 30 menit).
+
+- [ ] **Step 6: Seluruh uji Go + vet**
+
+Run (di `go/`): `go vet ./...` lalu `go test ./...`
+Expected: tidak ada keluaran vet; `ok whatspett/mobile`.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add go/mobile/balasan_ai.go go/mobile/balasan_ai_test.go
+git commit -m "perbaiki: asisten memperkenalkan diri lagi setelah obrolan mengendap 30 menit"
+git push origin main
+```
+
+---
+
+### Task 9: Bangun ulang APK dan uji tangan Revisi 2
+
+**Files:**
+- Tidak ada berkas sumber; hasil uji tangan ditulis ke spec.
+
+- [ ] **Step 1: Bangun semua Go → aar → APK**
+
+Run: `. 'alat\env.ps1'; .\alat\bangun-semua.ps1`
+Expected: `OK: ...\WhatsPett.apk (… MB)` (bila skrip berhenti tepat setelah Gradle karena peringatan stderr, jalankan `.\alat\build-apk.ps1` di proses PowerShell sendiri).
+
+- [ ] **Step 2: Pasang di HP**
+
+Run: `. 'D:\Project\perkakas\env.ps1'; adb devices` lalu `adb install -r 'android\app\build\outputs\apk\release\app-release.apk'`
+Expected: `Success`, dan `dumpsys package com.whatspett.app` menunjukkan `lastUpdateTime` baru.
+
+- [ ] **Step 3: Uji perkenalan di HP**
+
+Dari akun WhatsApp lain: kirim pesan apa pun (bahkan cuma "oi") ke chat yang saklar AI-nya menyala, setelah tidak ada obrolan ≥30 menit. Expected: balasan pertama membuka dengan perkenalan sebagai asisten, bukan balasan seolah-olah pemilik. Kirim lagi di bawah 30 menit → tidak ada perkenalan ulang.
+
+- [ ] **Step 4: Catat hasil**
+
+Tulis bagian "Hasil uji tangan" (tanggal, perangkat, hasil tiap poin Task 7 + Revisi 2) ke spec, lalu commit + `git push origin main`.
