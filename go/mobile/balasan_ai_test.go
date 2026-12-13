@@ -111,7 +111,7 @@ func TestPromptAIMemuatStatusDanNama(t *testing.T) {
 	for i, isi := range []string{"halo", "ada?"} {
 		_, err := st.simpanPesan(Pesan{
 			ChatJID: chat, ID: "m" + string(rune('1'+i)), Pengirim: chat, Nama: "Budi",
-			DariSaya: false, Teks: isi, Jenis: "teks", Waktu: int64(i + 1),
+			DariSaya: false, Teks: isi, Jenis: "teks", Waktu: sekar() - int64(100-i),
 		}, false)
 		if err != nil {
 			t.Fatalf("simpanPesan: %v", err)
@@ -153,9 +153,9 @@ func TestPromptAITidakMengulangPerkenalan(t *testing.T) {
 	st := storeUji(t)
 	chat := "628111@s.whatsapp.net"
 	for i, p := range []Pesan{
-		{ChatJID: chat, ID: "a1", Pengirim: chat, DariSaya: false, Teks: "kamu siapa?", Jenis: "teks", Waktu: 1},
-		{ChatJID: chat, ID: "a2", Pengirim: chat, DariSaya: true, Teks: "saya asistennya", Jenis: "teks", Waktu: 2},
-		{ChatJID: chat, ID: "a3", Pengirim: chat, DariSaya: false, Teks: "oke", Jenis: "teks", Waktu: 3},
+		{ChatJID: chat, ID: "a1", Pengirim: chat, DariSaya: false, Teks: "kamu siapa?", Jenis: "teks", Waktu: sekar() - 5000},
+		{ChatJID: chat, ID: "a2", Pengirim: chat, DariSaya: true, Teks: "saya asistennya", Jenis: "teks", Waktu: sekar() - 4000},
+		{ChatJID: chat, ID: "a3", Pengirim: chat, DariSaya: false, Teks: "oke", Jenis: "teks", Waktu: sekar() - 3000},
 	} {
 		if _, err := st.simpanPesan(p, false); err != nil {
 			t.Fatalf("simpanPesan %d: %v", i, err)
@@ -356,5 +356,104 @@ func TestMungkinBalasAITanpaStatusTidakJalan(t *testing.T) {
 	time.Sleep(300 * time.Millisecond)
 	if panggilan.Load() != 0 {
 		t.Fatalf("status kosong tapi API tetap dipanggil (%d)", panggilan.Load())
+	}
+}
+
+// Konteks hanya 30 menit terakhir: obrolan semalam tidak boleh
+// disambung ke pesan pagi ini.
+func TestPromptAIHanyaMemakaiKonteksSegar(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	baru := sekar()
+	for _, p := range []Pesan{
+		{ChatJID: chat, ID: "lama1", Pengirim: chat, Teks: "kemarin", Jenis: "teks", Waktu: baru - 2*60*60*1000},
+		{ChatJID: chat, ID: "baru1", Pengirim: chat, Teks: "baru", Jenis: "teks", Waktu: baru},
+	} {
+		if _, err := st.simpanPesan(p, false); err != nil {
+			t.Fatalf("simpanPesan %s: %v", p.ID, err)
+		}
+	}
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	if len(pesan) != 2 {
+		t.Fatalf("jumlah pesan prompt = %d, mau 2 (system + 1 segar)", len(pesan))
+	}
+	isi := pesan[1]["content"]
+	if !strings.Contains(isi, "baru") || strings.Contains(isi, "kemarin") {
+		t.Fatalf("riwayat tidak tersaring umurnya: %q", isi)
+	}
+}
+
+// Cadangan: kalau semua pesan lebih tua dari 30 menit, satu pesan
+// terbaru tetap dikirim supaya model tidak menerima prompt kosong.
+func TestPromptAICadanganSatuPesanTerbaru(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	if _, err := st.simpanPesan(Pesan{
+		ChatJID: chat, ID: "lama1", Pengirim: chat, Teks: "lama", Jenis: "teks",
+		Waktu: sekar() - 3*60*60*1000,
+	}, false); err != nil {
+		t.Fatalf("simpanPesan: %v", err)
+	}
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	if len(pesan) != 2 || !strings.Contains(pesan[1]["content"], "lama") {
+		t.Fatalf("pesan terbaru tidak dipakai sebagai cadangan: %v", pesan)
+	}
+}
+
+func TestAdaBalasanSayaSejak(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	now := sekar()
+	simpan := func(chat, id string, dariSaya bool, waktu int64) {
+		t.Helper()
+		if _, err := st.simpanPesan(Pesan{
+			ChatJID: chat, ID: id, Pengirim: chat, DariSaya: dariSaya,
+			Teks: "isi", Jenis: "teks", Waktu: waktu,
+		}, false); err != nil {
+			t.Fatalf("simpanPesan %s: %v", id, err)
+		}
+	}
+	simpan(chat, "l1", false, now-2*24*60*60*1000)
+	simpan(chat, "l2", true, now-2*24*60*60*1000+1000)
+
+	ada, err := st.adaBalasanSayaSejak(chat, now-24*60*60*1000)
+	if err != nil {
+		t.Fatalf("adaBalasanSayaSejak: %v", err)
+	}
+	if ada {
+		t.Fatal("balasan dua hari lalu tidak boleh dihitung")
+	}
+
+	simpan(chat, "b1", true, now-60*60*1000)
+	ada, err = st.adaBalasanSayaSejak(chat, now-24*60*60*1000)
+	if err != nil || !ada {
+		t.Fatalf("balasan satu jam lalu harus dihitung: %v", err)
+	}
+	if lain, _ := st.adaBalasanSayaSejak("628999@s.whatsapp.net", now-24*60*60*1000); lain {
+		t.Fatal("chat lain ikut terhitung")
+	}
+}
+
+func TestPromptAISelaluBahasaIndonesia(t *testing.T) {
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI("628111@s.whatsapp.net", SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	sistem := pesan[0]["content"]
+	if !strings.Contains(sistem, "bahasa Indonesia") {
+		t.Fatalf("prompt tidak menyuruh bahasa Indonesia: %s", sistem)
+	}
+	if strings.Contains(sistem, "bahasa yang dipakai lawan bicara") {
+		t.Fatalf("prompt masih mengikuti bahasa lawan bicara: %s", sistem)
 	}
 }

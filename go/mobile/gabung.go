@@ -363,6 +363,25 @@ func (s *Store) ambilPesanGabungan(jid string, batas int) ([]Pesan, error) {
 	return s.ambilPesanDariJids(s.jidGabungan(jid), batas)
 }
 
+// adaBalasanSayaSejak melaporkan apakah ada pesan dari pemilik akun
+// (dari_saya = 1) di chat ini sejak `sejak` (milidetik epoch).
+func (s *Store) adaBalasanSayaSejak(jid string, sejak int64) (bool, error) {
+	jids := s.jidGabungan(jid)
+	if len(jids) == 0 {
+		return false, nil
+	}
+	args := make([]any, 0, len(jids)+1)
+	for _, j := range jids {
+		args = append(args, j)
+	}
+	args = append(args, sejak)
+	var n int
+	err := s.db.QueryRow(`select count(*) from pesan
+		 where chat_jid in (`+tandaTanya(len(jids))+`) and dari_saya = 1 and waktu >= ?`,
+		args...).Scan(&n)
+	return n > 0, err
+}
+
 func (s *Store) ambilPesanDariJids(jids []string, batas int) ([]Pesan, error) {
 	return s.ambilPesanDariJidsSebelum(jids, batas, nil)
 }
