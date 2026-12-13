@@ -4914,9 +4914,13 @@ private fun Percakapan(
         stikerFavorit = s
     }
     // Daftar ulang isi folder stiker (dipakai setelah simpan/buat/impor).
+    // Hanya berkas gambar: berkas audio damping bersuara ikut tersimpan
+    // di folder yang sama dan tidak boleh tampil sebagai stiker rusak.
     fun segarkanStiker() {
         stikerTersimpan = runCatching {
-            File(ctx.filesDir, "stiker").listFiles()?.filter { it.length() > 0 } ?: emptyList()
+            File(ctx.filesDir, "stiker").listFiles()
+                ?.filter { it.length() > 0 && it.extension.lowercase() in setOf("webp", "webm", "mp4") }
+                ?: emptyList()
         }.getOrDefault(emptyList())
     }
     // Pesan yang sedang disorot sesaat setelah lompat dari kutipan.
@@ -5166,15 +5170,26 @@ private fun Percakapan(
      * (`.webm`/`.mp4`) tidak boleh berubah nama jadi `.webp`, kalau
      * tidak StikerMedia memperlakukannya sebagai gambar diam.
      *
+     * Stiker bersuara: audionya berkas terpisah, jadi ikut disalin
+     * dengan nama dasar yang sama. Tanpa ini stiker yang disimpan
+     * kembali menjadi stiker diam.
+     *
      * @return nama berkas di folder stiker, atau `null` bila gagal.
      */
-    fun simpanStiker(p: Pesan): String? {
+    suspend fun simpanStiker(p: Pesan): String? {
         val src = File(p.mediaBerkas)
         if (!src.exists()) return null
         return runCatching {
             val dir = File(ctx.filesDir, "stiker").apply { mkdirs() }
             val nama = p.id + "." + src.extension.ifEmpty { "webp" }
             src.copyTo(File(dir, nama), overwrite = true)
+            if (p.audioMime.isNotEmpty()) {
+                val jalur = p.audioStiker.ifEmpty { Whatspett.unduhSuaraStiker(p.chatJid, p.id) }
+                val audio = File(jalur)
+                if (jalur.isNotEmpty() && audio.exists() && audio.length() > 0) {
+                    audio.copyTo(File(dir, p.id + "." + audio.extension.ifEmpty { "ogg" }), overwrite = true)
+                }
+            }
             nama
         }.getOrNull()
     }
@@ -5953,25 +5968,29 @@ private fun Percakapan(
             p = p,
             favorit = (p.id + "." + File(p.mediaBerkas).extension.ifEmpty { "webp" }) in stikerFavorit,
             onTambahPaket = {
-                if (simpanStiker(p) != null) {
-                    segarkanStiker()
-                    android.widget.Toast.makeText(
-                        ctx, "Stiker ditambahkan.", android.widget.Toast.LENGTH_SHORT,
-                    ).show()
-                }
                 stikerMenu = null
+                skop.launch {
+                    if (simpanStiker(p) != null) {
+                        segarkanStiker()
+                        android.widget.Toast.makeText(
+                            ctx, "Stiker ditambahkan.", android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
             },
             onEdit = {
                 stikerMenu = null
                 pemilihBuatStiker.launch("image/*")
             },
             onFavorit = { mau ->
-                val nama = simpanStiker(p)
-                if (nama != null) {
-                    simpanFavorit(if (mau) stikerFavorit + nama else stikerFavorit - nama)
-                    segarkanStiker()
-                }
                 stikerMenu = null
+                skop.launch {
+                    val nama = simpanStiker(p)
+                    if (nama != null) {
+                        simpanFavorit(if (mau) stikerFavorit + nama else stikerFavorit - nama)
+                        segarkanStiker()
+                    }
+                }
             },
             onTutup = { stikerMenu = null },
         )
