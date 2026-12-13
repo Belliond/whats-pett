@@ -3014,6 +3014,7 @@ private fun LayarSetelan(
             onSimpan = { url, model, nama, gaya, status, kunci, pemilik ->
                 Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik)
             },
+            kontak = k.kontak,
             chats = k.chats.filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") },
             balasOtomatis = k.balasOtomatis,
             onBalasOtomatis = { jid, on -> Whatspett.aturBalasOtomatis(jid, on) },

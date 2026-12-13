@@ -36,6 +36,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.TextStyle
 import com.whatspett.bridge.Chat
+import com.whatspett.bridge.Kontak
 import com.whatspett.bridge.SetelanAsistenAI
 import com.whatspett.ui.theme.W_Bahaya
 import com.whatspett.ui.theme.W_KacaNaik
@@ -56,6 +57,7 @@ internal fun DialogAsistenAI(
     ai: SetelanAsistenAI,
     onTutup: () -> Unit,
     onSimpan: (url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String) -> Unit,
+    kontak: List<Kontak> = emptyList(),
     chats: List<Chat> = emptyList(),
     balasOtomatis: Set<String> = emptySet(),
     onBalasOtomatis: (jid: String, on: Boolean) -> Unit = { _, _ -> },
@@ -67,6 +69,27 @@ internal fun DialogAsistenAI(
     var status by remember(ai) { mutableStateOf(ai.status) }
     var pemilik by remember(ai) { mutableStateOf(ai.pemilik) }
     var kunci by remember(ai) { mutableStateOf("") }
+    var cari by remember { mutableStateOf("") }
+
+    // Saklar disimpan per JID bentuk apa pun (nomor, LID, grup, siaran),
+    // jadi barisnya diambil dari SELURUH kontak lalu ditambah chat yang
+    // bukan kontak (grup dan nomor tak dikenal). Duplikat dibuang, lalu
+    // diurutkan menurut nama supaya mudah dicari.
+    val baris = remember(kontak, chats) {
+        val dariKontak = kontak
+            .filter { !it.jid.endsWith("@broadcast") }
+            .map { it.jid to judulChat(it.jid, it.nama) }
+        val dariChat = chats
+            .filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") }
+            .map { it.jid to judulChat(it.jid, it.nama, it.nomor) }
+        (dariKontak + dariChat)
+            .distinctBy { it.first }
+            .sortedBy { it.second.lowercase() }
+    }
+    val tampil = baris.filter {
+        val q = cari.trim()
+        q.isEmpty() || it.second.contains(q, ignoreCase = true) || nomorRapi(it.first).contains(q)
+    }
 
     AlertDialog(
         onDismissRequest = onTutup,
@@ -117,27 +140,29 @@ internal fun DialogAsistenAI(
                     color = W_TeksRedup,
                 )
                 Spacer(Modifier.height(4.dp))
-                if (chats.isEmpty()) {
+                IsianAI("Cari kontak", cari, "nama atau nomor") { cari = it }
+                Spacer(Modifier.height(8.dp))
+                if (baris.isEmpty()) {
                     Text(
-                        "Belum ada chat. Buka daftar chat dulu supaya muncul di sini.",
+                        "Belum ada kontak maupun chat yang bisa dijawab.",
                         style = MaterialTheme.typography.bodySmall,
                         color = W_TeksRedup,
                     )
                 } else {
-                    chats.forEach { c ->
+                    tampil.forEach { (jid, judul) ->
                         Row(
                             Modifier.fillMaxWidth().padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                judulChat(c.jid, c.nama, c.nomor),
+                                judul,
                                 modifier = Modifier.weight(1f),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = W_Teks,
                             )
                             Switch(
-                                checked = c.jid in balasOtomatis,
-                                onCheckedChange = { onBalasOtomatis(c.jid, it) },
+                                checked = jid in balasOtomatis,
+                                onCheckedChange = { onBalasOtomatis(jid, it) },
                             )
                         }
                     }
