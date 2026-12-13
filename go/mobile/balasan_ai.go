@@ -341,8 +341,10 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 			delete(b.aiJalan, kunci)
 			b.aiMu.Unlock()
 		}()
-		if err := b.balasanDenganAI(chat); err != nil {
-			b.catatGalat("balasan AI gagal untuk " + chat + ": " + err.Error())
+		if err := b.balasanDenganAI(chat, p); err != nil {
+			if !errors.Is(err, errAIBatal) {
+				b.catatGalat("balasan AI gagal untuk " + chat + ": " + err.Error())
+			}
 			return
 		}
 		// Kuota dihitung SETELAH balasan benar-benar terkirim: kegagalan
@@ -355,10 +357,18 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 
 // balasanDenganAI menyusun prompt, memanggil API, lalu mengirim
 // hasilnya sebagai balasan di chat tersebut.
-func (b *Bridge) balasanDenganAI(chat string) error {
+//
+// `pemicu` adalah pesan masuk yang membuat asisten menjawab. Dipakai
+// untuk membatalkan balasan bila pemilik sudah membalas duluan.
+func (b *Bridge) balasanDenganAI(chat string, pemicu Pesan) error {
 	s := b.setelanAI()
 	if !s.KunciTerpasang {
 		return errors.New("kunci API belum diisi")
+	}
+	// Diperiksa SEBELUM panggilan API: kalau pemilik sudah membalas,
+	// kuota dan token tidak perlu dibuang.
+	if b.sudahDibalasSendiri(chat, pemicu) {
+		return errAIBatal
 	}
 
 	pesan, err := b.promptAI(chat, s)
@@ -379,7 +389,34 @@ func (b *Bridge) balasanDenganAI(chat string) error {
 	// Tunda seperti manusia mengetik. Balasan instan adalah pola bot
 	// yang paling gampang dikenali, jadi jangan kirim langsung.
 	time.Sleep(jedaMengetikAI(teks))
-	_, err = b.KirimTeks(chat, teks, "")
+	return b.kirimBalasanAI(chat, pemicu, teks)
+}
+
+// errAIBatal menandai balasan yang sengaja tidak dikirim karena pemilik
+// sudah membalas duluan. Bukan kegagalan, jadi tidak dicatat sebagai
+// galat dan tidak memakan kuota harian.
+var errAIBatal = errors.New("balasan AI dibatalkan: pemilik sudah membalas")
+
+// sudahDibalasSendiri benar bila pesan terbaru di chat itu berasal dari
+// pemilik akun dan bukan pesan pemicu — artinya balasan asisten tidak
+// diperlukan lagi.
+func (b *Bridge) sudahDibalasSendiri(chat string, pemicu Pesan) bool {
+	terbaru, err := b.store.ambilPesanGabungan(chat, 1)
+	if err != nil || len(terbaru) == 0 {
+		// Gagal membaca tidak boleh membuat asisten diam.
+		return false
+	}
+	t := terbaru[len(terbaru)-1]
+	return t.DariSaya && t.ID != pemicu.ID
+}
+
+// kirimBalasanAI memeriksa ulang tepat sebelum kirim: selama jeda
+// mengetik, pemilik bisa keburu membalas sendiri.
+func (b *Bridge) kirimBalasanAI(chat string, pemicu Pesan, teks string) error {
+	if b.sudahDibalasSendiri(chat, pemicu) {
+		return errAIBatal
+	}
+	_, err := b.KirimTeks(chat, teks, "")
 	return err
 }
 

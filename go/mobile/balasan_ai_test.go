@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -455,5 +456,92 @@ func TestPromptAISelaluBahasaIndonesia(t *testing.T) {
 	}
 	if strings.Contains(sistem, "bahasa yang dipakai lawan bicara") {
 		t.Fatalf("prompt masih mengikuti bahasa lawan bicara: %s", sistem)
+	}
+}
+
+// Pemilik sudah membalas duluan: balasan asisten untuk pesan itu tidak
+// perlu dikirim lagi.
+func TestSudahDibalasSendiri(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	now := sekar()
+	pemicu := Pesan{ChatJID: chat, ID: "m1", Pengirim: chat, Teks: "halo", Jenis: "teks", Waktu: now}
+	if _, err := st.simpanPesan(pemicu, false); err != nil {
+		t.Fatalf("simpanPesan pemicu: %v", err)
+	}
+	b := &Bridge{store: st}
+	if b.sudahDibalasSendiri(chat, pemicu) {
+		t.Fatal("belum ada balasan pemilik, tapi dianggap sudah dibalas")
+	}
+
+	if _, err := st.simpanPesan(Pesan{
+		ChatJID: chat, ID: "m2", Pengirim: chat, DariSaya: true,
+		Teks: "iya", Jenis: "teks", Waktu: now + 1000,
+	}, false); err != nil {
+		t.Fatalf("simpanPesan balasan: %v", err)
+	}
+	if !b.sudahDibalasSendiri(chat, pemicu) {
+		t.Fatal("balasan pemilik sesudah pemicu harus membatalkan")
+	}
+
+	// Pesan BARU dari lawan bicara sesudah balasan pemilik tetap dijawab.
+	pemicu2 := Pesan{ChatJID: chat, ID: "m3", Pengirim: chat, Teks: "lagi", Jenis: "teks", Waktu: now + 2000}
+	if _, err := st.simpanPesan(pemicu2, false); err != nil {
+		t.Fatalf("simpanPesan pemicu2: %v", err)
+	}
+	if b.sudahDibalasSendiri(chat, pemicu2) {
+		t.Fatal("pesan baru sesudah balasan pemilik harus tetap dijawab")
+	}
+}
+
+// Balasan pemilik di satu chat tidak boleh membatalkan chat lain.
+func TestSudahDibalasSendiriTerpisahPerChat(t *testing.T) {
+	st := storeUji(t)
+	grup := "123@g.us"
+	pribadi := "628111@s.whatsapp.net"
+	now := sekar()
+	pemicu := Pesan{ChatJID: pribadi, ID: "p1", Pengirim: pribadi, Teks: "halo", Jenis: "teks", Waktu: now}
+	for _, p := range []Pesan{
+		pemicu,
+		{ChatJID: grup, ID: "g1", Pengirim: grup, DariSaya: true, Teks: "sudah saya balas", Jenis: "teks", Waktu: now + 1000},
+	} {
+		if _, err := st.simpanPesan(p, false); err != nil {
+			t.Fatalf("simpanPesan %s: %v", p.ID, err)
+		}
+	}
+	b := &Bridge{store: st}
+	if b.sudahDibalasSendiri(pribadi, pemicu) {
+		t.Fatal("balasan di grup membatalkan chat pribadi")
+	}
+}
+
+func TestKirimBalasanAIDibatalkan(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	now := sekar()
+	pemicu := Pesan{ChatJID: chat, ID: "m1", Pengirim: chat, Teks: "halo", Jenis: "teks", Waktu: now}
+	for _, p := range []Pesan{
+		pemicu,
+		{ChatJID: chat, ID: "m2", Pengirim: chat, DariSaya: true, Teks: "iya", Jenis: "teks", Waktu: now + 1000},
+	} {
+		if _, err := st.simpanPesan(p, false); err != nil {
+			t.Fatalf("simpanPesan %s: %v", p.ID, err)
+		}
+	}
+	sebelum, err := st.ambilPesanGabungan(chat, 50)
+	if err != nil {
+		t.Fatalf("ambilPesanGabungan: %v", err)
+	}
+	b := &Bridge{store: st}
+	err = b.kirimBalasanAI(chat, pemicu, "halo, ini R bot")
+	if !errors.Is(err, errAIBatal) {
+		t.Fatalf("galat = %v, mau errAIBatal", err)
+	}
+	sesudah, err := st.ambilPesanGabungan(chat, 50)
+	if err != nil {
+		t.Fatalf("ambilPesanGabungan: %v", err)
+	}
+	if len(sesudah) != len(sebelum) {
+		t.Fatalf("ada %d baris pesan baru padahal dibatalkan", len(sesudah)-len(sebelum))
 	}
 }
