@@ -241,9 +241,14 @@ func TestPromptAIMemakaiNamaPemilikDariSetelan(t *testing.T) {
 func TestJedaAIMeniruManusia(t *testing.T) {
 	for _, teks := range []string{"", "ok", strings.Repeat("a", 600)} {
 		d := jedaMengetikAI(teks)
-		if d < 5*time.Second || d > 45*time.Second {
-			t.Fatalf("jeda mengetik untuk %d karakter = %v, di luar 5..45 dtk", len(teks), d)
+		if d < 3*time.Second || d > 15*time.Second {
+			t.Fatalf("jeda mengetik untuk %d karakter = %v, di luar 3..15 dtk", len(teks), d)
 		}
+	}
+	// Jeda antar-balasan satu chat menahan pesan susulan; angka besar
+	// terasa seperti asisten diam.
+	if jedaMinAI < 3*time.Second || jedaMaksAI > 30*time.Second {
+		t.Fatalf("jeda antar-balasan %v..%v terlalu lama", jedaMinAI, jedaMaksAI)
 	}
 	for i := 0; i < 50; i++ {
 		d := jedaAcakAI(jedaMinAI, jedaMaksAI)

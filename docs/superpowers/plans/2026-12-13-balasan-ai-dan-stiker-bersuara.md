@@ -15,7 +15,7 @@
 - Semua teks yang dibaca pengguna dan semua komentar kode berbahasa Indonesia, mengikuti gaya berkas sekitarnya.
 - Perintah Go dijalankan dari `go/` (`go vet ./...`, `go test ./...`).
 - Perintah Gradle dijalankan dengan workdir `android`: `.\gradlew.bat :app:testDebugUnitTest`.
-- Nilai tetap dari spec: `konteksJedaAI = 30 * time.Minute`, `konteksPesanAI = 15`, `batasHarianAI = 40`, `jedaMinAI = 15s`, `jedaMaksAI = 90s`. Jendela "sudah pernah dibalas" memakai `konteksJedaAI` yang sama; konstanta `jedaPernahBalasAI` (24 jam) dihapus di Task 8 (Revisi 2 spec).
+- Nilai tetap dari spec: `konteksJedaAI = 30 * time.Minute`, `konteksPesanAI = 15`, `batasHarianAI = 40`, `jedaMinAI = 8s`, `jedaMaksAI = 25s`. Jendela "sudah pernah dibalas" memakai `konteksJedaAI` yang sama; konstanta `jedaPernahBalasAI` (24 jam) dihapus di Task 8 (Revisi 2 spec). Jeda mengetik: 3–6 dtk + 60 ms/karakter, dipotong 15 dtk (Revisi 3, Task 10).
 - Ekstensi audio damping, urut pencarian: `.ogg .opus .m4a .mp3 .aac .wav .amr`.
 - Kolom `pesan.waktu` bersatuan **milidetik** epoch (`sekar()` di `store.go`); jangan mencampur dengan detik.
 - Tidak menambah dependensi Go/Kotlin. Tidak menambah tabel atau kolom basis data.
@@ -798,4 +798,48 @@ Dari akun WhatsApp lain: kirim pesan apa pun (bahkan cuma "oi") ke chat yang sak
 
 - [ ] **Step 4: Catat hasil**
 
-Tulis bagian "Hasil uji tangan" (tanggal, perangkat, hasil tiap poin Task 7 + Revisi 2) ke spec, lalu commit + `git push origin main`.
+Tulis bagian "Hasil uji tangan" (tanggal, perangkat, hasil tiap poin) ke spec, lalu commit + `git push origin main`.
+
+---
+
+### Task 10: Percepat jeda balasan (Revisi 3)
+
+**Files:**
+- Modify: `go/mobile/balasan_ai.go` (konstanta `jedaMinAI`/`jedaMaksAI` sekitar baris 38-39; `jedaMengetikAI` sekitar baris 455-463)
+- Test: `go/mobile/balasan_ai_test.go` (`TestJedaAIMeniruManusia`)
+
+**Interfaces:**
+- Consumes: `jedaAcakAI(min, maks)`, `jedaMengetikAI(teks string) time.Duration`, pemakaian `jedaMinAI`/`jedaMaksAI` di `mungkinBalasAI`.
+- Produces: tidak ada tanda tangan baru; hanya nilainya yang berubah.
+
+- [ ] **Step 1: Ubah batas uji jadi merah**
+
+Di `TestJedaAIMeniruManusia`: batas jeda mengetik 5..45 dtk → 3..15 dtk, dan tambah pemeriksaan `jedaMinAI < 3*time.Second || jedaMaksAI > 30*time.Second` → gagal.
+
+- [ ] **Step 2: Jalankan uji, pastikan gagal**
+
+Run (di `go/`): `go test ./mobile -run TestJedaAIMeniruManusia -v`
+Expected: FAIL — `jeda mengetik untuk 600 karakter = 45s, di luar 3..15 dtk`.
+
+- [ ] **Step 3: Percepat tetapannya**
+
+`jedaMinAI = 8 * time.Second`, `jedaMaksAI = 25 * time.Second`. Di `jedaMengetikAI`: `jedaAcakAI(3*time.Second, 6*time.Second) + len*60*time.Millisecond`, potong `15 * time.Second`.
+
+- [ ] **Step 4: Uji lulus, vet, seluruh suite**
+
+Run (di `go/`): `go test ./mobile -run TestJedaAIMeniruManusia -v` lalu `go vet ./...` lalu `go test ./...`
+Expected: PASS; vet tanpa keluaran; `ok whatspett/mobile`.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add go/mobile/balasan_ai.go go/mobile/balasan_ai_test.go docs/superpowers/specs/2026-12-13-balasan-ai-dan-stiker-bersuara-design.md docs/superpowers/plans/2026-12-13-balasan-ai-dan-stiker-bersuara.md
+git commit -m "perbaiki: percepat jeda balasan AI"
+git push origin main
+```
+
+- [ ] **Step 6: Bangun ulang + pasang APK, lalu uji tangan**
+
+Sama seperti Task 9 langkah 1-2; hasilnya dicatat bersama hasil uji tangan lain.
+
+---

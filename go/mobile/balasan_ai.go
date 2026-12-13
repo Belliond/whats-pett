@@ -35,8 +35,8 @@ const (
 	// satu chat. Tanpa jeda ini, obrolan cepat menghasilkan puluhan
 	// panggilan API dan terlihat seperti bot spam. Rentangnya diacak
 	// supaya polanya tidak seperti mesin (mengurangi risiko ban).
-	jedaMinAI  = 15 * time.Second
-	jedaMaksAI = 90 * time.Second
+	jedaMinAI  = 8 * time.Second
+	jedaMaksAI = 25 * time.Second
 
 	// batasHarianAI membatasi jumlah balasan per chat per hari.
 	batasHarianAI = 40
@@ -453,11 +453,13 @@ func jedaAcakAI(min, maks time.Duration) time.Duration {
 }
 
 // jedaMengetikAI meniru waktu manusia mengetik jawaban: jeda dasar
-// acak ditambah kira-kira satu detik per 7 karakter, dipotong 45 detik.
+// acak ditambah kira-kira satu detik per 17 karakter, dipotong 15 detik.
+// Angkanya sengaja pendek supaya balasan tidak terasa menggantung; jeda
+// instan tetap dihindari karena itu pola bot yang paling gampang dikenali.
 func jedaMengetikAI(teks string) time.Duration {
-	d := jedaAcakAI(5*time.Second, 11*time.Second) + time.Duration(len([]rune(teks)))*140*time.Millisecond
-	if d > 45*time.Second {
-		d = 45 * time.Second
+	d := jedaAcakAI(3*time.Second, 6*time.Second) + time.Duration(len([]rune(teks)))*60*time.Millisecond
+	if d > 15*time.Second {
+		d = 15 * time.Second
 	}
 	return d
 }

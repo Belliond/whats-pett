@@ -194,3 +194,27 @@ asisten, bukan langsung membalas seolah-olah itu saya."
   "bukan"; pada percakapan yang sudah dibalas tidak muncul.
 - Uji tangan di HP: orang yang baru pertama chat dibalas dengan perkenalan
   asisten lebih dulu, apa pun isi pesannya.
+
+## Revisi 3 — jeda balasan dipercepat
+
+Diminta pemilik saat uji tangan: "ainya ini terlalu lama balesnya, bisa kamu
+cepetin dikit?"
+
+### Keputusan (panggilan saya, boleh dibantah)
+
+- **D8 — Jeda mengetik 3–6 dtk + 60 ms/karakter, dipotong 15 dtk** (semula
+  5–11 dtk + 140 ms/karakter, potong 45 dtk). Balasan 150 karakter: dari
+  sekitar 26 dtk jadi sekitar 12 dtk.
+- **D9 — Jeda antar-balasan satu chat 8–25 dtk** (semula 15–90 dtk). Jeda ini
+  menahan pesan susulan, jadi angka besarnya yang paling terasa seperti
+  asisten diam.
+
+Jeda tetap ada (tidak nol) karena balasan instan adalah pola bot yang paling
+gampang dikenali; yang dipangkas cuma lamanya.
+
+### Bukti yang harus ada
+
+- `TestJedaAIMeniruManusia` memaku batas baru: jeda mengetik 3–15 dtk untuk
+  teks kosong sampai 600 karakter, dan `jedaMinAI`/`jedaMaksAI` di dalam
+  3–30 dtk.
+- Uji tangan: balasan terasa jauh lebih cepat dari sebelumnya.
