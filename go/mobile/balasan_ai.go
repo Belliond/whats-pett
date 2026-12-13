@@ -310,15 +310,23 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 	b.aiMu.Lock()
 	if b.aiJalan == nil {
 		b.aiJalan = map[string]bool{}
-		b.aiTerakhir = map[string]time.Time{}
+		b.aiBoleh = map[string]time.Time{}
+		b.aiTertunda = map[string]Pesan{}
 		b.aiJumlah = map[string]int{}
 	}
+	// Pesan yang datang saat asisten masih menjawab atau masih jeda
+	// TIDAK dibuang: disimpan tertunda dan dijawab setelahnya. Dulu
+	// pesannya hilang, sehingga asisten diam saja saat lawan bicara
+	// membalas cepat.
 	if b.aiJalan[kunci] {
+		b.aiTertunda[kunci] = p
 		b.aiMu.Unlock()
 		return
 	}
-	if t, ada := b.aiTerakhir[kunci]; ada && time.Since(t) < jedaAcakAI(jedaMinAI, jedaMaksAI) {
+	if tunggu := time.Until(b.aiBoleh[kunci]); tunggu > 0 {
+		b.aiTertunda[kunci] = p
 		b.aiMu.Unlock()
+		time.AfterFunc(tunggu, func() { b.jawabTertunda(chat, kunci) })
 		return
 	}
 	hari := time.Now().Format("2006-01-02")
@@ -332,14 +340,19 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 		return
 	}
 	b.aiJalan[kunci] = true
-	b.aiTerakhir[kunci] = time.Now()
+	b.aiBoleh[kunci] = time.Now().Add(jedaAcakAI(jedaMinAI, jedaMaksAI))
 	b.aiMu.Unlock()
 
 	go func() {
 		defer func() {
 			b.aiMu.Lock()
 			delete(b.aiJalan, kunci)
+			_, ada := b.aiTertunda[kunci]
 			b.aiMu.Unlock()
+			// Pesan yang tertunda dijawab setelah jeda habis.
+			if ada {
+				b.jawabTertunda(chat, kunci)
+			}
 		}()
 		if err := b.balasanDenganAI(chat, p); err != nil {
 			if !errors.Is(err, errAIBatal) {
@@ -396,6 +409,18 @@ func (b *Bridge) balasanDenganAI(chat string, pemicu Pesan) error {
 // sudah membalas duluan. Bukan kegagalan, jadi tidak dicatat sebagai
 // galat dan tidak memakan kuota harian.
 var errAIBatal = errors.New("balasan AI dibatalkan: pemilik sudah membalas")
+
+// jawabTertunda mengambil pesan yang tertunda lalu mencoba menjawabnya
+// lagi. Pesan tidak pernah dibuang, hanya ditunda.
+func (b *Bridge) jawabTertunda(chat, kunci string) {
+	b.aiMu.Lock()
+	p, ada := b.aiTertunda[kunci]
+	delete(b.aiTertunda, kunci)
+	b.aiMu.Unlock()
+	if ada {
+		b.mungkinBalasAI(chat, p)
+	}
+}
 
 // sudahDibalasSendiri benar bila pesan terbaru di chat itu berasal dari
 // pemilik akun dan bukan pesan pemicu — artinya balasan asisten tidak

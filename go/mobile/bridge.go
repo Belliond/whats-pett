@@ -153,9 +153,17 @@ type Bridge struct {
 	// aiJalan mencegah dua balasan berjalan bersamaan untuk satu
 	// chat: pesan beruntun dari lawan bicara tidak boleh memicu
 	// beberapa panggilan API sekaligus.
+	//
+	// aiBoleh adalah BATAS WAKTU, bukan waktu balasan terakhir:
+	// jedanya diacak sekali per balasan, bukan diacak ulang di
+	// setiap pemeriksaan.
+	//
+	// aiTertunda menyimpan pesan yang datang saat asisten masih
+	// menjawab atau masih jeda. Pesannya ditunda, bukan dibuang.
 	aiMu       sync.Mutex
 	aiJalan    map[string]bool
-	aiTerakhir map[string]time.Time
+	aiBoleh    map[string]time.Time
+	aiTertunda map[string]Pesan
 	aiJumlah   map[string]int
 	aiHari     string
 

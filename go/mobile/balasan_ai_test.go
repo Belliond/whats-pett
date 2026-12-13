@@ -545,3 +545,86 @@ func TestKirimBalasanAIDibatalkan(t *testing.T) {
 		t.Fatalf("ada %d baris pesan baru padahal dibatalkan", len(sesudah)-len(sebelum))
 	}
 }
+
+// Pesan yang datang saat asisten masih menjawab atau masih jeda TIDAK
+// dibuang: disimpan tertunda lalu dijawab setelahnya. Inilah sebab
+// asisten dulu diam saat lawan bicara membalas cepat.
+func TestMungkinBalasAIMenundaPesanKedua(t *testing.T) {
+	var panggilan atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panggilan.Add(1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"}}]}`))
+	}))
+	defer srv.Close()
+
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna"); err != nil {
+		t.Fatalf("SimpanSetelanAI: %v", err)
+	}
+	chat := "c@s.whatsapp.net"
+	if err := b.AturAutoBalas(chat, true); err != nil {
+		t.Fatal(err)
+	}
+	b.mungkinBalasAI(chat, Pesan{ChatJID: chat, Pengirim: chat, Teks: "halo", Jenis: "teks"})
+	tenggat := time.Now().Add(5 * time.Second)
+	for panggilan.Load() == 0 && time.Now().Before(tenggat) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if panggilan.Load() != 1 {
+		t.Fatalf("balasan pertama tidak jalan (%d panggilan)", panggilan.Load())
+	}
+
+	// Pesan kedua saat asisten masih menjawab: tidak boleh langsung
+	// dijawab, tetapi harus tersimpan.
+	b.mungkinBalasAI(chat, Pesan{ChatJID: chat, Pengirim: chat, Teks: "halo lagi", Jenis: "teks"})
+	time.Sleep(100 * time.Millisecond)
+	if panggilan.Load() != 1 {
+		t.Fatalf("pesan kedua langsung dijawab (%d panggilan)", panggilan.Load())
+	}
+	kunci := st.orangDariJID(chat)
+	b.aiMu.Lock()
+	tertunda, ada := b.aiTertunda[kunci]
+	// Seolah balasan pertama sudah selesai dan jedanya habis.
+	delete(b.aiJalan, kunci)
+	b.aiBoleh[kunci] = time.Time{}
+	b.aiMu.Unlock()
+	if !ada || tertunda.Teks != "halo lagi" {
+		t.Fatalf("pesan kedua tidak disimpan tertunda: %+v (ada=%v)", tertunda, ada)
+	}
+
+	b.jawabTertunda(chat, kunci)
+	tenggat = time.Now().Add(5 * time.Second)
+	for panggilan.Load() < 2 && time.Now().Before(tenggat) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if panggilan.Load() != 2 {
+		t.Fatalf("pesan tertunda tidak dijawab (%d panggilan)", panggilan.Load())
+	}
+	b.aiMu.Lock()
+	_, masih := b.aiTertunda[kunci]
+	b.aiMu.Unlock()
+	if masih {
+		t.Fatal("pesan tertunda tidak dikosongkan setelah dipakai")
+	}
+}
+
+func TestJawabTertundaTanpaPesanTidakJalan(t *testing.T) {
+	var panggilan atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panggilan.Add(1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"}}]}`))
+	}))
+	defer srv.Close()
+
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", ""); err != nil {
+		t.Fatalf("SimpanSetelanAI: %v", err)
+	}
+	b.jawabTertunda("c@s.whatsapp.net", st.orangDariJID("c@s.whatsapp.net"))
+	time.Sleep(100 * time.Millisecond)
+	if panggilan.Load() != 0 {
+		t.Fatalf("tidak ada pesan tertunda tapi API dipanggil (%d)", panggilan.Load())
+	}
+}
