@@ -328,3 +328,83 @@ func TestDaftarKontakLewatiGrupDanBroadcast(t *testing.T) {
 		}
 	}
 }
+
+// tersimpanPerJID memetakan JID → penanda tersimpan dari daftarKontak.
+func tersimpanPerJID(ks []Kontak) map[string]bool {
+	m := make(map[string]bool, len(ks))
+	for _, k := range ks {
+		m[k.JID] = k.Tersimpan
+	}
+	return m
+}
+
+// Penanda `Tersimpan` dipakai pemilih kontak asisten AI: hanya orang
+// yang benar-benar disimpan pengguna yang boleh tampil di sana.
+func TestDaftarKontakMenandaiTersimpan(t *testing.T) {
+	st := storeUji(t)
+
+	// Disimpan lewat buku telepon HP.
+	hp := "6281111111111@s.whatsapp.net"
+	if err := st.simpanNamaBukuTelepon(hp, "Budi Santoso"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon: %v", err)
+	}
+	// Dinamai sendiri oleh pengguna di WhatsPett.
+	kustom := "6282222222222@s.whatsapp.net"
+	if err := st.setNamaKontak(kustom, "Panggilan Sayang"); err != nil {
+		t.Fatalf("setNamaKontak: %v", err)
+	}
+	// Hanya push name dari WhatsApp: belum tentu disimpan pengguna.
+	push := "6283333333333@s.whatsapp.net"
+	if err := st.simpanKontak(Kontak{JID: push, Nama: "Nama WhatsApp"}); err != nil {
+		t.Fatalf("simpanKontak: %v", err)
+	}
+	// Baris yang lahir dari blokir (nama kosong).
+	diblokir := "6284444444444@s.whatsapp.net"
+	if err := st.setBlokirKontak(diblokir, true); err != nil {
+		t.Fatalf("setBlokirKontak: %v", err)
+	}
+	// Pengirim pesan yang belum pernah disimpan.
+	pengirim := "6285555555555@s.whatsapp.net"
+	pesanUji(t, st, pengirim, "m1", "halo", 1, false)
+	if _, err := st.db.Exec(
+		`update pesan set pengirim = ?, pengirim_nama = ? where id = ?`,
+		pengirim, "Orang Asing", "m1"); err != nil {
+		t.Fatalf("update pesan: %v", err)
+	}
+	// Satu orang: baris LID tanpa nama buku telepon + baris nomor
+	// yang tersimpan.
+	lid := "100000000000009@lid"
+	pn := "6286666666666@s.whatsapp.net"
+	_ = st.simpanKontak(Kontak{JID: lid, Nama: "sari"})
+	if err := st.simpanNamaBukuTelepon(pn, "Sari Wulandari"); err != nil {
+		t.Fatalf("simpanNamaBukuTelepon PN: %v", err)
+	}
+	if err := st.simpanPasanganLID(lid, pn, "uji"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+
+	ks, err := st.daftarKontak()
+	if err != nil {
+		t.Fatalf("daftarKontak: %v", err)
+	}
+	tersimpan := tersimpanPerJID(ks)
+	for _, j := range []string{hp, kustom} {
+		if !tersimpan[j] {
+			t.Fatalf("%s harus tersimpan: %+v", j, ks)
+		}
+	}
+	for _, j := range []string{push, diblokir, pengirim} {
+		if tersimpan[j] {
+			t.Fatalf("%s tidak boleh tersimpan: %+v", j, ks)
+		}
+	}
+	if len(ks) != 6 {
+		t.Fatalf("harus 6 baris (pasangan LID→nomor digabung), dapat %d: %+v", len(ks), ks)
+	}
+	if !tersimpan[pn] {
+		t.Fatalf("baris gabungan %s harus tersimpan: %+v", pn, ks)
+	}
+	if tersimpan[lid] {
+		t.Fatalf("baris LID sudah digabung ke nomor, tidak boleh berdiri sendiri: %+v", ks)
+	}
+}

@@ -36,6 +36,12 @@ type Kontak struct {
 	DariSaya   bool   `json:"dariSaya,omitempty"`
 	// Disematkan menaruh kontak di puncak daftar buku alamat.
 	Disematkan bool `json:"disematkan"`
+	// Tersimpan menandai orang yang benar-benar disimpan pengguna:
+	// punya nama buku telepon HP atau nama kustom yang diketik
+	// sendiri. Baris yang hanya berisi push name, blokir, atau
+	// sematan TIDAK termasuk — pemilih kontak asisten AI memakai
+	// penanda ini supaya nomor asing tidak ikut tampil.
+	Tersimpan bool `json:"tersimpan,omitempty"`
 }
 
 // simpanKontak menyimpan/memperbarui satu kontak. Nama kustom
@@ -417,6 +423,7 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 	tambah := func(k Kontak, kustom bool, namaHP string) {
 		key := kunciOrang(k.JID)
 		nama, pangkat := peringkatNama(k, kustom, namaHP)
+		k.Tersimpan = kustom || strings.TrimSpace(namaHP) != ""
 		lama, ada := perOrang[key]
 		if !ada {
 			k.Nama = nama
@@ -424,6 +431,7 @@ func (s *Store) daftarKontak() ([]Kontak, error) {
 			urutan = append(urutan, key)
 			return
 		}
+		lama.k.Tersimpan = lama.k.Tersimpan || k.Tersimpan
 		// Nama: sumber terkuat menang. Kalau sama kuat, nama yang
 		// lebih panjang dipakai supaya "Budi Santoso" tidak
 		// tergeser oleh "Arya".
