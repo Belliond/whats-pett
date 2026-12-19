@@ -142,3 +142,19 @@ AI Studio), bukan hanya token Harbor lewat endpoint OpenAI-compatible.
   2048 memberi ruang agar jawaban tidak terpotong habis oleh "pikiran".
 - Tidak ada uji Compose otomatis; pilihan penyedia harus dibuktikan tangan di
   HP.
+
+## Perbaikan 2026-12-20 — balasan Gemini kadang timeout
+
+Gejala uji tangan: spanduk "balasan AI gagal ... generateContent: context
+deadline exceeded" (batas 45 dtk per percobaan habis tiga kali).
+
+Penyebab: model Gemini 3.x (mis. `gemini-3.8-flash`) memakai tingkat berpikir
+`medium` secara bawaan; Google menyarankan `thinkingLevel: "low"` untuk chat
+yang butuh latensi rendah. Selain itu `temperature` sudah diabaikan/ditolak
+pada migrasi Gemini 3.8. `maxOutputTokens: 2048` juga ikut menghitung token
+pikiran, jadi pikiran bisa menghabiskan kuota dan jawaban menjadi kosong.
+
+Perubahan (`siapkanGemini`): buang `temperature`, tambah
+`generationConfig.thinkingConfig.thinkingLevel = "low"`. Uji
+`TestPanggilAIGeminiMemakaiGenerateContent` memaku badan permintaan (tidak ada
+`temperature`, `maxOutputTokens` 2048, `thinkingLevel` `low`).

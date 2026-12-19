@@ -803,9 +803,12 @@ func siapkanGemini(pesan []map[string]string) ([]byte, error) {
 	}
 	badan := map[string]any{
 		"contents": isi,
+		// Gemini 3.x: `temperature` diabaikan (dan ditolak model baru),
+		// sedangkan thinking bawaan `medium` bikin balasan chat sering
+		// melewati batas waktu, jadi pakai tingkat terendah yang sah.
 		"generationConfig": map[string]any{
-			"temperature":     0.7,
 			"maxOutputTokens": 2048,
+			"thinkingConfig":  map[string]any{"thinkingLevel": "low"},
 		},
 	}
 	if len(sistem) > 0 {

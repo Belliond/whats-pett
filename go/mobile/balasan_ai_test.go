@@ -3,6 +3,7 @@ package mobile
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -695,14 +696,19 @@ func TestPanggilAIGeminiMemakaiGenerateContent(t *testing.T) {
 		GenerationConfig struct {
 			Temperature     float64 `json:"temperature"`
 			MaxOutputTokens int     `json:"maxOutputTokens"`
+			ThinkingConfig  struct {
+				ThinkingLevel string `json:"thinkingLevel"`
+			} `json:"thinkingConfig"`
 		} `json:"generationConfig"`
 	}
-	var kunci, otorisasi, path string
+	var kunci, otorisasi, path, mentah string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path = r.URL.Path
 		kunci = r.Header.Get("x-goog-api-key")
 		otorisasi = r.Header.Get("Authorization")
-		_ = json.NewDecoder(r.Body).Decode(&badan)
+		b, _ := io.ReadAll(r.Body)
+		mentah = string(b)
+		_ = json.Unmarshal(b, &badan)
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"pikir","thought":true},{"text":"hai "},{"text":"Arya"}]}}]}`))
 	}))
@@ -752,7 +758,13 @@ func TestPanggilAIGeminiMemakaiGenerateContent(t *testing.T) {
 	if badan.Contents[1].Role != "model" || badan.Contents[2].Role != "user" {
 		t.Fatalf("peran contents = %+v", badan.Contents)
 	}
-	if badan.GenerationConfig.Temperature != 0.7 || badan.GenerationConfig.MaxOutputTokens != 2048 {
+	// Gemini 3.8 Flash: `temperature` sudah diabaikan/ditolak, dan
+	// thinking bawaan `medium` bisa melewati batas waktu balasan chat.
+	if strings.Contains(mentah, `"temperature"`) {
+		t.Fatalf("temperature tidak boleh dikirim lagi: %s", mentah)
+	}
+	if badan.GenerationConfig.MaxOutputTokens != 2048 ||
+		badan.GenerationConfig.ThinkingConfig.ThinkingLevel != "low" {
 		t.Fatalf("generationConfig = %+v", badan.GenerationConfig)
 	}
 }
