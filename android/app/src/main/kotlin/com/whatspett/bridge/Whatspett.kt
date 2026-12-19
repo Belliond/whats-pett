@@ -170,6 +170,8 @@ data class Kontak(
     val diblokir: Boolean = false,
     val dariSaya: Boolean = false,
     val disematkan: Boolean = false,
+    /** Disimpan pengguna (nama buku telepon HP atau nama kustom). */
+    val tersimpan: Boolean = false,
 )
 
 @Serializable

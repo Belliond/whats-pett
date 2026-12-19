@@ -78,18 +78,19 @@ internal fun DialogAsistenAI(
     val gemini = penyedia == "gemini"
     var cari by remember { mutableStateOf("") }
 
-    // Saklar disimpan per JID bentuk apa pun (nomor, LID, grup, siaran),
-    // jadi barisnya diambil dari SELURUH kontak lalu ditambah chat yang
-    // bukan kontak (grup dan nomor tak dikenal). Duplikat dibuang, lalu
-    // diurutkan menurut nama supaya mudah dicari.
+    // Hanya kontak yang disimpan pengguna (plus grup dari daftar chat).
+    // Chat perorangan sengaja TIDAK diambil dari `chats`: nomor asing
+    // tidak boleh muncul, dan orang yang sama bisa punya dua bentuk JID
+    // (nomor vs LID) sehingga namanya tampil dua kali. `daftarKontak`
+    // sudah menggabungkan satu orang jadi satu baris.
     val baris = remember(kontak, chats) {
         val dariKontak = kontak
-            .filter { !it.jid.endsWith("@broadcast") }
+            .filter { it.tersimpan && !it.jid.endsWith("@broadcast") }
             .map { it.jid to judulChat(it.jid, it.nama) }
-        val dariChat = chats
-            .filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") }
+        val dariGrup = chats
+            .filter { it.jid.endsWith("@g.us") }
             .map { it.jid to judulChat(it.jid, it.nama, it.nomor) }
-        (dariKontak + dariChat)
+        (dariKontak + dariGrup)
             .distinctBy { it.first }
             .sortedBy { it.second.lowercase() }
     }
