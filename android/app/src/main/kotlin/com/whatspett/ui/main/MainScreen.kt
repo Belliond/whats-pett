@@ -650,6 +650,7 @@ private fun Isi(
                     onBersihkanMedia = onBersihkanMedia,
                     onBlokirKontak = onBlokirKontak,
                     onHapusChat = onHapusChat,
+                    onBersihkanChat = onBersihkanChat,
                 )
             }
         }
@@ -4804,6 +4805,7 @@ private fun Percakapan(
     onBersihkanMedia: () -> Unit,
     onBlokirKontak: (String, Boolean) -> Unit,
     onHapusChat: (String) -> Unit,
+    onBersihkanChat: (String) -> Unit = {},
 ) {
     val jid = k.terbuka ?: return
     val ctx = LocalContext.current
@@ -4849,6 +4851,7 @@ private fun Percakapan(
     }
     var infoGrup by remember { mutableStateOf(false) }
     var infoKontak by remember { mutableStateOf(false) }
+    var kosongkanChat by remember(jid) { mutableStateOf(false) }
     // Pencarian di dalam percakapan ini ("" = kotak terbuka, null = tutup).
     var cariChat by remember(jid) { mutableStateOf<String?>(null) }
     // Ubin media yang diketuk dari info kontak: tutup lembar lalu
@@ -5420,6 +5423,7 @@ private fun Percakapan(
                 onJadwalkan = { dialogJadwal = true },
                 onTeksCepat = { teksCepatBuka = true },
                 onCari = { cariChat = if (cariChat == null) "" else null },
+                onKosongkan = { kosongkanChat = true },
             )
         }
 
@@ -6111,6 +6115,28 @@ private fun Percakapan(
         )
     }
 
+    if (kosongkanChat) {
+        AlertDialog(
+            onDismissRequest = { kosongkanChat = false },
+            title = { Text("Kosongkan chat ini?") },
+            text = {
+                Text(
+                    "Semua pesan dan media di percakapan ini akan dihapus dari perangkat ini. " +
+                        "Chat tetap ada di daftar. Percakapan di HP primer tidak terpengaruh.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    kosongkanChat = false
+                    onBersihkanChat(jid)
+                }) { Text("Kosongkan", color = W_Bahaya) }
+            },
+            dismissButton = {
+                TextButton(onClick = { kosongkanChat = false }) { Text("Batal") }
+            },
+        )
+    }
+
     if (infoKontak) {
         val orang = k.kontak.firstOrNull { it.jid == jid }
         LembarInfoKontak(
@@ -6382,6 +6408,7 @@ private fun KepalaPercakapan(
     // Fitur khas Whatspett: teks siap pakai yang disimpan pengguna.
     onTeksCepat: (() -> Unit)? = null,
     onCari: () -> Unit = {},
+    onKosongkan: () -> Unit = {},
 ) {
     var menu by remember { mutableStateOf(false) }
 
@@ -6468,6 +6495,11 @@ private fun KepalaPercakapan(
                     text = { Text(if (grup) "Info grup" else "Info kontak") },
                     leadingIcon = { Icon(Icons.Filled.Info, contentDescription = null) },
                     onClick = { menu = false; onInfo() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Kosongkan chat", color = W_Bahaya) },
+                    leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = W_Bahaya) },
+                    onClick = { menu = false; onKosongkan() },
                 )
                 DropdownMenuItem(
                     text = { Text(if (arsip) "Keluarkan dari arsip" else "Arsipkan") },
