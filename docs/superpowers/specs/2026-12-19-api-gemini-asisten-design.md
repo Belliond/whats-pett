@@ -165,3 +165,10 @@ belum diketahui. `kirimMentahAI` kini mencatat tahap terakhir lewat
 `httptrace` (DNS, sambung, TLS, menunggu jawaban) dan menambahkannya ke pesan
 galat: `... [tahap: <tahap>, <detik> dtk]`. Spanduk berikutnya menunjukkan
 apakah tertahan di jaringan HP atau di Google.
+
+Hasil (03:07): spanduk berbunyi `API 429: {"error":{"code":429,"message":"You
+exceeded your current quota..."}}`. Artinya kuota kunci API Gemini habis
+(free tier `gemini-3.8-flash` sekitar 20 permintaan/hari per project, reset
+tengah malam waktu Pasifik), bukan bug aplikasi. Tidak ada perubahan kode
+untuk ini; pengguna perlu menunggu reset, mengaktifkan billing, ganti model
+ke yang kuotanya tersedia, atau ganti penyedia.
