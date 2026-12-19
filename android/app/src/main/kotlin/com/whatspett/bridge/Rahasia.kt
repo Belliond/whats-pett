@@ -26,6 +26,8 @@ internal object Rahasia {
     private const val PREF = "rahasia"
     const val KUNCI_AI = "kunci_ai"
     const val KUNCI_GEMINI = "kunci_gemini"
+    const val KUNCI_OPENROUTER = "kunci_openrouter"
+    const val KUNCI_GROQ = "kunci_groq"
 
     private fun kunci(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }

@@ -3017,13 +3017,17 @@ private fun LayarSetelan(
         DialogAsistenAI(
             ai = k.ai,
             onTutup = { aturAI = false },
-            onSimpan = { url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini, kunciGemini ->
-                Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini, kunciGemini)
+            onSimpan = { url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini, modelOpenRouter, modelGroq, kunciGemini, kunciOpenRouter, kunciGroq ->
+                Whatspett.simpanSetelanAI(
+                    url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini,
+                    modelOpenRouter, modelGroq, kunciGemini, kunciOpenRouter, kunciGroq,
+                )
             },
             kontak = k.kontak,
             chats = k.chats.filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") },
             balasOtomatis = k.balasOtomatis,
             onBalasOtomatis = { jid, on -> Whatspett.aturBalasOtomatis(jid, on) },
+            onBalasOtomatisBanyak = { jids, on -> Whatspett.aturBalasOtomatisBanyak(jids, on) },
         )
     }
     if (ubahNamaSaya) {

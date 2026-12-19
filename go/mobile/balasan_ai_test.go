@@ -36,7 +36,7 @@ func TestPeriksaURLAMenolakHTTPBukanLoopback(t *testing.T) {
 	// SimpanSetelanAI menolak sebelum menulis apa pun.
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "", "", "", "", ""); err == nil {
+	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "", "", "", "", "", "", ""); err == nil {
 		t.Fatal("setelan http non-loopback seharusnya ditolak")
 	}
 	if got := st.bacaSetelan("ai_url", ""); got != "" {
@@ -101,6 +101,86 @@ func TestAutoBalasMenyeberangLIDdanNomor(t *testing.T) {
 	daftar, err := st.daftarAutoBalas()
 	if err != nil || len(daftar) != 1 {
 		t.Fatalf("daftarAutoBalas: %v (%d)", err, len(daftar))
+	}
+}
+
+// Sakelar di UI harus benar untuk baris nomor maupun LID: daftar aktif
+// dikembalikan dalam semua bentuk JID orang yang sama.
+func TestDaftarAutoBalasJSONMemuatSemuaBentukJID(t *testing.T) {
+	st := storeUji(t)
+	lid := "100000000000002@lid"
+	pn := "6281000000002@s.whatsapp.net"
+	if err := st.simpanPasanganLID(lid, pn, "pesan"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	if err := st.aturAutoBalas(pn, true); err != nil {
+		t.Fatal(err)
+	}
+	b := &Bridge{store: st}
+	baca := func() []string {
+		var daftar []string
+		if err := json.Unmarshal([]byte(b.DaftarAutoBalasJSON()), &daftar); err != nil {
+			t.Fatalf("DaftarAutoBalasJSON: %v", err)
+		}
+		return daftar
+	}
+	ada := func(daftar []string, j string) bool {
+		for _, x := range daftar {
+			if x == j {
+				return true
+			}
+		}
+		return false
+	}
+	daftar := baca()
+	if !ada(daftar, pn) || !ada(daftar, lid) {
+		t.Fatalf("daftar aktif tidak memuat kedua bentuk JID: %v", daftar)
+	}
+	if err := st.aturAutoBalas(lid, false); err != nil {
+		t.Fatal(err)
+	}
+	if daftar := baca(); len(daftar) != 0 {
+		t.Fatalf("setelah dimatikan daftar harus kosong: %v", daftar)
+	}
+}
+
+func TestAturAutoBalasBanyak(t *testing.T) {
+	st := storeUji(t)
+	lid := "100000000000002@lid"
+	pn := "6281000000002@s.whatsapp.net"
+	lain := "6281000000003@s.whatsapp.net"
+	if err := st.simpanPasanganLID(lid, pn, "pesan"); err != nil {
+		t.Fatalf("simpanPasanganLID: %v", err)
+	}
+	b := &Bridge{store: st}
+	daftar := func(jids ...string) string {
+		data, err := json.Marshal(jids)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	if err := b.AturAutoBalasBanyak(daftar(pn, lain), true); err != nil {
+		t.Fatalf("AturAutoBalasBanyak(on): %v", err)
+	}
+	if !st.autoBalasAktif(pn) || !st.autoBalasAktif(lain) || !st.autoBalasAktif(lid) {
+		t.Fatal("menyalakan banyak chat tidak berlaku untuk semua")
+	}
+	// Mematikan dari bentuk LID mematikan orang yang sama; chat lain tetap.
+	if err := b.AturAutoBalasBanyak(daftar(lid), false); err != nil {
+		t.Fatalf("AturAutoBalasBanyak(off): %v", err)
+	}
+	if st.autoBalasAktif(pn) || st.autoBalasAktif(lid) || !st.autoBalasAktif(lain) {
+		t.Fatal("mematikan satu orang ikut mengubah chat lain")
+	}
+	if err := b.AturAutoBalasBanyak(daftar(pn, lain), false); err != nil {
+		t.Fatalf("AturAutoBalasBanyak(off all): %v", err)
+	}
+	if st.autoBalasAktif(lain) {
+		t.Fatal("chat terakhir seharusnya mati")
+	}
+	if err := b.AturAutoBalasBanyak("bukan json", true); err == nil {
+		t.Fatal("daftar tidak sah seharusnya ditolak")
 	}
 }
 
@@ -353,7 +433,7 @@ func TestMungkinBalasAIHanyaUntukChatAktif(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", ""); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", "", "", ""); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	p := Pesan{ChatJID: "c@s.whatsapp.net", Pengirim: "c@s.whatsapp.net", Teks: "halo", Jenis: "teks"}
@@ -396,7 +476,7 @@ func TestMungkinBalasAITanpaStatusTidakJalan(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "", "kunci-uji", "", "openai", ""); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "", "kunci-uji", "", "openai", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.AturAutoBalas("c@s.whatsapp.net", true); err != nil {
@@ -608,7 +688,7 @@ func TestMungkinBalasAIMenundaPesanKedua(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", ""); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", "", "", ""); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	chat := "c@s.whatsapp.net"
@@ -668,7 +748,7 @@ func TestJawabTertundaTanpaPesanTidakJalan(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "", "openai", ""); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "", "openai", "", "", ""); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	b.jawabTertunda("c@s.whatsapp.net", st.orangDariJID("c@s.whatsapp.net"))
@@ -830,10 +910,10 @@ func TestPenyediaGeminiMemakaiKunciSendiri(t *testing.T) {
 	if awal.Penyedia != penyediaAI || awal.ModelGemini != aiModelGeminiBawaan || awal.KunciTerpasang || awal.KunciGeminiTerpasang {
 		t.Fatalf("setelan awal = %+v", awal)
 	}
-	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "kunci-openai", "Krisna", "openai", "gemini-flash-latest"); err != nil {
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "kunci-openai", "Krisna", "openai", "gemini-flash-latest", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", penyediaGemini, "gemini-2.5-flash"); err != nil {
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", penyediaGemini, "gemini-2.5-flash", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	s := b.setelanAI()
@@ -851,17 +931,159 @@ func TestPenyediaGeminiMemakaiKunciSendiri(t *testing.T) {
 	if !s.KunciGeminiTerpasang || b.kunciUntuk(s) != "kunci-gemini" {
 		t.Fatalf("kunci Gemini tidak dipakai: %+v", s)
 	}
-	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", "openai", "gemini-2.5-flash"); err != nil {
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", "openai", "gemini-2.5-flash", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if k := b.kunciUntuk(b.setelanAI()); k != "kunci-openai" {
 		t.Fatalf("kembali ke Harbor memakai kunci %q", k)
 	}
 	// Penyedia tak dikenal ditolak sebelum menulis apa pun.
-	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m", "R", "s", "baru", "", "", "aneh", ""); err == nil {
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m", "R", "s", "baru", "", "", "aneh", "", "", ""); err == nil {
 		t.Fatal("penyedia tak dikenal seharusnya ditolak")
 	}
 	if st := b.store.bacaSetelan("ai_status", ""); st != "kerja" {
 		t.Fatalf("status tertulis walau penyedia ditolak: %q", st)
+	}
+}
+
+// OpenRouter dan Groq memakai jalur /chat/completions dengan alamat, kunci,
+// dan model milik masing-masing.
+func TestPanggilAIOpenRouterDanGroqMemakaiAlamatDanModelSendiri(t *testing.T) {
+	type lihat struct {
+		path, auth, model string
+	}
+	buat := func(catatan *lihat) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var badan struct {
+				Model string `json:"model"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&badan)
+			catatan.path = r.URL.Path
+			catatan.auth = r.Header.Get("Authorization")
+			catatan.model = badan.Model
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"}}]}`))
+		}))
+	}
+	var or, groq lihat
+	srvOR, srvGroq := buat(&or), buat(&groq)
+	defer srvOR.Close()
+	defer srvGroq.Close()
+	lamaOR, lamaGroq := openrouterAlamatAI, groqAlamatAI
+	openrouterAlamatAI, groqAlamatAI = srvOR.URL, srvGroq.URL
+	defer func() { openrouterAlamatAI, groqAlamatAI = lamaOR, lamaGroq }()
+
+	t.Setenv("HARBOR_API_TOKEN", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("GROQ_API_KEY", "")
+	b := &Bridge{store: storeUji(t)}
+	b.SetKunciOpenRouter("kunci-or")
+	b.SetKunciGroq("kunci-groq")
+	pesan := []map[string]string{{"role": "user", "content": "hai"}}
+
+	teks, err := b.panggilAI(SetelanAI{Penyedia: penyediaOpenRouter}, pesan)
+	if err != nil || teks != "hai" {
+		t.Fatalf("OpenRouter: teks=%q err=%v", teks, err)
+	}
+	if or.path != "/chat/completions" || or.auth != "Bearer kunci-or" || or.model != aiModelOpenRouterBawaan {
+		t.Fatalf("permintaan OpenRouter = %+v", or)
+	}
+
+	teks, err = b.panggilAI(SetelanAI{Penyedia: penyediaGroq, ModelGroq: "m-groq"}, pesan)
+	if err != nil || teks != "hai" {
+		t.Fatalf("Groq: teks=%q err=%v", teks, err)
+	}
+	if groq.path != "/chat/completions" || groq.auth != "Bearer kunci-groq" || groq.model != "m-groq" {
+		t.Fatalf("permintaan Groq = %+v", groq)
+	}
+}
+
+func TestPanggilAIOpenRouterTanpaKunciDitolak(t *testing.T) {
+	var panggilan atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panggilan.Add(1)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"}}]}`))
+	}))
+	defer srv.Close()
+	lama := openrouterAlamatAI
+	openrouterAlamatAI = srv.URL
+	defer func() { openrouterAlamatAI = lama }()
+	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("GROQ_API_KEY", "")
+	b := &Bridge{store: storeUji(t)}
+	if _, err := b.panggilAI(SetelanAI{Penyedia: penyediaOpenRouter}, []map[string]string{{"role": "user", "content": "hai"}}); err == nil || !strings.Contains(err.Error(), "kunci API belum diisi") {
+		t.Fatalf("galat kunci kosong OpenRouter = %v", err)
+	}
+	if _, err := b.panggilAI(SetelanAI{Penyedia: penyediaGroq}, []map[string]string{{"role": "user", "content": "hai"}}); err == nil || !strings.Contains(err.Error(), "kunci API belum diisi") {
+		t.Fatalf("galat kunci kosong Groq = %v", err)
+	}
+	if panggilan.Load() != 0 {
+		t.Fatalf("server dipanggil %d kali tanpa kunci", panggilan.Load())
+	}
+}
+
+func TestPenyediaOpenRouterGroqMemakaiKunciSendiri(t *testing.T) {
+	t.Setenv("HARBOR_API_TOKEN", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("OPENROUTER_API_KEY", "")
+	t.Setenv("GROQ_API_KEY", "")
+	b := &Bridge{store: storeUji(t)}
+	awal := b.setelanAI()
+	if awal.ModelOpenRouter != aiModelOpenRouterBawaan || awal.ModelGroq != aiModelGroqBawaan ||
+		awal.KunciOpenRouterTerpasang || awal.KunciGroqTerpasang {
+		t.Fatalf("setelan awal = %+v", awal)
+	}
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "kunci-openai", "Krisna", "openai", "gemini-flash-latest", "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", penyediaOpenRouter, "gemini-flash-latest", "or/custom", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", penyediaGroq, "gemini-flash-latest", "or/custom", ""); err != nil {
+		t.Fatal(err)
+	}
+	s := b.setelanAI()
+	if b.kunciAI() != "kunci-openai" {
+		t.Fatalf("kunci OpenAI tertimpa: %q", b.kunciAI())
+	}
+	if s.ModelOpenRouter != "or/custom" || s.ModelGroq != aiModelGroqBawaan || s.KunciOpenRouterTerpasang || s.KunciGroqTerpasang {
+		t.Fatalf("setelan OpenRouter/Groq = %+v", s)
+	}
+	if k := b.kunciUntuk(SetelanAI{Penyedia: penyediaOpenRouter}); k != "" {
+		t.Fatalf("OpenRouter memakai kunci penyedia lain: %q", k)
+	}
+	if k := b.kunciUntuk(SetelanAI{Penyedia: penyediaGroq}); k != "" {
+		t.Fatalf("Groq memakai kunci penyedia lain: %q", k)
+	}
+	b.SetKunciOpenRouter("kunci-or")
+	b.SetKunciGroq("kunci-groq")
+	s = b.setelanAI()
+	if !s.KunciOpenRouterTerpasang || !s.KunciGroqTerpasang {
+		t.Fatalf("penanda kunci salah: %+v", s)
+	}
+	if b.kunciUntuk(s) != "kunci-groq" || b.kunciUntuk(SetelanAI{Penyedia: penyediaOpenRouter}) != "kunci-or" ||
+		b.kunciUntuk(SetelanAI{Penyedia: penyediaAI}) != "kunci-openai" || b.kunciUntuk(SetelanAI{Penyedia: penyediaGemini}) != "" {
+		t.Fatal("kunciUntuk memilih slot yang salah")
+	}
+}
+
+// Menyimpan setelan penyedia non-Harbor tidak boleh gagal hanya karena
+// alamat Harbor lama yang terlanjur tersimpan bukan https.
+func TestSimpanSetelanAIPenyediaLainTidakTerhalangURLAHLama(t *testing.T) {
+	b := &Bridge{store: storeUji(t)}
+	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "kerja", "", "", penyediaGemini, "", "", ""); err != nil {
+		t.Fatalf("simpan setelan Gemini ditolak: %v", err)
+	}
+	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "kerja", "", "", penyediaOpenRouter, "", "", ""); err != nil {
+		t.Fatalf("simpan setelan OpenRouter ditolak: %v", err)
+	}
+	lama := b.store.bacaSetelan("ai_url", "")
+	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "gagal", "", "", penyediaAI, "", "", ""); err == nil {
+		t.Fatal("penyedia openai seharusnya tetap menolak http non-loopback")
+	}
+	if got := b.store.bacaSetelan("ai_url", ""); got != lama {
+		t.Fatalf("penolakan openai masih menulis ai_url: %q → %q", lama, got)
+	}
+	if got := b.store.bacaSetelan("ai_status", ""); got != "kerja" {
+		t.Fatalf("penolakan openai masih menulis status: %q", got)
 	}
 }

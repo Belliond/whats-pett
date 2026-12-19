@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import mobile.Bridge
 import mobile.Listener
@@ -241,10 +242,19 @@ data class SetelanAsistenAI(
     val penyedia: String = "openai",
     val modelGemini: String = "",
     val kunciGeminiTerpasang: Boolean = false,
+    val modelOpenRouter: String = "",
+    val modelGroq: String = "",
+    val kunciOpenRouterTerpasang: Boolean = false,
+    val kunciGroqTerpasang: Boolean = false,
 ) {
     /** Kunci untuk penyedia yang sedang dipilih sudah tersimpan. */
     val kunciAktifTerpasang: Boolean
-        get() = if (penyedia == "gemini") kunciGeminiTerpasang else kunciTerpasang
+        get() = when (penyedia) {
+            "gemini" -> kunciGeminiTerpasang
+            "openrouter" -> kunciOpenRouterTerpasang
+            "groq" -> kunciGroqTerpasang
+            else -> kunciTerpasang
+        }
 }
 
 @Serializable
@@ -511,6 +521,18 @@ object Whatspett : Listener {
         }
         pindah(Rahasia.KUNCI_AI, { b.kunciAITersimpan() }, { b.hapusKunciAITersimpan() }, { b.setKunciAI(it) })
         pindah(Rahasia.KUNCI_GEMINI, { b.kunciGeminiTersimpan() }, { b.hapusKunciGeminiTersimpan() }, { b.setKunciGemini(it) })
+        pindah(
+            Rahasia.KUNCI_OPENROUTER,
+            { b.kunciOpenRouterTersimpan() },
+            { b.hapusKunciOpenRouterTersimpan() },
+            { b.setKunciOpenRouter(it) },
+        )
+        pindah(
+            Rahasia.KUNCI_GROQ,
+            { b.kunciGroqTersimpan() },
+            { b.hapusKunciGroqTersimpan() },
+            { b.setKunciGroq(it) },
+        )
     }
 
     /** Token server lokal untuk halaman QR di laptop. */
@@ -1503,19 +1525,26 @@ object Whatspett : Listener {
     /** Menyimpan setelan asisten AI; kunci kosong = kunci lama dipakai. */
     fun simpanSetelanAI(
         url: String, model: String, nama: String, gaya: String, status: String,
-        kunci: String, pemilik: String, penyedia: String, modelGemini: String, kunciGemini: String,
+        kunci: String, pemilik: String, penyedia: String, modelGemini: String,
+        modelOpenRouter: String, modelGroq: String,
+        kunciGemini: String, kunciOpenRouter: String, kunciGroq: String,
     ) {
         val b = jembatan ?: return
         val ctx = konteksApp
         val kunciBaru = kunci.trim()
         val geminiBaru = kunciGemini.trim()
+        val openRouterBaru = kunciOpenRouter.trim()
+        val groqBaru = kunciGroq.trim()
         scope.launch {
             // Enkripsi Keystore bisa puluhan milidetik; jangan di
             // thread utama. Kalau gagal, jangan diam-diam menyimpan
             // kunci polos di basis data.
             if (ctx != null) {
                 val gagal = (kunciBaru.isNotEmpty() && !Rahasia.simpan(ctx, Rahasia.KUNCI_AI, kunciBaru)) ||
-                    (geminiBaru.isNotEmpty() && !Rahasia.simpan(ctx, Rahasia.KUNCI_GEMINI, geminiBaru))
+                    (geminiBaru.isNotEmpty() && !Rahasia.simpan(ctx, Rahasia.KUNCI_GEMINI, geminiBaru)) ||
+                    (openRouterBaru.isNotEmpty() &&
+                        !Rahasia.simpan(ctx, Rahasia.KUNCI_OPENROUTER, openRouterBaru)) ||
+                    (groqBaru.isNotEmpty() && !Rahasia.simpan(ctx, Rahasia.KUNCI_GROQ, groqBaru))
                 if (gagal) {
                     _keadaan.value = _keadaan.value.copy(
                         galat = "Kunci API tidak bisa disimpan aman di perangkat ini",
@@ -1526,11 +1555,14 @@ object Whatspett : Listener {
             runCatching {
                 if (kunciBaru.isNotEmpty()) b.setKunciAI(kunciBaru)
                 if (geminiBaru.isNotEmpty()) b.setKunciGemini(geminiBaru)
+                if (openRouterBaru.isNotEmpty()) b.setKunciOpenRouter(openRouterBaru)
+                if (groqBaru.isNotEmpty()) b.setKunciGroq(groqBaru)
                 // ctx null hanya pada pemanggilan sebelum mesin siap;
                 // saat itu Go yang memegang kunci di memori.
                 b.simpanSetelanAI(
                     url, model, nama, gaya, status,
                     if (ctx == null) kunciBaru else "", pemilik, penyedia, modelGemini,
+                    modelOpenRouter, modelGroq,
                 )
             }
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyimpan setelan AI") }
@@ -1556,6 +1588,26 @@ object Whatspett : Listener {
         )
         scope.launch {
             runCatching { b.aturAutoBalas(jid, on) }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        balasOtomatis = lama,
+                        galat = it.message ?: "gagal mengubah balasan AI",
+                    )
+                }
+            muatBalasOtomatis()
+        }
+    }
+
+    /** Menyalakan/mematikan balasan otomatis untuk banyak chat sekaligus. */
+    fun aturBalasOtomatisBanyak(jids: List<String>, on: Boolean) {
+        val b = jembatan ?: return
+        if (jids.isEmpty()) return
+        val lama = _keadaan.value.balasOtomatis
+        _keadaan.value = _keadaan.value.copy(
+            balasOtomatis = if (on) lama + jids else lama - jids.toSet(),
+        )
+        scope.launch {
+            runCatching { b.aturAutoBalasBanyak(json.encodeToString(jids), on) }
                 .onFailure {
                     _keadaan.value = _keadaan.value.copy(
                         balasOtomatis = lama,

@@ -172,9 +172,11 @@ type Bridge struct {
 	// (Rahasia.kt), jadi basis data dan cadangan tidak lagi memuat
 	// kunci polos. Nilai lama di tabel `setelan` tetap dibaca dan
 	// dipindahkan saat aplikasi dibuka.
-	kunciMu        sync.Mutex
-	kunciMem       string
-	kunciGeminiMem string
+	kunciMu            sync.Mutex
+	kunciMem           string
+	kunciGeminiMem     string
+	kunciOpenRouterMem string
+	kunciGroqMem       string
 }
 
 // klien mengembalikan klien yang sedang aktif. Jangan simpan

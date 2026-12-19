@@ -34,9 +34,13 @@ const (
 	aiNamaBawaan  = "R bot"
 	aiGayaBawaan  = "santai, akrab, pakai bahasa gaul Indonesia yang ringan, jawaban pendek 1-3 kalimat"
 
-	aiModelGeminiBawaan = "gemini-flash-latest"
-	penyediaAI          = "openai"
-	penyediaGemini      = "gemini"
+	aiModelGeminiBawaan     = "gemini-flash-latest"
+	aiModelOpenRouterBawaan = "openrouter/auto"
+	aiModelGroqBawaan       = "llama-3.3-70b-versatile"
+	penyediaAI              = "openai"
+	penyediaGemini          = "gemini"
+	penyediaOpenRouter      = "openrouter"
+	penyediaGroq            = "groq"
 
 	// jedaBalasAI adalah jarak minimum antar dua balasan otomatis di
 	// satu chat. Tanpa jeda ini, obrolan cepat menghasilkan puluhan
@@ -132,31 +136,39 @@ func (s *Store) daftarAutoBalas() ([]string, error) {
 
 // SetelanAI adalah bentuk yang dibaca/ditulis Android lewat JSON.
 type SetelanAI struct {
-	URL                  string `json:"url"`
-	Model                string `json:"model"`
-	Nama                 string `json:"nama"`
-	Gaya                 string `json:"gaya"`
-	Status               string `json:"status"`
-	Pemilik              string `json:"pemilik"`
-	KunciTerpasang       bool   `json:"kunciTerpasang"`
-	Penyedia             string `json:"penyedia"`
-	ModelGemini          string `json:"modelGemini"`
-	KunciGeminiTerpasang bool   `json:"kunciGeminiTerpasang"`
+	URL                      string `json:"url"`
+	Model                    string `json:"model"`
+	Nama                     string `json:"nama"`
+	Gaya                     string `json:"gaya"`
+	Status                   string `json:"status"`
+	Pemilik                  string `json:"pemilik"`
+	KunciTerpasang           bool   `json:"kunciTerpasang"`
+	Penyedia                 string `json:"penyedia"`
+	ModelGemini              string `json:"modelGemini"`
+	KunciGeminiTerpasang     bool   `json:"kunciGeminiTerpasang"`
+	ModelOpenRouter          string `json:"modelOpenRouter"`
+	ModelGroq                string `json:"modelGroq"`
+	KunciOpenRouterTerpasang bool   `json:"kunciOpenRouterTerpasang"`
+	KunciGroqTerpasang       bool   `json:"kunciGroqTerpasang"`
 }
 
 func (b *Bridge) setelanAI() SetelanAI {
 	s := SetelanAI{
-		URL:         b.store.bacaSetelan("ai_url", aiURLBawaan),
-		Model:       b.store.bacaSetelan("ai_model", aiModelBawaan),
-		Nama:        b.store.bacaSetelan("ai_nama", aiNamaBawaan),
-		Gaya:        b.store.bacaSetelan("ai_gaya", aiGayaBawaan),
-		Status:      b.store.bacaSetelan("ai_status", ""),
-		Pemilik:     b.store.bacaSetelan("ai_pemilik", ""),
-		Penyedia:    b.store.bacaSetelan("ai_penyedia", penyediaAI),
-		ModelGemini: b.store.bacaSetelan("ai_model_gemini", aiModelGeminiBawaan),
+		URL:             b.store.bacaSetelan("ai_url", aiURLBawaan),
+		Model:           b.store.bacaSetelan("ai_model", aiModelBawaan),
+		Nama:            b.store.bacaSetelan("ai_nama", aiNamaBawaan),
+		Gaya:            b.store.bacaSetelan("ai_gaya", aiGayaBawaan),
+		Status:          b.store.bacaSetelan("ai_status", ""),
+		Pemilik:         b.store.bacaSetelan("ai_pemilik", ""),
+		Penyedia:        b.store.bacaSetelan("ai_penyedia", penyediaAI),
+		ModelGemini:     b.store.bacaSetelan("ai_model_gemini", aiModelGeminiBawaan),
+		ModelOpenRouter: b.store.bacaSetelan("ai_model_openrouter", aiModelOpenRouterBawaan),
+		ModelGroq:       b.store.bacaSetelan("ai_model_groq", aiModelGroqBawaan),
 	}
 	s.KunciTerpasang = b.kunciAI() != ""
 	s.KunciGeminiTerpasang = b.kunciGemini() != ""
+	s.KunciOpenRouterTerpasang = b.kunciOpenRouter() != ""
+	s.KunciGroqTerpasang = b.kunciGroq() != ""
 	return s
 }
 
@@ -182,20 +194,23 @@ func (b *Bridge) HapusKunciAITersimpan() error {
 	return b.store.tulisSetelan("ai_kunci", "")
 }
 
-// kunciAI mengembalikan kunci API: kunci di memori (dari Keystore)
-// lebih dulu, lalu kunci lama di basis data, lalu variabel lingkungan
-// HARBOR_API_TOKEN.
-func (b *Bridge) kunciAI() string {
+// kunciSlot membaca satu slot kunci: memori (dari Keystore) lebih dulu,
+// lalu salinan lama di basis data, lalu variabel lingkungan.
+func (b *Bridge) kunciSlot(mem *string, kunciDB, env string) string {
 	b.kunciMu.Lock()
-	mem := b.kunciMem
+	k := *mem
 	b.kunciMu.Unlock()
-	if mem != "" {
-		return mem
+	if k == "" {
+		k = b.store.bacaSetelan(kunciDB, "")
 	}
-	if k := b.store.bacaSetelan("ai_kunci", ""); k != "" {
-		return k
+	if k == "" {
+		k = strings.TrimSpace(os.Getenv(env))
 	}
-	return strings.TrimSpace(os.Getenv("HARBOR_API_TOKEN"))
+	return k
+}
+
+func (b *Bridge) kunciAI() string {
+	return b.kunciSlot(&b.kunciMem, "ai_kunci", "HARBOR_API_TOKEN")
 }
 
 // SetKunciGemini memasang kunci API Gemini di memori (dari Keystore).
@@ -216,25 +231,61 @@ func (b *Bridge) HapusKunciGeminiTersimpan() error {
 	return b.store.tulisSetelan("ai_kunci_gemini", "")
 }
 
-// kunciGemini mengembalikan kunci Gemini: memori → basis data lama →
-// variabel lingkungan GEMINI_API_KEY.
 func (b *Bridge) kunciGemini() string {
+	return b.kunciSlot(&b.kunciGeminiMem, "ai_kunci_gemini", "GEMINI_API_KEY")
+}
+
+// SetKunciOpenRouter memasang kunci API OpenRouter di memori.
+func (b *Bridge) SetKunciOpenRouter(kunci string) {
 	b.kunciMu.Lock()
-	mem := b.kunciGeminiMem
+	b.kunciOpenRouterMem = strings.TrimSpace(kunci)
 	b.kunciMu.Unlock()
-	if mem != "" {
-		return mem
-	}
-	if k := b.store.bacaSetelan("ai_kunci_gemini", ""); k != "" {
-		return k
-	}
-	return strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+}
+
+// KunciOpenRouterTersimpan mengembalikan kunci OpenRouter lama di basis data.
+func (b *Bridge) KunciOpenRouterTersimpan() string {
+	return b.store.bacaSetelan("ai_kunci_openrouter", "")
+}
+
+// HapusKunciOpenRouterTersimpan membuang kunci OpenRouter polos lama.
+func (b *Bridge) HapusKunciOpenRouterTersimpan() error {
+	return b.store.tulisSetelan("ai_kunci_openrouter", "")
+}
+
+func (b *Bridge) kunciOpenRouter() string {
+	return b.kunciSlot(&b.kunciOpenRouterMem, "ai_kunci_openrouter", "OPENROUTER_API_KEY")
+}
+
+// SetKunciGroq memasang kunci API Groq di memori.
+func (b *Bridge) SetKunciGroq(kunci string) {
+	b.kunciMu.Lock()
+	b.kunciGroqMem = strings.TrimSpace(kunci)
+	b.kunciMu.Unlock()
+}
+
+// KunciGroqTersimpan mengembalikan kunci Groq lama di basis data.
+func (b *Bridge) KunciGroqTersimpan() string {
+	return b.store.bacaSetelan("ai_kunci_groq", "")
+}
+
+// HapusKunciGroqTersimpan membuang kunci Groq polos lama.
+func (b *Bridge) HapusKunciGroqTersimpan() error {
+	return b.store.tulisSetelan("ai_kunci_groq", "")
+}
+
+func (b *Bridge) kunciGroq() string {
+	return b.kunciSlot(&b.kunciGroqMem, "ai_kunci_groq", "GROQ_API_KEY")
 }
 
 // kunciUntuk memilih kunci sesuai penyedia yang sedang dipilih.
 func (b *Bridge) kunciUntuk(s SetelanAI) string {
-	if s.Penyedia == penyediaGemini {
+	switch s.Penyedia {
+	case penyediaGemini:
 		return b.kunciGemini()
+	case penyediaOpenRouter:
+		return b.kunciOpenRouter()
+	case penyediaGroq:
+		return b.kunciGroq()
 	}
 	return b.kunciAI()
 }
@@ -251,18 +302,24 @@ func (b *Bridge) SetelanAIJSON() string {
 // SimpanSetelanAI menyimpan setelan AI dari UI. Kunci API HANYA
 // ditimpa bila dikirim tidak kosong, supaya pengguna tidak perlu
 // mengetik ulang setiap kali mengubah status.
-func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini string) error {
+func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini, modelOpenRouter, modelGroq string) error {
 	penyedia = strings.TrimSpace(penyedia)
 	if penyedia == "" {
 		penyedia = penyediaAI
 	}
-	if penyedia != penyediaAI && penyedia != penyediaGemini {
+	switch penyedia {
+	case penyediaAI, penyediaGemini, penyediaOpenRouter, penyediaGroq:
+	default:
 		return errors.New("penyedia AI tidak dikenal")
 	}
-	// Diperiksa SEBELUM apa pun ditulis: alamat http di luar perangkat
-	// mengirim kunci API dan isi percakapan tanpa enkripsi.
-	if err := periksaURLAI(strings.TrimSpace(url)); err != nil {
-		return err
+	// Alamat bebas hanya dipakai penyedia `openai` (Harbor/compatible); OpenRouter
+	// dan Groq punya alamat tetap. Diperiksa SEBELUM apa pun ditulis: alamat http
+	// di luar perangkat mengirim kunci API dan isi percakapan tanpa enkripsi.
+	// Alamat lama yang tidak sah tidak boleh menghalangi penyedia lain.
+	if penyedia == penyediaAI {
+		if err := periksaURLAI(strings.TrimSpace(url)); err != nil {
+			return err
+		}
 	}
 	tulis := func(k, v string) error { return b.store.tulisSetelan(k, v) }
 	for _, p := range []struct{ k, v string }{
@@ -274,6 +331,8 @@ func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik,
 		{"ai_pemilik", strings.TrimSpace(pemilik)},
 		{"ai_penyedia", penyedia},
 		{"ai_model_gemini", strings.TrimSpace(modelGemini)},
+		{"ai_model_openrouter", strings.TrimSpace(modelOpenRouter)},
+		{"ai_model_groq", strings.TrimSpace(modelGroq)},
 	} {
 		if err := tulis(p.k, p.v); err != nil {
 			return err
@@ -324,6 +383,22 @@ func (b *Bridge) AturAutoBalas(chat string, on bool) error {
 	return b.store.aturAutoBalas(chat, on)
 }
 
+// AturAutoBalasBanyak menyalakan/mematikan banyak chat sekaligus (tombol
+// "nyalakan/matikan semua" di UI). Daftarnya dikirim sebagai array JSON:
+// gomobile tidak mengekspor metode yang berargumen slice.
+func (b *Bridge) AturAutoBalasBanyak(daftarJID string, on bool) error {
+	var jids []string
+	if err := json.Unmarshal([]byte(daftarJID), &jids); err != nil {
+		return errors.New("daftar chat tidak bisa dibaca")
+	}
+	for _, j := range jids {
+		if err := b.store.aturAutoBalas(j, on); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // AutoBalasJSON memberi tahu UI apakah chat ini dibalas otomatis.
 func (b *Bridge) AutoBalasJSON(chat string) string {
 	aktif := b.store.autoBalasAktif(chat)
@@ -331,16 +406,26 @@ func (b *Bridge) AutoBalasJSON(chat string) string {
 	return string(data)
 }
 
-// DaftarAutoBalasJSON mengembalikan semua chat yang aktif.
+// DaftarAutoBalasJSON mengembalikan semua chat yang aktif, dalam semua
+// bentuk JID orang yang sama (nomor, LID, berperangkat). Tanpa penggabungan
+// ini sakelar di UI tampak mati padahal Go masih menganggap chat itu aktif.
 func (b *Bridge) DaftarAutoBalasJSON() string {
 	daftar, err := b.store.daftarAutoBalas()
 	if err != nil {
 		daftar = nil
 	}
-	if daftar == nil {
-		daftar = []string{}
+	hasil := make([]string, 0, len(daftar))
+	terlihat := make(map[string]bool, len(daftar))
+	for _, j := range daftar {
+		for _, bentuk := range b.store.jidGabungan(j) {
+			if bentuk == "" || terlihat[bentuk] {
+				continue
+			}
+			terlihat[bentuk] = true
+			hasil = append(hasil, bentuk)
+		}
 	}
-	data, _ := json.Marshal(daftar)
+	data, _ := json.Marshal(hasil)
 	return string(data)
 }
 
@@ -651,15 +736,39 @@ var klienAI = &http.Client{Timeout: 45 * time.Second}
 // mengarahkannya ke server tiruan.
 var geminiAlamatAI = "https://generativelanguage.googleapis.com/v1beta"
 
-// panggilAI mengirim permintaan ke penyedia AI yang dipilih. Bawaan:
-// endpoint OpenAI-compatible (/chat/completions), yang dipakai Harbor,
-// OpenAI, Groq, OpenRouter, dan Ollama. Galat 429/5xx dicoba ulang dua
+// Alamat tetap OpenRouter dan Groq; var supaya uji bisa mengarahkannya ke
+// server tiruan.
+var (
+	openrouterAlamatAI = "https://openrouter.ai/api/v1"
+	groqAlamatAI       = "https://api.groq.com/openai/v1"
+)
+
+// panggilAI mengirim permintaan ke penyedia AI yang dipilih. Harbor,
+// OpenRouter, dan Groq memakai endpoint OpenAI-compatible
+// (/chat/completions) dengan alamat, kunci, dan model sendiri; Gemini
+// punya jalur generateContent terpisah. Galat 429/5xx dicoba ulang dua
 // kali dengan jeda.
 func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, error) {
 	if s.Penyedia == penyediaGemini {
 		return b.panggilGemini(s, pesan)
 	}
-	base := strings.TrimRight(s.URL, "/")
+	switch s.Penyedia {
+	case penyediaOpenRouter, penyediaGroq:
+		alamat, model, bawaan, kunci := openrouterAlamatAI, s.ModelOpenRouter, aiModelOpenRouterBawaan, b.kunciOpenRouter()
+		if s.Penyedia == penyediaGroq {
+			alamat, model, bawaan, kunci = groqAlamatAI, s.ModelGroq, aiModelGroqBawaan, b.kunciGroq()
+		}
+		if kunci == "" {
+			return "", errors.New("kunci API belum diisi")
+		}
+		return b.panggilChatAI(alamat, model, bawaan, kunci, pesan)
+	}
+	return b.panggilChatAI(s.URL, s.Model, aiModelBawaan, b.kunciAI(), pesan)
+}
+
+// panggilChatAI memanggil endpoint OpenAI-compatible /chat/completions.
+func (b *Bridge) panggilChatAI(alamat, model, modelBawaan, kunci string, pesan []map[string]string) (string, error) {
+	base := strings.TrimRight(alamat, "/")
 	if base == "" {
 		return "", errors.New("alamat API belum diisi")
 	}
@@ -675,9 +784,8 @@ func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, erro
 	for _, m := range pesan {
 		msgs = append(msgs, aiPesan{Role: m["role"], Content: m["content"]})
 	}
-	model := s.Model
 	if model == "" {
-		model = aiModelBawaan
+		model = modelBawaan
 	}
 	badan, err := json.Marshal(map[string]any{
 		"model":       model,
@@ -689,7 +797,6 @@ func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	kunci := b.kunciUntuk(s)
 	return cobaUlangAI(func() (string, bool, error) {
 		return b.kirimAI(url, kunci, badan)
 	})

@@ -58,12 +58,14 @@ internal fun DialogAsistenAI(
     onTutup: () -> Unit,
     onSimpan: (
         url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String,
-        penyedia: String, modelGemini: String, kunciGemini: String,
+        penyedia: String, modelGemini: String, modelOpenRouter: String, modelGroq: String,
+        kunciGemini: String, kunciOpenRouter: String, kunciGroq: String,
     ) -> Unit,
     kontak: List<Kontak> = emptyList(),
     chats: List<Chat> = emptyList(),
     balasOtomatis: Set<String> = emptySet(),
     onBalasOtomatis: (jid: String, on: Boolean) -> Unit = { _, _ -> },
+    onBalasOtomatisBanyak: (jids: List<String>, on: Boolean) -> Unit = { _, _ -> },
 ) {
     var url by remember(ai) { mutableStateOf(ai.url) }
     var model by remember(ai) { mutableStateOf(ai.model) }
@@ -75,7 +77,13 @@ internal fun DialogAsistenAI(
     var penyedia by remember(ai) { mutableStateOf(ai.penyedia.ifBlank { "openai" }) }
     var modelGemini by remember(ai) { mutableStateOf(ai.modelGemini) }
     var kunciGemini by remember(ai) { mutableStateOf("") }
+    var modelOpenRouter by remember(ai) { mutableStateOf(ai.modelOpenRouter) }
+    var modelGroq by remember(ai) { mutableStateOf(ai.modelGroq) }
+    var kunciOpenRouter by remember(ai) { mutableStateOf("") }
+    var kunciGroq by remember(ai) { mutableStateOf("") }
     val gemini = penyedia == "gemini"
+    val openRouter = penyedia == "openrouter"
+    val groq = penyedia == "groq"
     var cari by remember { mutableStateOf("") }
 
     // Hanya kontak yang disimpan pengguna (plus grup dari daftar chat).
@@ -117,16 +125,30 @@ internal fun DialogAsistenAI(
                 Text("Penyedia", style = MaterialTheme.typography.labelMedium, color = W_TeksKedua)
                 Spacer(Modifier.height(5.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PilihanPil("Harbor / OpenAI", !gemini) { penyedia = "openai" }
+                    PilihanPil("Harbor / OpenAI", !gemini && !openRouter && !groq) { penyedia = "openai" }
                     PilihanPil("Gemini", gemini) { penyedia = "gemini" }
                 }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PilihanPil("OpenRouter", openRouter) { penyedia = "openrouter" }
+                    PilihanPil("Groq", groq) { penyedia = "groq" }
+                }
                 Spacer(Modifier.height(10.dp))
-                if (!gemini) {
-                    IsianAI("Alamat API", url, "https://.../v1") { url = it }
-                    Spacer(Modifier.height(10.dp))
-                    IsianAI("Nama model", model, "llama3.1") { model = it }
-                } else {
-                    IsianAI("Nama model", modelGemini, "gemini-flash-latest") { modelGemini = it }
+                when {
+                    gemini -> {
+                        IsianAI("Nama model", modelGemini, "gemini-flash-latest") { modelGemini = it }
+                    }
+                    openRouter -> {
+                        IsianAI("Nama model", modelOpenRouter, "openrouter/auto") { modelOpenRouter = it }
+                    }
+                    groq -> {
+                        IsianAI("Nama model", modelGroq, "llama-3.3-70b-versatile") { modelGroq = it }
+                    }
+                    else -> {
+                        IsianAI("Alamat API", url, "https://.../v1") { url = it }
+                        Spacer(Modifier.height(10.dp))
+                        IsianAI("Nama model", model, "llama3.1") { model = it }
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Nama asisten", nama, "R bot") { nama = it }
@@ -139,20 +161,11 @@ internal fun DialogAsistenAI(
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Gaya bicara", gaya, "santai, jawaban pendek") { gaya = it }
                 Spacer(Modifier.height(10.dp))
-                if (gemini) {
-                    IsianAI(
-                        label = if (ai.kunciGeminiTerpasang) "Kunci API Gemini (sudah tersimpan)" else "Kunci API Gemini",
-                        nilai = kunciGemini,
-                        petunjuk = if (ai.kunciGeminiTerpasang) "kosongkan bila tidak diganti" else "kunci dari aistudio.google.com/apikey",
-                        rahasia = true,
-                    ) { kunciGemini = it }
-                } else {
-                    IsianAI(
-                        label = if (ai.kunciTerpasang) "Kunci API (sudah tersimpan)" else "Kunci API",
-                        nilai = kunci,
-                        petunjuk = if (ai.kunciTerpasang) "kosongkan bila tidak diganti" else "token API",
-                        rahasia = true,
-                    ) { kunci = it }
+                when {
+                    gemini -> IsianKunciAI("Gemini", ai.kunciGeminiTerpasang, kunciGemini, "kunci dari aistudio.google.com/apikey") { kunciGemini = it }
+                    openRouter -> IsianKunciAI("OpenRouter", ai.kunciOpenRouterTerpasang, kunciOpenRouter, "kunci dari openrouter.ai/keys") { kunciOpenRouter = it }
+                    groq -> IsianKunciAI("Groq", ai.kunciGroqTerpasang, kunciGroq, "kunci dari console.groq.com/keys") { kunciGroq = it }
+                    else -> IsianKunciAI("", ai.kunciTerpasang, kunci, "token API") { kunci = it }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -169,6 +182,17 @@ internal fun DialogAsistenAI(
                 )
                 Spacer(Modifier.height(4.dp))
                 IsianAI("Cari kontak", cari, "nama atau nomor") { cari = it }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(
+                        onClick = { onBalasOtomatisBanyak(baris.map { it.first }, true) },
+                        enabled = baris.isNotEmpty(),
+                    ) { Text("Nyalakan semua") }
+                    TextButton(
+                        onClick = { onBalasOtomatisBanyak(baris.map { it.first }, false) },
+                        enabled = baris.isNotEmpty(),
+                    ) { Text("Matikan semua") }
+                }
                 Spacer(Modifier.height(8.dp))
                 if (baris.isEmpty()) {
                     Text(
@@ -198,11 +222,14 @@ internal fun DialogAsistenAI(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    if (gemini) {
-                        "Isi obrolan pada chat yang aktif akan dikirim ke Google Gemini. " +
+                    when (penyedia) {
+                        "gemini" -> "Isi obrolan pada chat yang aktif akan dikirim ke Google Gemini. " +
                             "Kunci disimpan hanya di HP ini."
-                    } else {
-                        "Isi obrolan pada chat yang aktif akan dikirim ke penyedia AI di alamat di atas. " +
+                        "openrouter" -> "Isi obrolan pada chat yang aktif akan dikirim ke OpenRouter. " +
+                            "Kunci disimpan hanya di HP ini."
+                        "groq" -> "Isi obrolan pada chat yang aktif akan dikirim ke Groq. " +
+                            "Kunci disimpan hanya di HP ini."
+                        else -> "Isi obrolan pada chat yang aktif akan dikirim ke penyedia AI di alamat di atas. " +
                             "Kunci disimpan hanya di HP ini."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -214,7 +241,8 @@ internal fun DialogAsistenAI(
             TextButton(onClick = {
                 onSimpan(
                     url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim(), pemilik.trim(),
-                    penyedia, modelGemini.trim(), kunciGemini.trim(),
+                    penyedia, modelGemini.trim(), modelOpenRouter.trim(), modelGroq.trim(),
+                    kunciGemini.trim(), kunciOpenRouter.trim(), kunciGroq.trim(),
                 )
                 onTutup()
             }) { Text("Simpan") }
@@ -222,6 +250,25 @@ internal fun DialogAsistenAI(
         dismissButton = {
             TextButton(onClick = onTutup) { Text("Batal") }
         },
+    )
+}
+
+/** Satu baris isian kunci API, dengan penanda bila sudah tersimpan. */
+@Composable
+private fun IsianKunciAI(
+    nama: String,
+    tersimpan: Boolean,
+    nilai: String,
+    petunjukBaru: String,
+    onUbah: (String) -> Unit,
+) {
+    val judul = if (nama.isBlank()) "Kunci API" else "Kunci API $nama"
+    IsianAI(
+        label = if (tersimpan) "$judul (sudah tersimpan)" else judul,
+        nilai = nilai,
+        petunjuk = if (tersimpan) "kosongkan bila tidak diganti" else petunjukBaru,
+        rahasia = true,
+        onUbah = onUbah,
     )
 }
 
