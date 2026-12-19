@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -623,6 +624,42 @@ func TestSudahDibalasSendiri(t *testing.T) {
 	}
 }
 
+// Balasan yang dikirim asisten sendiri tidak boleh disangka balasan
+// pemilik: kalau disangka, setiap pesan yang masuk saat asisten masih
+// menjawab akan dibuang.
+func TestSudahDibalasSendiriMengabaikanBalasanAsisten(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	now := sekar()
+	pemicu := Pesan{ChatJID: chat, ID: "m1", Pengirim: chat, Teks: "halo", Jenis: "teks", Waktu: now}
+	for _, p := range []Pesan{
+		pemicu,
+		{ChatJID: chat, ID: "ai1", Pengirim: chat, DariSaya: true, Teks: "hai", Jenis: "teks", Waktu: now + 1000},
+	} {
+		if _, err := st.simpanPesan(p, false); err != nil {
+			t.Fatalf("simpanPesan %s: %v", p.ID, err)
+		}
+	}
+	b := &Bridge{store: st}
+	if !b.sudahDibalasSendiri(chat, pemicu) {
+		t.Fatal("balasan pemilik (belum tercatat sebagai AI) harus membatalkan")
+	}
+	b.catatBalasanAI(chat, "ai1")
+	if b.sudahDibalasSendiri(chat, pemicu) {
+		t.Fatal("balasan asisten sendiri tidak boleh membatalkan")
+	}
+}
+
+// Alamat API kosong untuk Harbor ditolak: asisten tidak akan pernah bisa
+// memanggil API dengan alamat kosong.
+func TestSimpanSetelanAIHarborTanpaAlamatDitolak(t *testing.T) {
+	b := &Bridge{store: storeUji(t)}
+	if err := b.SimpanSetelanAI("", "m", "R", "s", "kerja", "", "", penyediaAI, "", "", ""); err == nil ||
+		!strings.Contains(err.Error(), "alamat API belum diisi") {
+		t.Fatalf("galat alamat kosong = %v", err)
+	}
+}
+
 // Balasan pemilik di satu chat tidak boleh membatalkan chat lain.
 func TestSudahDibalasSendiriTerpisahPerChat(t *testing.T) {
 	st := storeUji(t)
@@ -713,13 +750,13 @@ func TestMungkinBalasAIMenundaPesanKedua(t *testing.T) {
 	}
 	kunci := st.orangDariJID(chat)
 	b.aiMu.Lock()
-	tertunda, ada := b.aiTertunda[kunci]
+	tertunda := append([]Pesan(nil), b.aiTertunda[kunci]...)
 	// Seolah balasan pertama sudah selesai dan jedanya habis.
 	delete(b.aiJalan, kunci)
 	b.aiBoleh[kunci] = time.Time{}
 	b.aiMu.Unlock()
-	if !ada || tertunda.Teks != "halo lagi" {
-		t.Fatalf("pesan kedua tidak disimpan tertunda: %+v (ada=%v)", tertunda, ada)
+	if len(tertunda) != 1 || tertunda[0].Teks != "halo lagi" {
+		t.Fatalf("pesan kedua tidak disimpan tertunda: %+v", tertunda)
 	}
 
 	b.jawabTertunda(chat, kunci)
@@ -735,6 +772,67 @@ func TestMungkinBalasAIMenundaPesanKedua(t *testing.T) {
 	b.aiMu.Unlock()
 	if masih {
 		t.Fatal("pesan tertunda tidak dikosongkan setelah dipakai")
+	}
+}
+
+// Beberapa pesan yang datang saat asisten masih menjawab harus diantre,
+// bukan hanya yang terakhir.
+func TestMungkinBalasAIMengantrekanBeberapaPesan(t *testing.T) {
+	var panggilan atomic.Int32
+	lepas := make(chan struct{})
+	var sekali sync.Once
+	buka := func() { sekali.Do(func() { close(lepas) }) }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panggilan.Add(1)
+		<-lepas
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"}}]}`))
+	}))
+	defer srv.Close()
+	defer buka()
+
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", "", "", ""); err != nil {
+		t.Fatalf("SimpanSetelanAI: %v", err)
+	}
+	chat := "c@s.whatsapp.net"
+	if err := b.AturAutoBalas(chat, true); err != nil {
+		t.Fatal(err)
+	}
+	b.mungkinBalasAI(chat, Pesan{ChatJID: chat, ID: "p1", Pengirim: chat, Teks: "satu", Jenis: "teks"})
+	tenggat := time.Now().Add(5 * time.Second)
+	for panggilan.Load() == 0 && time.Now().Before(tenggat) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if panggilan.Load() != 1 {
+		t.Fatalf("balasan pertama tidak jalan (%d panggilan)", panggilan.Load())
+	}
+	b.mungkinBalasAI(chat, Pesan{ChatJID: chat, ID: "p2", Pengirim: chat, Teks: "dua", Jenis: "teks"})
+	b.mungkinBalasAI(chat, Pesan{ChatJID: chat, ID: "p3", Pengirim: chat, Teks: "tiga", Jenis: "teks"})
+	kunci := st.orangDariJID(chat)
+	b.aiMu.Lock()
+	antre := append([]Pesan(nil), b.aiTertunda[kunci]...)
+	b.aiMu.Unlock()
+	if len(antre) != 2 || antre[0].Teks != "dua" || antre[1].Teks != "tiga" {
+		t.Fatalf("antrean tertunda = %+v, mau [dua tiga]", antre)
+	}
+
+	// Antrean diambil dari yang paling lama lebih dulu.
+	delete(b.aiJalan, kunci)
+	b.aiBoleh[kunci] = time.Time{}
+	b.jawabTertunda(chat, kunci)
+	tenggat = time.Now().Add(5 * time.Second)
+	for panggilan.Load() < 2 && time.Now().Before(tenggat) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if panggilan.Load() != 2 {
+		t.Fatalf("pesan tertunda kedua tidak dijawab (%d panggilan)", panggilan.Load())
+	}
+	b.aiMu.Lock()
+	sisa := append([]Pesan(nil), b.aiTertunda[kunci]...)
+	b.aiMu.Unlock()
+	if len(sisa) != 1 || sisa[0].Teks != "tiga" {
+		t.Fatalf("sisa antrean = %+v, mau [tiga]", sisa)
 	}
 }
 

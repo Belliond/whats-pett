@@ -1512,14 +1512,19 @@ object Whatspett : Listener {
     // ---------------- Balasan otomatis AI (R bot) ----------------
 
     /** Memuat setelan asisten AI dari penyimpanan lokal. */
-    fun muatSetelanAI() = scope.launch {
-        val b = jembatan ?: return@launch
-        runCatching { b.setelanAIJSON() }
-            .onSuccess { teks ->
-                runCatching { json.decodeFromString<SetelanAsistenAI>(teks) }
-                    .onSuccess { ai -> _keadaan.value = _keadaan.value.copy(ai = ai) }
+    fun muatSetelanAI(onSelesai: (() -> Unit)? = null) {
+        scope.launch {
+            val b = jembatan
+            if (b != null) {
+                runCatching { b.setelanAIJSON() }
+                    .onSuccess { teks ->
+                        runCatching { json.decodeFromString<SetelanAsistenAI>(teks) }
+                            .onSuccess { ai -> _keadaan.value = _keadaan.value.copy(ai = ai) }
+                    }
+                    .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat setelan AI") }
             }
-            .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat setelan AI") }
+            onSelesai?.let { android.os.Handler(android.os.Looper.getMainLooper()).post(it) }
+        }
     }
 
     /** Menyimpan setelan asisten AI; kunci kosong = kunci lama dipakai. */
@@ -1536,6 +1541,22 @@ object Whatspett : Listener {
         val openRouterBaru = kunciOpenRouter.trim()
         val groqBaru = kunciGroq.trim()
         scope.launch {
+            // Go memvalidasi dulu (penyedia, alamat Harbor). Kunci baru baru
+            // ditulis setelah setelan diterima, supaya penolakan tidak
+            // meninggalkan kunci baru yang dipakai dengan alamat lama.
+            val hasil = runCatching {
+                b.simpanSetelanAI(
+                    url, model, nama, gaya, status,
+                    if (ctx == null) kunciBaru else "", pemilik, penyedia, modelGemini,
+                    modelOpenRouter, modelGroq,
+                )
+            }
+            if (hasil.isFailure) {
+                _keadaan.value = _keadaan.value.copy(
+                    galat = hasil.exceptionOrNull()?.message ?: "gagal menyimpan setelan AI",
+                )
+                return@launch
+            }
             // Enkripsi Keystore bisa puluhan milidetik; jangan di
             // thread utama. Kalau gagal, jangan diam-diam menyimpan
             // kunci polos di basis data.
@@ -1552,20 +1573,10 @@ object Whatspett : Listener {
                     return@launch
                 }
             }
-            runCatching {
-                if (kunciBaru.isNotEmpty()) b.setKunciAI(kunciBaru)
-                if (geminiBaru.isNotEmpty()) b.setKunciGemini(geminiBaru)
-                if (openRouterBaru.isNotEmpty()) b.setKunciOpenRouter(openRouterBaru)
-                if (groqBaru.isNotEmpty()) b.setKunciGroq(groqBaru)
-                // ctx null hanya pada pemanggilan sebelum mesin siap;
-                // saat itu Go yang memegang kunci di memori.
-                b.simpanSetelanAI(
-                    url, model, nama, gaya, status,
-                    if (ctx == null) kunciBaru else "", pemilik, penyedia, modelGemini,
-                    modelOpenRouter, modelGroq,
-                )
-            }
-                .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyimpan setelan AI") }
+            if (kunciBaru.isNotEmpty()) b.setKunciAI(kunciBaru)
+            if (geminiBaru.isNotEmpty()) b.setKunciGemini(geminiBaru)
+            if (openRouterBaru.isNotEmpty()) b.setKunciOpenRouter(openRouterBaru)
+            if (groqBaru.isNotEmpty()) b.setKunciGroq(groqBaru)
             muatSetelanAI()
         }
     }
@@ -1573,10 +1584,12 @@ object Whatspett : Listener {
     /** Memuat daftar chat yang dibalas otomatis. */
     fun muatBalasOtomatis() = scope.launch {
         val b = jembatan ?: return@launch
-        val daftar = runCatching { b.daftarAutoBalasJSON() }
+        runCatching { b.daftarAutoBalasJSON() }
             .mapCatching { json.decodeFromString<List<String>>(it) }
-            .getOrDefault(emptyList())
-        _keadaan.value = _keadaan.value.copy(balasOtomatis = daftar.toSet())
+            // Gagal membaca bukan berarti semua sakelar mati: pertahankan
+            // daftar lama supaya UI tidak menampilkan keadaan palsu.
+            .onSuccess { daftar -> _keadaan.value = _keadaan.value.copy(balasOtomatis = daftar.toSet()) }
+            .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat daftar balasan AI") }
     }
 
     fun aturBalasOtomatis(jid: String, on: Boolean) {

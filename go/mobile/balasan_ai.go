@@ -317,7 +317,11 @@ func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik,
 	// di luar perangkat mengirim kunci API dan isi percakapan tanpa enkripsi.
 	// Alamat lama yang tidak sah tidak boleh menghalangi penyedia lain.
 	if penyedia == penyediaAI {
-		if err := periksaURLAI(strings.TrimSpace(url)); err != nil {
+		alamat := strings.TrimSpace(url)
+		if alamat == "" {
+			return errors.New("alamat API belum diisi")
+		}
+		if err := periksaURLAI(alamat); err != nil {
 			return err
 		}
 	}
@@ -459,20 +463,21 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 	if b.aiJalan == nil {
 		b.aiJalan = map[string]bool{}
 		b.aiBoleh = map[string]time.Time{}
-		b.aiTertunda = map[string]Pesan{}
+		b.aiTertunda = map[string][]Pesan{}
 		b.aiJumlah = map[string]int{}
+		b.aiTerkirim = map[string]string{}
 	}
 	// Pesan yang datang saat asisten masih menjawab atau masih jeda
-	// TIDAK dibuang: disimpan tertunda dan dijawab setelahnya. Dulu
+	// TIDAK dibuang: disimpan tertunda (antre) dan dijawab setelahnya. Dulu
 	// pesannya hilang, sehingga asisten diam saja saat lawan bicara
 	// membalas cepat.
 	if b.aiJalan[kunci] {
-		b.aiTertunda[kunci] = p
+		b.aiTertunda[kunci] = append(b.aiTertunda[kunci], p)
 		b.aiMu.Unlock()
 		return
 	}
 	if tunggu := time.Until(b.aiBoleh[kunci]); tunggu > 0 {
-		b.aiTertunda[kunci] = p
+		b.aiTertunda[kunci] = append(b.aiTertunda[kunci], p)
 		b.aiMu.Unlock()
 		time.AfterFunc(tunggu, func() { b.jawabTertunda(chat, kunci) })
 		return
@@ -495,7 +500,7 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 		defer func() {
 			b.aiMu.Lock()
 			delete(b.aiJalan, kunci)
-			_, ada := b.aiTertunda[kunci]
+			ada := len(b.aiTertunda[kunci]) > 0
 			b.aiMu.Unlock()
 			// Pesan yang tertunda dijawab setelah jeda habis.
 			if ada {
@@ -558,21 +563,46 @@ func (b *Bridge) balasanDenganAI(chat string, pemicu Pesan) error {
 // galat dan tidak memakan kuota harian.
 var errAIBatal = errors.New("balasan AI dibatalkan: pemilik sudah membalas")
 
-// jawabTertunda mengambil pesan yang tertunda lalu mencoba menjawabnya
-// lagi. Pesan tidak pernah dibuang, hanya ditunda.
+// jawabTertunda mengambil pesan paling lama yang tertunda lalu mencoba
+// menjawabnya lagi. Pesan tidak pernah dibuang, hanya ditunda.
 func (b *Bridge) jawabTertunda(chat, kunci string) {
 	b.aiMu.Lock()
-	p, ada := b.aiTertunda[kunci]
-	delete(b.aiTertunda, kunci)
+	antre := b.aiTertunda[kunci]
+	var p Pesan
+	ada := len(antre) > 0
+	if ada {
+		p = antre[0]
+		if len(antre) == 1 {
+			delete(b.aiTertunda, kunci)
+		} else {
+			b.aiTertunda[kunci] = antre[1:]
+		}
+	}
 	b.aiMu.Unlock()
 	if ada {
 		b.mungkinBalasAI(chat, p)
 	}
 }
 
+// catatBalasanAI menyimpan ID balasan yang baru dikirim asisten untuk chat
+// ini, supaya tidak disangka balasan pemilik oleh sudahDibalasSendiri.
+func (b *Bridge) catatBalasanAI(chat, id string) {
+	if id == "" {
+		return
+	}
+	kunci := b.store.orangDariJID(chat)
+	b.aiMu.Lock()
+	if b.aiTerkirim == nil {
+		b.aiTerkirim = map[string]string{}
+	}
+	b.aiTerkirim[kunci] = id
+	b.aiMu.Unlock()
+}
+
 // sudahDibalasSendiri benar bila pesan terbaru di chat itu berasal dari
 // pemilik akun dan bukan pesan pemicu — artinya balasan asisten tidak
-// diperlukan lagi.
+// diperlukan lagi. Balasan yang dikirim asisten sendiri diabaikan: pesan
+// yang datang saat asisten menjawab tetap harus dijawab.
 func (b *Bridge) sudahDibalasSendiri(chat string, pemicu Pesan) bool {
 	terbaru, err := b.store.ambilPesanGabungan(chat, 1)
 	if err != nil || len(terbaru) == 0 {
@@ -580,7 +610,19 @@ func (b *Bridge) sudahDibalasSendiri(chat string, pemicu Pesan) bool {
 		return false
 	}
 	t := terbaru[len(terbaru)-1]
-	return t.DariSaya && t.ID != pemicu.ID
+	if !t.DariSaya || t.ID == pemicu.ID {
+		return false
+	}
+	if t.ID != "" {
+		kunci := b.store.orangDariJID(chat)
+		b.aiMu.Lock()
+		idAI := b.aiTerkirim[kunci]
+		b.aiMu.Unlock()
+		if idAI == t.ID {
+			return false
+		}
+	}
+	return true
 }
 
 // kirimBalasanAI memeriksa ulang tepat sebelum kirim: selama jeda
@@ -589,8 +631,12 @@ func (b *Bridge) kirimBalasanAI(chat string, pemicu Pesan, teks string) error {
 	if b.sudahDibalasSendiri(chat, pemicu) {
 		return errAIBatal
 	}
-	_, err := b.KirimTeks(chat, teks, "")
-	return err
+	id, err := b.KirimTeks(chat, teks, "")
+	if err != nil {
+		return err
+	}
+	b.catatBalasanAI(chat, id)
+	return nil
 }
 
 // jedaAcakAI mengembalikan durasi acak dalam [min, maks].

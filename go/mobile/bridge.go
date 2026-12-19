@@ -163,9 +163,13 @@ type Bridge struct {
 	aiMu       sync.Mutex
 	aiJalan    map[string]bool
 	aiBoleh    map[string]time.Time
-	aiTertunda map[string]Pesan
+	aiTertunda map[string][]Pesan
 	aiJumlah   map[string]int
 	aiHari     string
+	// aiTerkirim mencatat ID balasan yang dikirim asisten per orang, supaya
+	// balasan itu sendiri tidak disangka balasan pemilik (yang akan
+	// membatalkan pesan tertunda).
+	aiTerkirim map[string]string
 
 	// kunci API asisten AI hidup di memori. Salinan permanennya
 	// disimpan TERENKRIPSI oleh Android Keystore di sisi Kotlin

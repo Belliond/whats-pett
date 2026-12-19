@@ -2879,13 +2879,14 @@ private fun LayarSetelan(
                         aturUnduh = true
                     })
                     RingkasAsistenAI(k.ai) {
-                        Whatspett.muatSetelanAI()
                         // Dialog memakai daftar kontak tersimpan dan
                         // sakelar per chat; keduanya dimuat malas, jadi
-                        // pastikan segar saat dialog dibuka.
+                        // pastikan segar saat dialog dibuka. Setelan AI
+                        // dimuat dulu supaya isian dialog tidak berisi
+                        // nilai bawaan yang menimpa setelan lama.
                         Whatspett.muatKontak()
                         Whatspett.muatBalasOtomatis()
-                        aturAI = true
+                        Whatspett.muatSetelanAI { aturAI = true }
                     }
                 }
 

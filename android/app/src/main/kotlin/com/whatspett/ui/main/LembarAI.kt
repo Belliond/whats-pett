@@ -339,7 +339,7 @@ internal fun BarisBalasOtomatis(
             )
         }
         Spacer(Modifier.width(10.dp))
-        Switch(checked = aktif, onCheckedChange = onUbah, enabled = siap)
+        Switch(checked = aktif, onCheckedChange = onUbah, enabled = siap || aktif)
     }
 }
 
