@@ -35,7 +35,7 @@ func TestPeriksaURLAMenolakHTTPBukanLoopback(t *testing.T) {
 	// SimpanSetelanAI menolak sebelum menulis apa pun.
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "", "", ""); err == nil {
+	if err := b.SimpanSetelanAI("http://api.contoh.com/v1", "m", "R", "santai", "", "", "", "", ""); err == nil {
 		t.Fatal("setelan http non-loopback seharusnya ditolak")
 	}
 	if got := st.bacaSetelan("ai_url", ""); got != "" {
@@ -352,7 +352,7 @@ func TestMungkinBalasAIHanyaUntukChatAktif(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna"); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", ""); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	p := Pesan{ChatJID: "c@s.whatsapp.net", Pengirim: "c@s.whatsapp.net", Teks: "halo", Jenis: "teks"}
@@ -395,7 +395,7 @@ func TestMungkinBalasAITanpaStatusTidakJalan(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "", "kunci-uji", ""); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "", "kunci-uji", "", "openai", ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := b.AturAutoBalas("c@s.whatsapp.net", true); err != nil {
@@ -607,7 +607,7 @@ func TestMungkinBalasAIMenundaPesanKedua(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna"); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "Krisna", "openai", ""); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	chat := "c@s.whatsapp.net"
@@ -667,12 +667,189 @@ func TestJawabTertundaTanpaPesanTidakJalan(t *testing.T) {
 
 	st := storeUji(t)
 	b := &Bridge{store: st}
-	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", ""); err != nil {
+	if err := b.SimpanSetelanAI(srv.URL, "m", "R bot", "santai", "kerja", "kunci-uji", "", "openai", ""); err != nil {
 		t.Fatalf("SimpanSetelanAI: %v", err)
 	}
 	b.jawabTertunda("c@s.whatsapp.net", st.orangDariJID("c@s.whatsapp.net"))
 	time.Sleep(100 * time.Millisecond)
 	if panggilan.Load() != 0 {
 		t.Fatalf("tidak ada pesan tertunda tapi API dipanggil (%d)", panggilan.Load())
+	}
+}
+
+// Gemini memakai API asli generateContent dengan kunci di header
+// x-goog-api-key, bukan Authorization.
+func TestPanggilAIGeminiMemakaiGenerateContent(t *testing.T) {
+	var badan struct {
+		Contents []struct {
+			Role  string `json:"role"`
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"contents"`
+		SystemInstruction struct {
+			Parts []struct {
+				Text string `json:"text"`
+			} `json:"parts"`
+		} `json:"systemInstruction"`
+		GenerationConfig struct {
+			Temperature     float64 `json:"temperature"`
+			MaxOutputTokens int     `json:"maxOutputTokens"`
+		} `json:"generationConfig"`
+	}
+	var kunci, otorisasi, path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		kunci = r.Header.Get("x-goog-api-key")
+		otorisasi = r.Header.Get("Authorization")
+		_ = json.NewDecoder(r.Body).Decode(&badan)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"candidates":[{"content":{"parts":[{"text":"pikir","thought":true},{"text":"hai "},{"text":"Arya"}]}}]}`))
+	}))
+	defer srv.Close()
+	lama := geminiAlamatAI
+	geminiAlamatAI = srv.URL + "/v1beta"
+	defer func() { geminiAlamatAI = lama }()
+
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	b.SetKunciGemini("kunci-gemini")
+	teks, err := b.panggilAI(
+		SetelanAI{Penyedia: penyediaGemini, ModelGemini: "gemini-flash-latest"},
+		[]map[string]string{
+			{"role": "system", "content": "kamu R bot"},
+			{"role": "user", "content": "Budi: halo"},
+			{"role": "user", "content": "Budi: apa kabar"},
+			{"role": "assistant", "content": "hai"},
+			{"role": "user", "content": "Budi: tidur ya"},
+		})
+	if err != nil {
+		t.Fatalf("panggilAI Gemini: %v", err)
+	}
+	if teks != "hai Arya" {
+		t.Fatalf("teks balasan = %q", teks)
+	}
+	if path != "/v1beta/models/gemini-flash-latest:generateContent" {
+		t.Fatalf("path salah: %s", path)
+	}
+	if kunci != "kunci-gemini" {
+		t.Fatalf("header x-goog-api-key = %q", kunci)
+	}
+	if otorisasi != "" {
+		t.Fatalf("Authorization tidak boleh dipakai Gemini: %q", otorisasi)
+	}
+	if len(badan.SystemInstruction.Parts) != 1 || badan.SystemInstruction.Parts[0].Text != "kamu R bot" {
+		t.Fatalf("systemInstruction = %+v", badan.SystemInstruction)
+	}
+	if len(badan.Contents) != 3 {
+		t.Fatalf("contents = %+v", badan.Contents)
+	}
+	// Dua pesan user berurutan digabung jadi satu Content dua parts.
+	awal := badan.Contents[0]
+	if awal.Role != "user" || len(awal.Parts) != 2 || awal.Parts[0].Text != "Budi: halo" || awal.Parts[1].Text != "Budi: apa kabar" {
+		t.Fatalf("giliran user pertama = %+v", awal)
+	}
+	if badan.Contents[1].Role != "model" || badan.Contents[2].Role != "user" {
+		t.Fatalf("peran contents = %+v", badan.Contents)
+	}
+	if badan.GenerationConfig.Temperature != 0.7 || badan.GenerationConfig.MaxOutputTokens != 2048 {
+		t.Fatalf("generationConfig = %+v", badan.GenerationConfig)
+	}
+}
+
+func TestAlamatGeminiMembuangAwalanModels(t *testing.T) {
+	if got := alamatGemini(""); !strings.HasSuffix(got, "/models/gemini-flash-latest:generateContent") {
+		t.Fatalf("model kosong → %s", got)
+	}
+	if got := alamatGemini("models/gemini-2.5-flash"); !strings.HasSuffix(got, "/models/gemini-2.5-flash:generateContent") || strings.Contains(got, "/models/models/") {
+		t.Fatalf("awalan models/ tidak dibuang: %s", got)
+	}
+}
+
+func TestPanggilGeminiGalat400TanpaUlang(t *testing.T) {
+	var panggilan atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		panggilan.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"API key not valid"}}`))
+	}))
+	defer srv.Close()
+	lama := geminiAlamatAI
+	geminiAlamatAI = srv.URL
+	defer func() { geminiAlamatAI = lama }()
+
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	b.SetKunciGemini("kunci-salah")
+	_, err := b.panggilAI(SetelanAI{Penyedia: penyediaGemini}, []map[string]string{{"role": "user", "content": "hai"}})
+	if err == nil || !strings.Contains(err.Error(), "400") {
+		t.Fatalf("galat 400 tidak sesuai: %v", err)
+	}
+	if panggilan.Load() != 1 {
+		t.Fatalf("400 dicoba ulang %d kali", panggilan.Load())
+	}
+}
+
+func TestPanggilGeminiPromptDiblokir(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"promptFeedback":{"blockReason":"SAFETY"}}`))
+	}))
+	defer srv.Close()
+	lama := geminiAlamatAI
+	geminiAlamatAI = srv.URL
+	defer func() { geminiAlamatAI = lama }()
+
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	b.SetKunciGemini("kunci-uji")
+	_, err := b.panggilAI(SetelanAI{Penyedia: penyediaGemini}, []map[string]string{{"role": "user", "content": "hai"}})
+	if err == nil || !strings.Contains(err.Error(), "SAFETY") {
+		t.Fatalf("galat blokir tidak sesuai: %v", err)
+	}
+}
+
+// Kunci Gemini dan kunci OpenAI-compatible tersimpan di slot terpisah.
+func TestPenyediaGeminiMemakaiKunciSendiri(t *testing.T) {
+	t.Setenv("HARBOR_API_TOKEN", "")
+	t.Setenv("GEMINI_API_KEY", "")
+	st := storeUji(t)
+	b := &Bridge{store: st}
+	awal := b.setelanAI()
+	if awal.Penyedia != penyediaAI || awal.ModelGemini != aiModelGeminiBawaan || awal.KunciTerpasang || awal.KunciGeminiTerpasang {
+		t.Fatalf("setelan awal = %+v", awal)
+	}
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "kunci-openai", "Krisna", "openai", "gemini-flash-latest"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", penyediaGemini, "gemini-2.5-flash"); err != nil {
+		t.Fatal(err)
+	}
+	s := b.setelanAI()
+	if b.kunciAI() != "kunci-openai" {
+		t.Fatalf("kunci OpenAI tertimpa: %q", b.kunciAI())
+	}
+	if s.ModelGemini != "gemini-2.5-flash" || !s.KunciTerpasang || s.KunciGeminiTerpasang {
+		t.Fatalf("setelan Gemini = %+v", s)
+	}
+	if k := b.kunciUntuk(s); k != "" {
+		t.Fatalf("Gemini memakai kunci OpenAI: %q", k)
+	}
+	b.SetKunciGemini("kunci-gemini")
+	s = b.setelanAI()
+	if !s.KunciGeminiTerpasang || b.kunciUntuk(s) != "kunci-gemini" {
+		t.Fatalf("kunci Gemini tidak dipakai: %+v", s)
+	}
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m-openai", "R bot", "santai", "kerja", "", "Krisna", "openai", "gemini-2.5-flash"); err != nil {
+		t.Fatal(err)
+	}
+	if k := b.kunciUntuk(b.setelanAI()); k != "kunci-openai" {
+		t.Fatalf("kembali ke Harbor memakai kunci %q", k)
+	}
+	// Penyedia tak dikenal ditolak sebelum menulis apa pun.
+	if err := b.SimpanSetelanAI("http://127.0.0.1:34131/v1", "m", "R", "s", "baru", "", "", "aneh", ""); err == nil {
+		t.Fatal("penyedia tak dikenal seharusnya ditolak")
+	}
+	if st := b.store.bacaSetelan("ai_status", ""); st != "kerja" {
+		t.Fatalf("status tertulis walau penyedia ditolak: %q", st)
 	}
 }

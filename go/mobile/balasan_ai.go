@@ -31,6 +31,10 @@ const (
 	aiNamaBawaan  = "R bot"
 	aiGayaBawaan  = "santai, akrab, pakai bahasa gaul Indonesia yang ringan, jawaban pendek 1-3 kalimat"
 
+	aiModelGeminiBawaan = "gemini-flash-latest"
+	penyediaAI          = "openai"
+	penyediaGemini      = "gemini"
+
 	// jedaBalasAI adalah jarak minimum antar dua balasan otomatis di
 	// satu chat. Tanpa jeda ini, obrolan cepat menghasilkan puluhan
 	// panggilan API dan terlihat seperti bot spam. Rentangnya diacak
@@ -125,25 +129,31 @@ func (s *Store) daftarAutoBalas() ([]string, error) {
 
 // SetelanAI adalah bentuk yang dibaca/ditulis Android lewat JSON.
 type SetelanAI struct {
-	URL            string `json:"url"`
-	Model          string `json:"model"`
-	Nama           string `json:"nama"`
-	Gaya           string `json:"gaya"`
-	Status         string `json:"status"`
-	Pemilik        string `json:"pemilik"`
-	KunciTerpasang bool   `json:"kunciTerpasang"`
+	URL                  string `json:"url"`
+	Model                string `json:"model"`
+	Nama                 string `json:"nama"`
+	Gaya                 string `json:"gaya"`
+	Status               string `json:"status"`
+	Pemilik              string `json:"pemilik"`
+	KunciTerpasang       bool   `json:"kunciTerpasang"`
+	Penyedia             string `json:"penyedia"`
+	ModelGemini          string `json:"modelGemini"`
+	KunciGeminiTerpasang bool   `json:"kunciGeminiTerpasang"`
 }
 
 func (b *Bridge) setelanAI() SetelanAI {
 	s := SetelanAI{
-		URL:     b.store.bacaSetelan("ai_url", aiURLBawaan),
-		Model:   b.store.bacaSetelan("ai_model", aiModelBawaan),
-		Nama:    b.store.bacaSetelan("ai_nama", aiNamaBawaan),
-		Gaya:    b.store.bacaSetelan("ai_gaya", aiGayaBawaan),
-		Status:  b.store.bacaSetelan("ai_status", ""),
-		Pemilik: b.store.bacaSetelan("ai_pemilik", ""),
+		URL:         b.store.bacaSetelan("ai_url", aiURLBawaan),
+		Model:       b.store.bacaSetelan("ai_model", aiModelBawaan),
+		Nama:        b.store.bacaSetelan("ai_nama", aiNamaBawaan),
+		Gaya:        b.store.bacaSetelan("ai_gaya", aiGayaBawaan),
+		Status:      b.store.bacaSetelan("ai_status", ""),
+		Pemilik:     b.store.bacaSetelan("ai_pemilik", ""),
+		Penyedia:    b.store.bacaSetelan("ai_penyedia", penyediaAI),
+		ModelGemini: b.store.bacaSetelan("ai_model_gemini", aiModelGeminiBawaan),
 	}
 	s.KunciTerpasang = b.kunciAI() != ""
+	s.KunciGeminiTerpasang = b.kunciGemini() != ""
 	return s
 }
 
@@ -185,6 +195,47 @@ func (b *Bridge) kunciAI() string {
 	return strings.TrimSpace(os.Getenv("HARBOR_API_TOKEN"))
 }
 
+// SetKunciGemini memasang kunci API Gemini di memori (dari Keystore).
+func (b *Bridge) SetKunciGemini(kunci string) {
+	b.kunciMu.Lock()
+	b.kunciGeminiMem = strings.TrimSpace(kunci)
+	b.kunciMu.Unlock()
+}
+
+// KunciGeminiTersimpan mengembalikan kunci Gemini lama yang terlanjur
+// tersimpan polos di tabel `setelan`.
+func (b *Bridge) KunciGeminiTersimpan() string {
+	return b.store.bacaSetelan("ai_kunci_gemini", "")
+}
+
+// HapusKunciGeminiTersimpan membuang kunci Gemini polos lama.
+func (b *Bridge) HapusKunciGeminiTersimpan() error {
+	return b.store.tulisSetelan("ai_kunci_gemini", "")
+}
+
+// kunciGemini mengembalikan kunci Gemini: memori → basis data lama →
+// variabel lingkungan GEMINI_API_KEY.
+func (b *Bridge) kunciGemini() string {
+	b.kunciMu.Lock()
+	mem := b.kunciGeminiMem
+	b.kunciMu.Unlock()
+	if mem != "" {
+		return mem
+	}
+	if k := b.store.bacaSetelan("ai_kunci_gemini", ""); k != "" {
+		return k
+	}
+	return strings.TrimSpace(os.Getenv("GEMINI_API_KEY"))
+}
+
+// kunciUntuk memilih kunci sesuai penyedia yang sedang dipilih.
+func (b *Bridge) kunciUntuk(s SetelanAI) string {
+	if s.Penyedia == penyediaGemini {
+		return b.kunciGemini()
+	}
+	return b.kunciAI()
+}
+
 // SetelanAIJSON mengembalikan setelan AI dalam bentuk JSON untuk UI.
 func (b *Bridge) SetelanAIJSON() string {
 	data, err := json.Marshal(b.setelanAI())
@@ -197,7 +248,14 @@ func (b *Bridge) SetelanAIJSON() string {
 // SimpanSetelanAI menyimpan setelan AI dari UI. Kunci API HANYA
 // ditimpa bila dikirim tidak kosong, supaya pengguna tidak perlu
 // mengetik ulang setiap kali mengubah status.
-func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik string) error {
+func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini string) error {
+	penyedia = strings.TrimSpace(penyedia)
+	if penyedia == "" {
+		penyedia = penyediaAI
+	}
+	if penyedia != penyediaAI && penyedia != penyediaGemini {
+		return errors.New("penyedia AI tidak dikenal")
+	}
 	// Diperiksa SEBELUM apa pun ditulis: alamat http di luar perangkat
 	// mengirim kunci API dan isi percakapan tanpa enkripsi.
 	if err := periksaURLAI(strings.TrimSpace(url)); err != nil {
@@ -211,6 +269,8 @@ func (b *Bridge) SimpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik 
 		{"ai_gaya", strings.TrimSpace(gaya)},
 		{"ai_status", strings.TrimSpace(status)},
 		{"ai_pemilik", strings.TrimSpace(pemilik)},
+		{"ai_penyedia", penyedia},
+		{"ai_model_gemini", strings.TrimSpace(modelGemini)},
 	} {
 		if err := tulis(p.k, p.v); err != nil {
 			return err
@@ -293,11 +353,12 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 	if !b.store.autoBalasAktif(chat) {
 		return
 	}
-	if b.setelanAI().Status == "" && b.store.bacaSetelan("ai_status", "") == "" {
+	s := b.setelanAI()
+	if s.Status == "" && b.store.bacaSetelan("ai_status", "") == "" {
 		// Status wajib diisi: asisten harus tahu pemilik sedang apa.
 		return
 	}
-	if b.kunciAI() == "" {
+	if b.kunciUntuk(s) == "" {
 		return
 	}
 
@@ -374,7 +435,7 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 // untuk membatalkan balasan bila pemilik sudah membalas duluan.
 func (b *Bridge) balasanDenganAI(chat string, pemicu Pesan) error {
 	s := b.setelanAI()
-	if !s.KunciTerpasang {
+	if b.kunciUntuk(s) == "" {
 		return errors.New("kunci API belum diisi")
 	}
 	// Diperiksa SEBELUM panggilan API: kalau pemilik sudah membalas,
@@ -583,10 +644,18 @@ type aiPesan struct {
 
 var klienAI = &http.Client{Timeout: 45 * time.Second}
 
-// panggilAI mengirim permintaan ke endpoint OpenAI-compatible
-// (/chat/completions), yang dipakai Harbor, OpenAI, Groq, OpenRouter,
-// dan Ollama. Galat 429/5xx dicoba ulang dua kali dengan jeda.
+// geminiAlamatAI adalah alamat dasar API Gemini asli; var supaya uji bisa
+// mengarahkannya ke server tiruan.
+var geminiAlamatAI = "https://generativelanguage.googleapis.com/v1beta"
+
+// panggilAI mengirim permintaan ke penyedia AI yang dipilih. Bawaan:
+// endpoint OpenAI-compatible (/chat/completions), yang dipakai Harbor,
+// OpenAI, Groq, OpenRouter, dan Ollama. Galat 429/5xx dicoba ulang dua
+// kali dengan jeda.
 func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, error) {
+	if s.Penyedia == penyediaGemini {
+		return b.panggilGemini(s, pesan)
+	}
 	base := strings.TrimRight(s.URL, "/")
 	if base == "" {
 		return "", errors.New("alamat API belum diisi")
@@ -617,13 +686,21 @@ func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, erro
 	if err != nil {
 		return "", err
 	}
+	kunci := b.kunciUntuk(s)
+	return cobaUlangAI(func() (string, bool, error) {
+		return b.kirimAI(url, kunci, badan)
+	})
+}
 
+// cobaUlangAI menjalankan kirim hingga tiga kali; galat 429/5xx/jaringan
+// dicoba ulang dengan jeda 3 lalu 6 detik.
+func cobaUlangAI(kirim func() (string, bool, error)) (string, error) {
 	var galatTerakhir error
 	for coba := 0; coba < 3; coba++ {
 		if coba > 0 {
 			time.Sleep(time.Duration(coba*3) * time.Second)
 		}
-		teks, ulang, err := b.kirimAI(url, b.kunciAI(), badan)
+		teks, ulang, err := kirim()
 		if err == nil {
 			return teks, nil
 		}
@@ -636,28 +713,13 @@ func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, erro
 }
 
 func (b *Bridge) kirimAI(url, kunci string, badan []byte) (string, bool, error) {
-	ctx, batal := context.WithTimeout(context.Background(), 45*time.Second)
-	defer batal()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(badan))
-	if err != nil {
-		return "", false, err
-	}
-	req.Header.Set("Content-Type", "application/json")
+	header := map[string]string{}
 	if kunci != "" {
-		req.Header.Set("Authorization", "Bearer "+kunci)
+		header["Authorization"] = "Bearer "+kunci
 	}
-	resp, err := klienAI.Do(req)
+	isi, ulang, err := b.kirimMentahAI(url, header, badan)
 	if err != nil {
-		// Jaringan putus/ timeout: layak dicoba ulang sekali.
-		return "", true, err
-	}
-	defer resp.Body.Close()
-	isi, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-
-	if resp.StatusCode != http.StatusOK {
-		ulang := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
-		return "", ulang, fmt.Errorf("API %d: %s", resp.StatusCode, potongTeks(string(isi), 200))
+		return "", ulang, err
 	}
 
 	var out struct {
@@ -674,6 +736,143 @@ func (b *Bridge) kirimAI(url, kunci string, badan []byte) (string, bool, error) 
 		return "", false, errors.New("API tidak mengembalikan pilihan jawaban")
 	}
 	return out.Choices[0].Message.Content, false, nil
+}
+
+func (b *Bridge) kirimMentahAI(url string, header map[string]string, badan []byte) ([]byte, bool, error) {
+	ctx, batal := context.WithTimeout(context.Background(), 45*time.Second)
+	defer batal()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(badan))
+	if err != nil {
+		return nil, false, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+	resp, err := klienAI.Do(req)
+	if err != nil {
+		// Jaringan putus/ timeout: layak dicoba ulang sekali.
+		return nil, true, err
+	}
+	defer resp.Body.Close()
+	isi, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+
+	if resp.StatusCode != http.StatusOK {
+		ulang := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
+		return nil, ulang, fmt.Errorf("API %d: %s", resp.StatusCode, potongTeks(string(isi), 200))
+	}
+	return isi, false, nil
+}
+
+// ==== Jalur Gemini (generateContent) ================================
+
+type geminiBagian struct {
+	Teks string `json:"text"`
+}
+
+type geminiIsi struct {
+	Role  string         `json:"role,omitempty"`
+	Parts []geminiBagian `json:"parts"`
+}
+
+// siapkanGemini menyusun badan permintaan generateContent: pesan sistem
+// dipisah ke systemInstruction, peran assistant menjadi "model", dan
+// giliran seperan berurutan digabung (Gemini meminta peran bergantian).
+func siapkanGemini(pesan []map[string]string) ([]byte, error) {
+	var sistem []geminiBagian
+	var isi []geminiIsi
+	for _, m := range pesan {
+		teks := m["content"]
+		if teks == "" {
+			continue
+		}
+		if m["role"] == "system" {
+			sistem = append(sistem, geminiBagian{Teks: teks})
+			continue
+		}
+		peran := "user"
+		if m["role"] == "assistant" {
+			peran = "model"
+		}
+		if n := len(isi); n > 0 && isi[n-1].Role == peran {
+			isi[n-1].Parts = append(isi[n-1].Parts, geminiBagian{Teks: teks})
+			continue
+		}
+		isi = append(isi, geminiIsi{Role: peran, Parts: []geminiBagian{{Teks: teks}}})
+	}
+	badan := map[string]any{
+		"contents": isi,
+		"generationConfig": map[string]any{
+			"temperature":     0.7,
+			"maxOutputTokens": 2048,
+		},
+	}
+	if len(sistem) > 0 {
+		badan["systemInstruction"] = map[string]any{"parts": sistem}
+	}
+	return json.Marshal(badan)
+}
+
+func alamatGemini(model string) string {
+	model = strings.TrimPrefix(strings.TrimSpace(model), "models/")
+	if model == "" {
+		model = aiModelGeminiBawaan
+	}
+	return strings.TrimRight(geminiAlamatAI, "/") + "/models/" + url.PathEscape(model) + ":generateContent"
+}
+
+func (b *Bridge) panggilGemini(s SetelanAI, pesan []map[string]string) (string, error) {
+	kunci := b.kunciGemini()
+	if kunci == "" {
+		return "", errors.New("kunci API Gemini belum diisi")
+	}
+	badan, err := siapkanGemini(pesan)
+	if err != nil {
+		return "", err
+	}
+	alamat := alamatGemini(s.ModelGemini)
+	return cobaUlangAI(func() (string, bool, error) {
+		return b.kirimGemini(alamat, kunci, badan)
+	})
+}
+
+func (b *Bridge) kirimGemini(url, kunci string, badan []byte) (string, bool, error) {
+	isi, ulang, err := b.kirimMentahAI(url, map[string]string{"x-goog-api-key": kunci}, badan)
+	if err != nil {
+		return "", ulang, err
+	}
+
+	var out struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text    string `json:"text"`
+					Thought bool   `json:"thought"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+		PromptFeedback struct {
+			BlockReason string `json:"blockReason"`
+		} `json:"promptFeedback"`
+	}
+	if err := json.Unmarshal(isi, &out); err != nil {
+		return "", false, fmt.Errorf("balasan API tidak bisa dibaca: %v", err)
+	}
+	if len(out.Candidates) == 0 {
+		if out.PromptFeedback.BlockReason != "" {
+			return "", false, fmt.Errorf("API memblokir prompt: %s", out.PromptFeedback.BlockReason)
+		}
+		return "", false, errors.New("API tidak mengembalikan pilihan jawaban")
+	}
+	var sb strings.Builder
+	for _, p := range out.Candidates[0].Content.Parts {
+		if p.Thought {
+			continue
+		}
+		sb.WriteString(p.Text)
+	}
+	return sb.String(), false, nil
 }
 
 func potongTeks(s string, n int) string {
