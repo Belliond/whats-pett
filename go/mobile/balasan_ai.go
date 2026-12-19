@@ -3,15 +3,18 @@ package mobile
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -715,7 +718,7 @@ func cobaUlangAI(kirim func() (string, bool, error)) (string, error) {
 func (b *Bridge) kirimAI(url, kunci string, badan []byte) (string, bool, error) {
 	header := map[string]string{}
 	if kunci != "" {
-		header["Authorization"] = "Bearer "+kunci
+		header["Authorization"] = "Bearer " + kunci
 	}
 	isi, ulang, err := b.kirimMentahAI(url, header, badan)
 	if err != nil {
@@ -742,7 +745,48 @@ func (b *Bridge) kirimMentahAI(url string, header map[string]string, badan []byt
 	ctx, batal := context.WithTimeout(context.Background(), 45*time.Second)
 	defer batal()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(badan))
+	// Diagnostik batas waktu: catat tahap terjauh supaya pesan galat
+	// menunjukkan di mana permintaan tertahan (DNS, sambung, TLS, atau
+	// menunggu jawaban server).
+	var tahap atomic.Value
+	tahap.Store("mulai")
+	catat := func(s string) { tahap.Store(s) }
+	jejak := &httptrace.ClientTrace{
+		DNSStart: func(httptrace.DNSStartInfo) { catat("dns") },
+		DNSDone: func(i httptrace.DNSDoneInfo) {
+			if i.Err != nil {
+				catat("dns gagal: " + i.Err.Error())
+			} else {
+				catat("dns ok")
+			}
+		},
+		ConnectStart: func(_, addr string) { catat("sambung " + addr) },
+		ConnectDone: func(_, addr string, err error) {
+			if err != nil {
+				catat("sambung gagal " + addr + ": " + err.Error())
+			} else {
+				catat("tersambung " + addr)
+			}
+		},
+		TLSHandshakeStart: func() { catat("tls") },
+		TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+			if err != nil {
+				catat("tls gagal: " + err.Error())
+			} else {
+				catat("tls ok")
+			}
+		},
+		WroteRequest: func(i httptrace.WroteRequestInfo) {
+			if i.Err != nil {
+				catat("kirim gagal: " + i.Err.Error())
+			} else {
+				catat("menunggu jawaban")
+			}
+		},
+	}
+
+	mulai := time.Now()
+	req, err := http.NewRequestWithContext(httptrace.WithClientTrace(ctx, jejak), http.MethodPost, url, bytes.NewReader(badan))
 	if err != nil {
 		return nil, false, err
 	}
@@ -753,7 +797,7 @@ func (b *Bridge) kirimMentahAI(url string, header map[string]string, badan []byt
 	resp, err := klienAI.Do(req)
 	if err != nil {
 		// Jaringan putus/ timeout: layak dicoba ulang sekali.
-		return nil, true, err
+		return nil, true, fmt.Errorf("%w [tahap: %v, %.1f dtk]", err, tahap.Load(), time.Since(mulai).Seconds())
 	}
 	defer resp.Body.Close()
 	isi, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))

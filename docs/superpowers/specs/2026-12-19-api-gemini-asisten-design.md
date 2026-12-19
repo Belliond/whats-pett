@@ -158,3 +158,10 @@ Perubahan (`siapkanGemini`): buang `temperature`, tambah
 `generationConfig.thinkingConfig.thinkingLevel = "low"`. Uji
 `TestPanggilAIGeminiMemakaiGenerateContent` memaku badan permintaan (tidak ada
 `temperature`, `maxOutputTokens` 2048, `thinkingLevel` `low`).
+
+Susulan (02:48): APK 02:40 masih menampilkan `context deadline exceeded` untuk
+`gemini-3.8-flash`, jadi thinking `low` belum cukup dan tahap yang tertahan
+belum diketahui. `kirimMentahAI` kini mencatat tahap terakhir lewat
+`httptrace` (DNS, sambung, TLS, menunggu jawaban) dan menambahkannya ke pesan
+galat: `... [tahap: <tahap>, <detik> dtk]`. Spanduk berikutnya menunjukkan
+apakah tertahan di jaringan HP atau di Google.
