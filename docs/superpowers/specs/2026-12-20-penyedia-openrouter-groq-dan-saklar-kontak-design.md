@@ -113,6 +113,42 @@ saklar satu per satu lagi — termasuk lewat tombol semua nyala/mati.
 - `android/.../ui/main/MainScreen.kt`: panggilan `DialogAsistenAI` dan
   `simpanSetelanAI` disesuaikan.
 
+## Temuan audit (2026-12-20)
+
+Audit subagent read-only atas alur asisten AI; diperbaiki:
+
+1. **Tinggi — balasan tertunda dibatalkan balasan AI sendiri.**
+   `sudahDibalasSendiri` menganggap pesan `dari_saya` terbaru yang bukan
+   pemicu sebagai balasan pemilik. Setelah AI mengirim balasan, pesan
+   tertunda berikutnya melihat balasan AI itu lalu dibatalkan. Perbaikan:
+   `kirimBalasanAI` mencatat ID balasan ke `Bridge.aiTerkirim` per orang
+   (`catatBalasanAI`), dan `sudahDibalasSendiri` mengabaikan ID itu.
+   Uji: `TestSudahDibalasSendiriMengabaikanBalasanAsisten`.
+2. **Sedang — hanya pesan tertunda terakhir yang tersimpan.**
+   `aiTertunda` diubah menjadi antrean `map[string][]Pesan` (FIFO);
+   `jawabTertunda` mengambil pesan paling lama. Uji:
+   `TestMungkinBalasAIMengantrekanBeberapaPesan`.
+3. **Sedang — kunci tersimpan walau setelan ditolak Go.**
+   Kotlin kini memanggil `simpanSetelanAI` Go lebih dulu (validasi penyedia
+   dan alamat Harbor), baru menulis Keystore dan memori setelah diterima.
+4. **Sedang — dialog bisa menyimpan nilai bawaan sebelum setelan dimuat.**
+   `muatSetelanAI(onSelesai)` memanggil callback di main thread;
+   `MainScreen` membuka dialog setelah pemuatan selesai.
+5. **Rendah — alamat Harbor kosong diterima.** `SimpanSetelanAI` menolak
+   `url` kosong untuk penyedia `openai` (`"alamat API belum diisi"`). Uji:
+   `TestSimpanSetelanAIHarborTanpaAlamatDitolak`.
+6. **Rendah — sakelar di Info kontak mati saat asisten belum siap walau
+   chat masih aktif.** `enabled = siap || aktif`.
+7. **Rendah — gagal membaca daftar auto-balas dianggap semua mati.**
+   `muatBalasOtomatis` mempertahankan daftar lama dan mengisi `galat`.
+
+Tidak diubah (keputusan): "Nyalakan semua"/"Matikan semua" berlaku untuk
+seluruh `baris` (bukan hasil pencarian) sesuai D7.
+
+Catatan implementasi: `AturAutoBalasBanyak` menerima array JSON
+(`string`), bukan `[]string`, karena gomobile tidak mengekspor metode
+berargumen slice ke Java/Kotlin.
+
 ## Bukti yang harus ada sebelum dinyatakan selesai
 
 - Uji Go baru: OpenRouter memanggil `{openrouterAlamatAI}/chat/completions`
