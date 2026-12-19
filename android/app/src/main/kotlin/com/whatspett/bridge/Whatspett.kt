@@ -236,7 +236,14 @@ data class SetelanAsistenAI(
     val status: String = "",
     val pemilik: String = "",
     val kunciTerpasang: Boolean = false,
-)
+    val penyedia: String = "openai",
+    val modelGemini: String = "",
+    val kunciGeminiTerpasang: Boolean = false,
+) {
+    /** Kunci untuk penyedia yang sedang dipilih sudah tersimpan. */
+    val kunciAktifTerpasang: Boolean
+        get() = if (penyedia == "gemini") kunciGeminiTerpasang else kunciTerpasang
+}
 
 @Serializable
 data class Saluran(
@@ -489,17 +496,19 @@ object Whatspett : Listener {
      */
     private fun migrasiKunciAI(b: Bridge) {
         val ctx = konteksApp ?: return
-        var kunci = runCatching { Rahasia.baca(ctx, Rahasia.KUNCI_AI) }.getOrDefault("")
-        val lama = runCatching { b.kunciAITersimpan() }.getOrDefault("")
-        if (lama.isNotEmpty()) {
-            if (kunci.isEmpty()) {
-                if (Rahasia.simpan(ctx, Rahasia.KUNCI_AI, lama)) kunci = lama
+        fun pindah(nama: String, lama: () -> String, hapus: () -> Unit, pasang: (String) -> Unit) {
+            var kunci = runCatching { Rahasia.baca(ctx, nama) }.getOrDefault("")
+            val polos = runCatching(lama).getOrDefault("")
+            if (polos.isNotEmpty()) {
+                if (kunci.isEmpty() && Rahasia.simpan(ctx, nama, polos)) kunci = polos
+                // Apa pun hasilnya, kunci polos tidak boleh tertinggal
+                // (kalau gagal disimpan, pengguna cukup mengisi ulang).
+                runCatching(hapus)
             }
-            // Apa pun hasilnya, kunci polos tidak boleh tertinggal
-            // (kalau gagal disimpan, pengguna cukup mengisi ulang).
-            runCatching { b.hapusKunciAITersimpan() }
+            if (kunci.isNotEmpty()) runCatching { pasang(kunci) }
         }
-        if (kunci.isNotEmpty()) runCatching { b.setKunciAI(kunci) }
+        pindah(Rahasia.KUNCI_AI, { b.kunciAITersimpan() }, { b.hapusKunciAITersimpan() }, { b.setKunciAI(it) })
+        pindah(Rahasia.KUNCI_GEMINI, { b.kunciGeminiTersimpan() }, { b.hapusKunciGeminiTersimpan() }, { b.setKunciGemini(it) })
     }
 
     /** Token server lokal untuk halaman QR di laptop. */
@@ -1489,30 +1498,37 @@ object Whatspett : Listener {
             .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat setelan AI") }
     }
 
-    /** Menyimpan setelan asisten AI; [kunci] kosong = kunci lama dipakai. */
-    fun simpanSetelanAI(url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String) {
+    /** Menyimpan setelan asisten AI; kunci kosong = kunci lama dipakai. */
+    fun simpanSetelanAI(
+        url: String, model: String, nama: String, gaya: String, status: String,
+        kunci: String, pemilik: String, penyedia: String, modelGemini: String, kunciGemini: String,
+    ) {
         val b = jembatan ?: return
         val ctx = konteksApp
         val kunciBaru = kunci.trim()
+        val geminiBaru = kunciGemini.trim()
         scope.launch {
             // Enkripsi Keystore bisa puluhan milidetik; jangan di
             // thread utama. Kalau gagal, jangan diam-diam menyimpan
             // kunci polos di basis data.
-            if (kunciBaru.isNotEmpty() && ctx != null &&
-                !Rahasia.simpan(ctx, Rahasia.KUNCI_AI, kunciBaru)
-            ) {
-                _keadaan.value = _keadaan.value.copy(
-                    galat = "Kunci API tidak bisa disimpan aman di perangkat ini",
-                )
-                return@launch
+            if (ctx != null) {
+                val gagal = (kunciBaru.isNotEmpty() && !Rahasia.simpan(ctx, Rahasia.KUNCI_AI, kunciBaru)) ||
+                    (geminiBaru.isNotEmpty() && !Rahasia.simpan(ctx, Rahasia.KUNCI_GEMINI, geminiBaru))
+                if (gagal) {
+                    _keadaan.value = _keadaan.value.copy(
+                        galat = "Kunci API tidak bisa disimpan aman di perangkat ini",
+                    )
+                    return@launch
+                }
             }
             runCatching {
                 if (kunciBaru.isNotEmpty()) b.setKunciAI(kunciBaru)
+                if (geminiBaru.isNotEmpty()) b.setKunciGemini(geminiBaru)
                 // ctx null hanya pada pemanggilan sebelum mesin siap;
                 // saat itu Go yang memegang kunci di memori.
                 b.simpanSetelanAI(
                     url, model, nama, gaya, status,
-                    if (ctx == null) kunciBaru else "", pemilik,
+                    if (ctx == null) kunciBaru else "", pemilik, penyedia, modelGemini,
                 )
             }
                 .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal menyimpan setelan AI") }

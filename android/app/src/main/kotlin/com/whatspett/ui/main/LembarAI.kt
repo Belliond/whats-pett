@@ -56,7 +56,10 @@ import com.whatspett.ui.theme.W_TeksRedup
 internal fun DialogAsistenAI(
     ai: SetelanAsistenAI,
     onTutup: () -> Unit,
-    onSimpan: (url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String) -> Unit,
+    onSimpan: (
+        url: String, model: String, nama: String, gaya: String, status: String, kunci: String, pemilik: String,
+        penyedia: String, modelGemini: String, kunciGemini: String,
+    ) -> Unit,
     kontak: List<Kontak> = emptyList(),
     chats: List<Chat> = emptyList(),
     balasOtomatis: Set<String> = emptySet(),
@@ -69,6 +72,10 @@ internal fun DialogAsistenAI(
     var status by remember(ai) { mutableStateOf(ai.status) }
     var pemilik by remember(ai) { mutableStateOf(ai.pemilik) }
     var kunci by remember(ai) { mutableStateOf("") }
+    var penyedia by remember(ai) { mutableStateOf(ai.penyedia.ifBlank { "openai" }) }
+    var modelGemini by remember(ai) { mutableStateOf(ai.modelGemini) }
+    var kunciGemini by remember(ai) { mutableStateOf("") }
+    val gemini = penyedia == "gemini"
     var cari by remember { mutableStateOf("") }
 
     // Saklar disimpan per JID bentuk apa pun (nomor, LID, grup, siaran),
@@ -106,9 +113,20 @@ internal fun DialogAsistenAI(
 
                 IsianAI("Status kamu sekarang", status, "mis. sedang rapat, sedang tidur, lagi nyetir") { status = it }
                 Spacer(Modifier.height(10.dp))
-                IsianAI("Alamat API", url, "https://.../v1") { url = it }
+                Text("Penyedia", style = MaterialTheme.typography.labelMedium, color = W_TeksKedua)
+                Spacer(Modifier.height(5.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PilihanPil("Harbor / OpenAI", !gemini) { penyedia = "openai" }
+                    PilihanPil("Gemini", gemini) { penyedia = "gemini" }
+                }
                 Spacer(Modifier.height(10.dp))
-                IsianAI("Nama model", model, "llama3.1") { model = it }
+                if (!gemini) {
+                    IsianAI("Alamat API", url, "https://.../v1") { url = it }
+                    Spacer(Modifier.height(10.dp))
+                    IsianAI("Nama model", model, "llama3.1") { model = it }
+                } else {
+                    IsianAI("Nama model", modelGemini, "gemini-flash-latest") { modelGemini = it }
+                }
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Nama asisten", nama, "R bot") { nama = it }
                 Spacer(Modifier.height(10.dp))
@@ -120,12 +138,21 @@ internal fun DialogAsistenAI(
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Gaya bicara", gaya, "santai, jawaban pendek") { gaya = it }
                 Spacer(Modifier.height(10.dp))
-                IsianAI(
-                    label = if (ai.kunciTerpasang) "Kunci API (sudah tersimpan)" else "Kunci API",
-                    nilai = kunci,
-                    petunjuk = if (ai.kunciTerpasang) "kosongkan bila tidak diganti" else "token API",
-                    rahasia = true,
-                ) { kunci = it }
+                if (gemini) {
+                    IsianAI(
+                        label = if (ai.kunciGeminiTerpasang) "Kunci API Gemini (sudah tersimpan)" else "Kunci API Gemini",
+                        nilai = kunciGemini,
+                        petunjuk = if (ai.kunciGeminiTerpasang) "kosongkan bila tidak diganti" else "kunci dari aistudio.google.com/apikey",
+                        rahasia = true,
+                    ) { kunciGemini = it }
+                } else {
+                    IsianAI(
+                        label = if (ai.kunciTerpasang) "Kunci API (sudah tersimpan)" else "Kunci API",
+                        nilai = kunci,
+                        petunjuk = if (ai.kunciTerpasang) "kosongkan bila tidak diganti" else "token API",
+                        rahasia = true,
+                    ) { kunci = it }
+                }
 
                 Spacer(Modifier.height(14.dp))
                 Text(
@@ -170,8 +197,13 @@ internal fun DialogAsistenAI(
 
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "Isi obrolan pada chat yang aktif akan dikirim ke penyedia AI di alamat di atas. " +
-                        "Kunci disimpan hanya di HP ini.",
+                    if (gemini) {
+                        "Isi obrolan pada chat yang aktif akan dikirim ke Google Gemini. " +
+                            "Kunci disimpan hanya di HP ini."
+                    } else {
+                        "Isi obrolan pada chat yang aktif akan dikirim ke penyedia AI di alamat di atas. " +
+                            "Kunci disimpan hanya di HP ini."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = W_TeksRedup,
                 )
@@ -179,7 +211,10 @@ internal fun DialogAsistenAI(
         },
         confirmButton = {
             TextButton(onClick = {
-                onSimpan(url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim(), pemilik.trim())
+                onSimpan(
+                    url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim(), pemilik.trim(),
+                    penyedia, modelGemini.trim(), kunciGemini.trim(),
+                )
                 onTutup()
             }) { Text("Simpan") }
         },
@@ -274,7 +309,7 @@ internal fun RingkasAsistenAI(ai: SetelanAsistenAI, onKetuk: () -> Unit) {
             Text("Asisten AI", style = MaterialTheme.typography.bodyLarge, color = W_Teks)
             Text(
                 when {
-                    !ai.kunciTerpasang -> "Belum ada kunci API"
+                    !ai.kunciAktifTerpasang -> "Belum ada kunci API"
                     ai.status.isBlank() -> "Status kamu belum diisi"
                     else -> "Kamu ${ai.status}"
                 },

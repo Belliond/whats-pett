@@ -1509,7 +1509,7 @@ private fun Beranda(
                 // Daftar chat tidak punya posisi pesan untuk dituju.
                 onKeMedia = { infoKontakJid = null },
                 balasOtomatis = k.balasOtomatis.contains(j),
-                aiSiap = k.ai.kunciTerpasang && k.ai.status.isNotBlank(),
+                aiSiap = k.ai.kunciAktifTerpasang && k.ai.status.isNotBlank(),
                 onBalasOtomatis = { on -> Whatspett.aturBalasOtomatis(j, on) },
             )
         }
@@ -3011,8 +3011,8 @@ private fun LayarSetelan(
         DialogAsistenAI(
             ai = k.ai,
             onTutup = { aturAI = false },
-            onSimpan = { url, model, nama, gaya, status, kunci, pemilik ->
-                Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik)
+            onSimpan = { url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini, kunciGemini ->
+                Whatspett.simpanSetelanAI(url, model, nama, gaya, status, kunci, pemilik, penyedia, modelGemini, kunciGemini)
             },
             kontak = k.kontak,
             chats = k.chats.filter { it.jid != "status@broadcast" && !it.jid.endsWith("@broadcast") },
@@ -4646,7 +4646,7 @@ private fun TabPanggilan(
 }
 
 @Composable
-private fun PilihanPil(label: String, aktif: Boolean, onPilih: () -> Unit) {
+internal fun PilihanPil(label: String, aktif: Boolean, onPilih: () -> Unit) {
     Surface(
         color = if (aktif) W_PilAktif else Color.Transparent,
         contentColor = if (aktif) W_Teks else W_OnLatar,
@@ -6130,7 +6130,7 @@ private fun Percakapan(
             onHapus = { infoKontak = false; onHapusChat(jid) },
             onKeMedia = { p -> infoKontak = false; kePesan = p.id },
             balasOtomatis = k.balasOtomatis.contains(jid),
-            aiSiap = k.ai.kunciTerpasang && k.ai.status.isNotBlank(),
+            aiSiap = k.ai.kunciAktifTerpasang && k.ai.status.isNotBlank(),
             onBalasOtomatis = { on -> Whatspett.aturBalasOtomatis(jid, on) },
         )
     }

@@ -25,6 +25,7 @@ internal object Rahasia {
     private const val ALIAS = "whatspett.rahasia"
     private const val PREF = "rahasia"
     const val KUNCI_AI = "kunci_ai"
+    const val KUNCI_GEMINI = "kunci_gemini"
 
     private fun kunci(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
