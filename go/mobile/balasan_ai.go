@@ -416,7 +416,8 @@ func (b *Bridge) AutoBalasJSON(chat string) string {
 func (b *Bridge) DaftarAutoBalasJSON() string {
 	daftar, err := b.store.daftarAutoBalas()
 	if err != nil {
-		daftar = nil
+		// "null" (bukan "[]") supaya UI tahu ini gagal baca, bukan semua mati.
+		return "null"
 	}
 	hasil := make([]string, 0, len(daftar))
 	terlihat := make(map[string]bool, len(daftar))
@@ -472,12 +473,12 @@ func (b *Bridge) mungkinBalasAI(chat string, p Pesan) {
 	// pesannya hilang, sehingga asisten diam saja saat lawan bicara
 	// membalas cepat.
 	if b.aiJalan[kunci] {
-		b.aiTertunda[kunci] = append(b.aiTertunda[kunci], p)
+		b.tambahTertunda(kunci, p)
 		b.aiMu.Unlock()
 		return
 	}
 	if tunggu := time.Until(b.aiBoleh[kunci]); tunggu > 0 {
-		b.aiTertunda[kunci] = append(b.aiTertunda[kunci], p)
+		b.tambahTertunda(kunci, p)
 		b.aiMu.Unlock()
 		time.AfterFunc(tunggu, func() { b.jawabTertunda(chat, kunci) })
 		return
@@ -563,10 +564,30 @@ func (b *Bridge) balasanDenganAI(chat string, pemicu Pesan) error {
 // galat dan tidak memakan kuota harian.
 var errAIBatal = errors.New("balasan AI dibatalkan: pemilik sudah membalas")
 
+// batasTertundaAI membatasi antrean per orang: pesan yang sudah basi
+// tidak perlu dijawab satu per satu (memakan kuota harian dan berisiko
+// dianggap spam). Yang disimpan adalah yang terbaru.
+const batasTertundaAI = 3
+
+// tambahTertunda menambah antrean; pemanggil wajib memegang b.aiMu.
+func (b *Bridge) tambahTertunda(kunci string, p Pesan) {
+	antre := append(b.aiTertunda[kunci], p)
+	if len(antre) > batasTertundaAI {
+		antre = antre[len(antre)-batasTertundaAI:]
+	}
+	b.aiTertunda[kunci] = antre
+}
+
 // jawabTertunda mengambil pesan paling lama yang tertunda lalu mencoba
 // menjawabnya lagi. Pesan tidak pernah dibuang, hanya ditunda.
 func (b *Bridge) jawabTertunda(chat, kunci string) {
 	b.aiMu.Lock()
+	if tunggu := time.Until(b.aiBoleh[kunci]); tunggu > 0 {
+		// Jeda belum habis: tunggu tanpa mengubah urutan antrean.
+		b.aiMu.Unlock()
+		time.AfterFunc(tunggu, func() { b.jawabTertunda(chat, kunci) })
+		return
+	}
 	antre := b.aiTertunda[kunci]
 	var p Pesan
 	ada := len(antre) > 0

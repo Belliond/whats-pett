@@ -1485,6 +1485,7 @@ private fun Beranda(
                 onBlokirTangkap = { aturBlokirTangkap(it) },
                 kunciAplikasi = kunciAplikasi,
                 onKunciAplikasi = { aturKunciAplikasi(it) },
+                onBersihkanGalat = onBersihkanGalat,
             )
         }
 
@@ -2730,6 +2731,7 @@ private fun LayarSetelan(
     onBlokirTangkap: (Boolean) -> Unit = {},
     kunciAplikasi: Boolean = false,
     onKunciAplikasi: (Boolean) -> Unit = {},
+    onBersihkanGalat: () -> Unit = {},
 ) {
     var konfirmasiKeluar by remember { mutableStateOf(false) }
     var aturUnduh by remember { mutableStateOf(false) }
@@ -2770,6 +2772,7 @@ private fun LayarSetelan(
             }
 
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                k.galat?.let { BarisGalat(it, onBersihkanGalat) }
                 val nama = k.profil?.nama?.takeIf { it.isNotBlank() }
                     // JID mentah pernah tampil sebagai nama saat profil
                     // belum termuat; nomor yang enak dibaca jadi cadangan.

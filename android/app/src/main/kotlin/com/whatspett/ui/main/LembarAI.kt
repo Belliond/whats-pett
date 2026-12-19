@@ -85,6 +85,7 @@ internal fun DialogAsistenAI(
     val openRouter = penyedia == "openrouter"
     val groq = penyedia == "groq"
     var cari by remember { mutableStateOf("") }
+    var konfirmasiNyalakan by remember { mutableStateOf(false) }
 
     // Hanya kontak yang disimpan pengguna (plus grup dari daftar chat).
     // Chat perorangan sengaja TIDAK diambil dari `chats`: nomor asing
@@ -185,12 +186,16 @@ internal fun DialogAsistenAI(
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
-                        onClick = { onBalasOtomatisBanyak(baris.map { it.first }, true) },
+                        onClick = { konfirmasiNyalakan = true },
                         enabled = baris.isNotEmpty(),
                     ) { Text("Nyalakan semua") }
                     TextButton(
-                        onClick = { onBalasOtomatisBanyak(baris.map { it.first }, false) },
-                        enabled = baris.isNotEmpty(),
+                        // Mematikan juga chat yang dinyalakan dari Info kontak
+                        // (mis. nomor tak tersimpan) walau tidak tampil di sini.
+                        onClick = {
+                            onBalasOtomatisBanyak((balasOtomatis + baris.map { it.first }).toList(), false)
+                        },
+                        enabled = baris.isNotEmpty() || balasOtomatis.isNotEmpty(),
                     ) { Text("Matikan semua") }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -251,6 +256,27 @@ internal fun DialogAsistenAI(
             TextButton(onClick = onTutup) { Text("Batal") }
         },
     )
+    if (konfirmasiNyalakan) {
+        AlertDialog(
+            onDismissRequest = { konfirmasiNyalakan = false },
+            title = { Text("Nyalakan semua?") },
+            text = {
+                Text(
+                    "Asisten akan menjawab otomatis di ${baris.size} kontak dan grup tersimpan, " +
+                        "termasuk grup yang ramai. Bisa dimatikan lagi lewat \"Matikan semua\".",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    konfirmasiNyalakan = false
+                    onBalasOtomatisBanyak(baris.map { it.first }, true)
+                }) { Text("Nyalakan") }
+            },
+            dismissButton = {
+                TextButton(onClick = { konfirmasiNyalakan = false }) { Text("Batal") }
+            },
+        )
+    }
 }
 
 /** Satu baris isian kunci API, dengan penanda bila sudah tersimpan. */

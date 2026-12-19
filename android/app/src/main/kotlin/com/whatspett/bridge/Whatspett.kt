@@ -1534,7 +1534,11 @@ object Whatspett : Listener {
         modelOpenRouter: String, modelGroq: String,
         kunciGemini: String, kunciOpenRouter: String, kunciGroq: String,
     ) {
-        val b = jembatan ?: return
+        val b = jembatan
+        if (b == null) {
+            _keadaan.value = _keadaan.value.copy(galat = "mesin belum siap, coba lagi sebentar")
+            return
+        }
         val ctx = konteksApp
         val kunciBaru = kunci.trim()
         val geminiBaru = kunciGemini.trim()
@@ -1583,7 +1587,11 @@ object Whatspett : Listener {
 
     /** Memuat daftar chat yang dibalas otomatis. */
     fun muatBalasOtomatis() = scope.launch {
-        val b = jembatan ?: return@launch
+        val b = jembatan
+        if (b == null) {
+            _keadaan.value = _keadaan.value.copy(galat = "mesin belum siap, coba lagi sebentar")
+            return@launch
+        }
         runCatching { b.daftarAutoBalasJSON() }
             .mapCatching { json.decodeFromString<List<String>>(it) }
             // Gagal membaca bukan berarti semua sakelar mati: pertahankan
@@ -1593,7 +1601,11 @@ object Whatspett : Listener {
     }
 
     fun aturBalasOtomatis(jid: String, on: Boolean) {
-        val b = jembatan ?: return
+        val b = jembatan
+        if (b == null) {
+            _keadaan.value = _keadaan.value.copy(galat = "mesin belum siap, coba lagi sebentar")
+            return
+        }
         // Diperbarui lebih dulu agar sakelar langsung merespons.
         val lama = _keadaan.value.balasOtomatis
         _keadaan.value = _keadaan.value.copy(
@@ -1613,7 +1625,11 @@ object Whatspett : Listener {
 
     /** Menyalakan/mematikan balasan otomatis untuk banyak chat sekaligus. */
     fun aturBalasOtomatisBanyak(jids: List<String>, on: Boolean) {
-        val b = jembatan ?: return
+        val b = jembatan
+        if (b == null) {
+            _keadaan.value = _keadaan.value.copy(galat = "mesin belum siap, coba lagi sebentar")
+            return
+        }
         if (jids.isEmpty()) return
         val lama = _keadaan.value.balasOtomatis
         _keadaan.value = _keadaan.value.copy(

@@ -775,6 +775,21 @@ func TestMungkinBalasAIMenundaPesanKedua(t *testing.T) {
 	}
 }
 
+// Antrean per orang dibatasi: yang tersimpan hanya yang terbaru supaya
+// pesan basi tidak menghabiskan kuota harian.
+func TestTambahTertundaDibatasi(t *testing.T) {
+	b := &Bridge{aiTertunda: map[string][]Pesan{}}
+	b.aiMu.Lock()
+	for i := 1; i <= 5; i++ {
+		b.tambahTertunda("orang", Pesan{ID: string(rune('0' + i))})
+	}
+	antre := append([]Pesan(nil), b.aiTertunda["orang"]...)
+	b.aiMu.Unlock()
+	if len(antre) != batasTertundaAI || antre[0].ID != "3" || antre[2].ID != "5" {
+		t.Fatalf("antrean = %+v, mau [3 4 5]", antre)
+	}
+}
+
 // Beberapa pesan yang datang saat asisten masih menjawab harus diantre,
 // bukan hanya yang terakhir.
 func TestMungkinBalasAIMengantrekanBeberapaPesan(t *testing.T) {

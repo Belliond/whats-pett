@@ -145,6 +145,20 @@ Audit subagent read-only atas alur asisten AI; diperbaiki:
 Tidak diubah (keputusan): "Nyalakan semua"/"Matikan semua" berlaku untuk
 seluruh `baris` (bukan hasil pencarian) sesuai D7.
 
+Tindak lanjut review akhir:
+
+- `LayarSetelan` kini menampilkan `k.galat` (`BarisGalat`), jadi penolakan
+  simpan setelan AI terlihat.
+- "Matikan semua" juga mengirim `balasOtomatis` (chat yang dinyalakan dari
+  Info kontak untuk nomor tak tersimpan) sehingga benar-benar mematikan semua.
+- `DaftarAutoBalasJSON` mengembalikan `"null"` saat baca DB gagal, supaya
+  Kotlin mempertahankan daftar lama alih-alih menampilkan "semua mati".
+- Antrean `aiTertunda` dibatasi 3 pesan terbaru per orang
+  (`batasTertundaAI`), dan `jawabTertunda` menunggu jeda tanpa mengubah
+  urutan antrean. Uji: `TestTambahTertundaDibatasi`.
+- `jembatan == null` (saat ganti akun) kini mengisi `galat` alih-alih diam.
+- "Nyalakan semua" meminta konfirmasi `AlertDialog` (dampak ke semua grup).
+
 Catatan implementasi: `AturAutoBalasBanyak` menerima array JSON
 (`string`), bukan `[]string`, karena gomobile tidak mengekspor metode
 berargumen slice ke Java/Kotlin.
