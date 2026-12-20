@@ -158,6 +158,9 @@ Tindak lanjut review akhir:
   urutan antrean. Uji: `TestTambahTertundaDibatasi`.
 - `jembatan == null` (saat ganti akun) kini mengisi `galat` alih-alih diam.
 - "Nyalakan semua" meminta konfirmasi `AlertDialog` (dampak ke semua grup).
+- Dialog Asisten AI dibuka seketika (`aturAI = true`), tidak lagi menunggu
+  antrean serial `muatKontak` (yang bisa lambat karena lookup LID ke server).
+  `Keadaan.aiDimuat` menjaga tombol Simpan tetap mati sampai setelan termuat.
 
 Catatan implementasi: `AturAutoBalasBanyak` menerima array JSON
 (`string`), bukan `[]string`, karena gomobile tidak mengekspor metode
