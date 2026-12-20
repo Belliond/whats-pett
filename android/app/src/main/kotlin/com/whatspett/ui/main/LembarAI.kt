@@ -66,6 +66,7 @@ internal fun DialogAsistenAI(
     balasOtomatis: Set<String> = emptySet(),
     onBalasOtomatis: (jid: String, on: Boolean) -> Unit = { _, _ -> },
     onBalasOtomatisBanyak: (jids: List<String>, on: Boolean) -> Unit = { _, _ -> },
+    bolehSimpan: Boolean = true,
 ) {
     var url by remember(ai) { mutableStateOf(ai.url) }
     var model by remember(ai) { mutableStateOf(ai.model) }
@@ -243,14 +244,17 @@ internal fun DialogAsistenAI(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                onSimpan(
-                    url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim(), pemilik.trim(),
-                    penyedia, modelGemini.trim(), modelOpenRouter.trim(), modelGroq.trim(),
-                    kunciGemini.trim(), kunciOpenRouter.trim(), kunciGroq.trim(),
-                )
-                onTutup()
-            }) { Text("Simpan") }
+            TextButton(
+                enabled = bolehSimpan,
+                onClick = {
+                    onSimpan(
+                        url.trim(), model.trim(), nama.trim(), gaya.trim(), status.trim(), kunci.trim(), pemilik.trim(),
+                        penyedia, modelGemini.trim(), modelOpenRouter.trim(), modelGroq.trim(),
+                        kunciGemini.trim(), kunciOpenRouter.trim(), kunciGroq.trim(),
+                    )
+                    onTutup()
+                },
+            ) { Text("Simpan") }
         },
         dismissButton = {
             TextButton(onClick = onTutup) { Text("Batal") }

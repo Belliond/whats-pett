@@ -398,6 +398,8 @@ data class Keadaan(
     val unduhOtomatis: String = "selalu",
     /** Setelan asisten AI (R bot) untuk balasan otomatis. */
     val ai: SetelanAsistenAI = SetelanAsistenAI(),
+    /** Setelan AI sudah berhasil dimuat; dialog belum boleh menyimpan sebelum ini. */
+    val aiDimuat: Boolean = false,
     /** JID chat yang sedang dibalas otomatis oleh asisten AI. */
     val balasOtomatis: Set<String> = emptySet(),
     val saluran: List<Saluran> = emptyList(),
@@ -1512,19 +1514,16 @@ object Whatspett : Listener {
     // ---------------- Balasan otomatis AI (R bot) ----------------
 
     /** Memuat setelan asisten AI dari penyimpanan lokal. */
-    fun muatSetelanAI(onSelesai: (() -> Unit)? = null) {
-        scope.launch {
-            val b = jembatan
-            if (b != null) {
-                runCatching { b.setelanAIJSON() }
-                    .onSuccess { teks ->
-                        runCatching { json.decodeFromString<SetelanAsistenAI>(teks) }
-                            .onSuccess { ai -> _keadaan.value = _keadaan.value.copy(ai = ai) }
+    fun muatSetelanAI() = scope.launch {
+        val b = jembatan ?: return@launch
+        runCatching { b.setelanAIJSON() }
+            .onSuccess { teks ->
+                runCatching { json.decodeFromString<SetelanAsistenAI>(teks) }
+                    .onSuccess { ai ->
+                        _keadaan.value = _keadaan.value.copy(ai = ai, aiDimuat = true)
                     }
-                    .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat setelan AI") }
             }
-            onSelesai?.let { android.os.Handler(android.os.Looper.getMainLooper()).post(it) }
-        }
+            .onFailure { _keadaan.value = _keadaan.value.copy(galat = it.message ?: "gagal memuat setelan AI") }
     }
 
     /** Menyimpan setelan asisten AI; kunci kosong = kunci lama dipakai. */

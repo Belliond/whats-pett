@@ -2882,14 +2882,14 @@ private fun LayarSetelan(
                         aturUnduh = true
                     })
                     RingkasAsistenAI(k.ai) {
-                        // Dialog memakai daftar kontak tersimpan dan
-                        // sakelar per chat; keduanya dimuat malas, jadi
-                        // pastikan segar saat dialog dibuka. Setelan AI
-                        // dimuat dulu supaya isian dialog tidak berisi
-                        // nilai bawaan yang menimpa setelan lama.
+                        // Dialog dibuka SEKETIKA, tidak menunggu antrean
+                        // muatKontak (DaftarKontak bisa lambat menanyakan
+                        // pasangan LID ke server). Setelan sudah dimuat saat
+                        // layar ini dibuka; selama belum, tombol Simpan mati.
                         Whatspett.muatKontak()
                         Whatspett.muatBalasOtomatis()
-                        Whatspett.muatSetelanAI { aturAI = true }
+                        Whatspett.muatSetelanAI()
+                        aturAI = true
                     }
                 }
 
@@ -3032,6 +3032,7 @@ private fun LayarSetelan(
             balasOtomatis = k.balasOtomatis,
             onBalasOtomatis = { jid, on -> Whatspett.aturBalasOtomatis(jid, on) },
             onBalasOtomatisBanyak = { jids, on -> Whatspett.aturBalasOtomatisBanyak(jids, on) },
+            bolehSimpan = k.aiDimuat,
         )
     }
     if (ubahNamaSaya) {
