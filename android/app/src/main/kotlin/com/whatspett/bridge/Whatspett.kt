@@ -580,6 +580,9 @@ object Whatspett : Listener {
     /** Penjaga pergantian akun: hanya satu penukaran berjalan. */
     private val sedangGanti = AtomicBoolean(false)
 
+    /** Penjaga satu percobaan sambung ulang saat jaringan kembali. */
+    private val akanSambung = AtomicBoolean(false)
+
     /** Tugas pengirim pesan terjadwal. */
     private var jadwalJob: Job? = null
 
@@ -1509,6 +1512,29 @@ object Whatspett : Listener {
     fun aturJaringanWifi(aktif: Boolean) {
         val b = jembatan ?: return
         runCatching { b.setJaringanWifi(aktif) }
+    }
+
+    /** Internet HP putus; Go mencatatnya untuk jejak /status. */
+    fun jaringanHilang() {
+        val b = jembatan ?: return
+        runCatching { b.jaringanHilang() }
+    }
+
+    /**
+     * Internet HP tersedia lagi. Dijalankan di [scopeKirim] karena
+     * percobaan sambung menunggu jaringan dan tidak boleh menahan
+     * antrean tampilan [scope].
+     */
+    fun jaringanKembali() {
+        if (!akanSambung.compareAndSet(false, true)) return
+        scopeKirim.launch {
+            try {
+                val b = jembatan ?: return@launch
+                runCatching { b.jaringanKembali() }
+            } finally {
+                akanSambung.set(false)
+            }
+        }
     }
 
     // ---------------- Balasan otomatis AI (R bot) ----------------

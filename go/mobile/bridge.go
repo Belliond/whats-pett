@@ -1983,6 +1983,45 @@ func (b *Bridge) SetJaringanWifi(aktif bool) {
 	b.jaringMu.Unlock()
 }
 
+// JaringanHilang dipanggil Android saat internet HP putus. Cukup
+// dicatat: whatsmeow sendiri yang mendeteksi soket mati.
+func (b *Bridge) JaringanHilang() {
+	b.catat("jaringan HP hilang")
+}
+
+// JaringanKembali dipanggil Android saat internet HP tersedia lagi
+// (atau pindah jaringan) supaya sambungan tidak menunggu jeda
+// autoReconnect yang makin panjang.
+//
+// Jeda autoReconnect whatsmeow = AutoReconnectErrors x 2 detik dan
+// hanya dinolkan setelah sambungan sukses; setelah sejam offline
+// jedanya bisa bermenit-menit. ResetConnection juga tidak
+// membangunkan loop yang sedang tidur (dan tidak melakukan apa pun
+// kalau soket sudah nil). Di sini loop lama dihentikan lewat
+// Disconnect (expected disconnect membangunkan WaitTimeoutCtx),
+// hitungannya dinolkan, lalu Connect mencoba sekarang juga.
+func (b *Bridge) JaringanKembali() {
+	b.mu.Lock()
+	berhenti := b.stopped
+	b.mu.Unlock()
+	if berhenti {
+		return
+	}
+	c := b.klien()
+	if c == nil || c.Store == nil || c.Store.ID == nil {
+		return
+	}
+	b.catat("jaringan HP kembali - sambung ulang sekarang")
+	c.Disconnect()
+	// shortcut: AutoReconnectErrors bukan atomik di whatsmeow; tulisan
+	// ini bisa bersaing dengan sisa loop autoReconnect, tetapi hanya
+	// memperpendek jeda sehingga aman dibiarkan tanpa kunci.
+	c.AutoReconnectErrors = 0
+	if err := c.Connect(); err != nil {
+		b.catatGalat("sambung ulang setelah jaringan kembali gagal: " + pesanGalat(err))
+	}
+}
+
 // UnduhOtomatis mengembalikan setelan unduh media masuk:
 // "selalu", "wifi", atau "tidak".
 func (b *Bridge) UnduhOtomatis() string {
