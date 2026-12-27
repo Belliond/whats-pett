@@ -7,6 +7,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Shader
+import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -17,7 +22,6 @@ import androidx.core.graphics.drawable.IconCompat
 import com.whatspett.bridge.Whatspett
 import com.whatspett.ui.main.muatGambar
 import com.whatspett.ui.theme.W_Langit
-import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -41,10 +45,6 @@ object Notifikasi {
     const val EKSTRA_NAMA = "buka_nama"
     const val EKSTRA_TANDAI = "tandai_dibaca"
 
-    // Bukan 1: LayananTetap memakai startForeground(1, ...); kalau
-    // ringkasan memakai id yang sama, ia menimpa notifikasi layanan
-    // dan cancel() bisa menghapusnya dari layanan latar.
-    private const val RINGKASAN_ID = 40_001
     private const val MAKS_PESAN = 8
 
     /** Satu baris percakapan di notifikasi, lengkap dengan waktunya. */
@@ -66,12 +66,6 @@ object Notifikasi {
 
     private val riwayat = ConcurrentHashMap<String, Riwayat>()
 
-    // Chat yang notifikasinya pernah dipasang. Dipakai untuk
-    // membersihkan notifikasi anak yang tidak lagi punya entri
-    // riwayat, supaya tidak ada baris yang tertinggal tanpa
-    // ringkasan grupnya.
-    private val terkirim: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
-
     fun aktif(ctx: Context): Boolean =
         pref(ctx).getBoolean("aktif", true)
 
@@ -88,10 +82,8 @@ object Notifikasi {
      */
     fun lupakan(ctx: Context, chat: String) {
         riwayat.remove(chat)
-        terkirim.remove(chat)
         val nm = ctx.getSystemService(NotificationManager::class.java) ?: return
         runCatching { nm.cancel(chat.hashCode()) }
-        tampilkanRingkasan(ctx, nm)
     }
 
     fun perlihatkan(
@@ -136,6 +128,9 @@ object Notifikasi {
         val niatBuka = PendingIntent.getActivity(
             ctx, chat.hashCode(),
             Intent(ctx, MainActivity::class.java).apply {
+                // data ikut membedakan PendingIntent antar chat walau
+                // hash kode bentrok (filterEquals mengabaikan extras).
+                data = Uri.parse("whatspett://chat/${Uri.encode(chat)}")
                 putExtra(EKSTRA_CHAT, chat)
                 putExtra(EKSTRA_NAMA, judul)
                 addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -197,74 +192,15 @@ object Notifikasi {
             .setAutoCancel(true)
             .setContentIntent(niatBuka)
             .setOnlyAlertOnce(false)
-            .setGroup("pesan")
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .addAction(aksiBalas)
             .addAction(aksiTandai)
             .addAction(aksiSenyap)
+            // Tanpa grup/ringkasan: tiap chat tampil sebagai notifikasi
+            // sendiri sehingga ketukan membuka chat itu saja dan tidak
+            // menghapus notifikasi chat lain.
         r.fotoChat.takeIf { it.isNotEmpty() }?.let { p -> gambar(p)?.let { n.setLargeIcon(it) } }
         if (jumlah > 0) n.setNumber(jumlah)
         runCatching { nm.notify(chat.hashCode(), n.build()) }
-        terkirim.add(chat)
-        tampilkanRingkasan(ctx, nm)
-    }
-
-    /** Ringkasan grup notifikasi: jumlah chat dengan pesan belum dibaca. */
-    private fun tampilkanRingkasan(ctx: Context, nm: NotificationManager) {
-        val isi = riwayat.entries.toList()
-        if (isi.isEmpty()) {
-            runCatching { nm.cancel(RINGKASAN_ID) }
-            // Notifikasi anak yang tidak lagi punya entri riwayat
-            // (mis. dihapus lewat jalur lain) ikut dibersihkan.
-            // Tanpa ini launcher bisa menyisakan satu baris tanpa
-            // ringkasan sampai pesan berikutnya datang.
-            terkirim.toList().forEach { chat ->
-                runCatching { nm.cancel(chat.hashCode()) }
-                terkirim.remove(chat)
-            }
-            return
-        }
-        var jumlah = 0
-        isi.forEach { (_, r) ->
-            synchronized(r) {
-                jumlah += r.pesan.size
-            }
-        }
-        // Ringkasan bergaya percakapan (bukan InboxStyle "Grup: ..."):
-        // tiap baris = satu percakapan, lengkap dengan foto dan cuplikan
-        // pesan terakhir — persis daftar ringkas WhatsApp. Maksimal 6
-        // baris agar tidak terpotong, tapi jumlah di judul tetap
-        // menghitung SEMUA chat, bukan hanya yang tampil.
-        val gaya = NotificationCompat.MessagingStyle(Person.Builder().setName("Kamu").build())
-        isi.take(6).forEach { (_, r) ->
-            val terakhir = synchronized(r) { r.pesan.lastOrNull() } ?: return@forEach
-            val orang = Person.Builder().setName(r.judul)
-            val bmp = gambar(r.fotoChat.ifEmpty { terakhir.foto })
-            if (bmp != null) orang.setIcon(IconCompat.createWithBitmap(bmp))
-            gaya.addMessage(terakhir.isi, terakhir.waktu, orang.build())
-        }
-        // Ringkasan harus bisa diketuk; tanpa ini mengetuknya tidak
-        // melakukan apa pun.
-        val niatBuka = PendingIntent.getActivity(
-            ctx, RINGKASAN_ID,
-            Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val n = NotificationCompat.Builder(ctx, KANAL_PESAN)
-            .setSmallIcon(R.drawable.ic_notifikasi)
-            .setContentTitle("$jumlah pesan baru")
-            .setSubText("WhatsPett")
-            .setColor(W_Langit.toArgb())
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setStyle(gaya)
-            .setGroup("pesan")
-            .setGroupSummary(true)
-            .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
-            .setAutoCancel(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(niatBuka)
-            .build()
-        runCatching { nm.notify(RINGKASAN_ID, n) }
     }
 
     /**
@@ -274,7 +210,21 @@ object Notifikasi {
      * yang sedang tampil di layar tidak didekode dua kali.
      */
     private fun gambar(berkas: String): Bitmap? =
-        runCatching { muatGambar(berkas, 200)?.asAndroidBitmap() }.getOrNull()
+        runCatching { muatGambar(berkas, 200)?.asAndroidBitmap()?.let(::bulatkan) }.getOrNull()
+
+    /** Potong tengah foto menjadi lingkaran (ikon notifikasi bulat). */
+    private fun bulatkan(bmp: Bitmap): Bitmap {
+        val sisi = minOf(bmp.width, bmp.height)
+        val sumber = if (bmp.width == sisi && bmp.height == sisi) bmp else Bitmap.createBitmap(
+            bmp, (bmp.width - sisi) / 2, (bmp.height - sisi) / 2, sisi, sisi,
+        )
+        val hasil = Bitmap.createBitmap(sisi, sisi, Bitmap.Config.ARGB_8888)
+        val cat = Canvas(hasil)
+        val catBulu = Paint(Paint.ANTI_ALIAS_FLAG)
+        catBulu.shader = BitmapShader(sumber, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        cat.drawCircle(sisi / 2f, sisi / 2f, sisi / 2f, catBulu)
+        return hasil
+    }
 
     private fun pref(cntx: Context) =
         cntx.getSharedPreferences("notifikasi", Context.MODE_PRIVATE)
