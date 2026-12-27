@@ -213,10 +213,13 @@ func TestPromptAIMemuatStatusDanNama(t *testing.T) {
 	if sistem["role"] != "system" {
 		t.Fatalf("pesan pertama bukan system: %v", sistem)
 	}
-	for _, wajib := range []string{"R bot", "Arya", "tidur", "Budi"} {
+	for _, wajib := range []string{"R bot", "orangnya", "tidur", "Budi"} {
 		if !strings.Contains(sistem["content"], wajib) {
 			t.Fatalf("prompt sistem tidak memuat %q: %s", wajib, sistem["content"])
 		}
+	}
+	if strings.Contains(sistem["content"], "Arya") {
+		t.Fatalf("nama pribadi pemilik tidak boleh disebut AI: %s", sistem["content"])
 	}
 	// Riwayat: dua pesan lawan, urut kronologis, diberi nama.
 	if len(pesan) != 3 {
@@ -299,6 +302,33 @@ func TestPromptAIPerkenalanAsistenMenurutJendela30Menit(t *testing.T) {
 	t.Run("balasan 10 menit lalu tidak diperkenalkan lagi", func(t *testing.T) {
 		uji(t, 10*time.Minute, false)
 	})
+}
+
+// Pemilik mengisi "orangnya" sebagai sebutan: kalimat prompt harus
+// tetap wajar (tanpa "milik orangnya" / "pribadi orangnya") dan tidak
+// ada nama pribadi yang bocor dari profil WhatsApp.
+func TestPromptAISebutanOrangnyaWajar(t *testing.T) {
+	st := storeUji(t)
+	chat := "628111@s.whatsapp.net"
+	for k, v := range map[string]string{"nama_saya": "Arya", "ai_pemilik": "orangnya"} {
+		if err := st.tulisSetelan(k, v); err != nil {
+			t.Fatalf("tulisSetelan %s: %v", k, err)
+		}
+	}
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	sistem := pesan[0]["content"]
+	for _, aneh := range []string{"milik orangnya", "pribadi orangnya", "Arya"} {
+		if strings.Contains(sistem, aneh) {
+			t.Fatalf("prompt memuat frasa janggal %q: %s", aneh, sistem)
+		}
+	}
+	if !strings.Contains(sistem, "Kamu menjawab pesan masuk karena orangnya sedang sibuk.") {
+		t.Fatalf("kalimat status tidak wajar: %s", sistem)
+	}
 }
 
 func TestPromptAIMemakaiNamaPemilikDariSetelan(t *testing.T) {

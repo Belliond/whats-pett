@@ -158,7 +158,7 @@ internal fun DialogAsistenAI(
                 IsianAI(
                     label = "Asisten memanggil kamu",
                     nilai = pemilik,
-                    petunjuk = "kosongkan = pakai nama profil WhatsApp",
+                    petunjuk = "kosongkan = orangnya",
                 ) { pemilik = it }
                 Spacer(Modifier.height(10.dp))
                 IsianAI("Gaya bicara", gaya, "santai, jawaban pendek") { gaya = it }
