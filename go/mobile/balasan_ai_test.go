@@ -1110,6 +1110,35 @@ func TestPanggilAIOpenRouterDanGroqMemakaiAlamatDanModelSendiri(t *testing.T) {
 	}
 }
 
+// openrouter/auto bisa memilih model reasoning. Dengan max_tokens 400 seluruh
+// jatah habis untuk berpikir sehingga content kosong ("balasan model kosong");
+// permintaan OpenRouter wajib membatasi reasoning dan menyisakan ruang jawaban.
+func TestPanggilAIOpenRouterMembatasiReasoningDanCukupToken(t *testing.T) {
+	var badan map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&badan)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"hai"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	lama := openrouterAlamatAI
+	openrouterAlamatAI = srv.URL
+	defer func() { openrouterAlamatAI = lama }()
+
+	t.Setenv("OPENROUTER_API_KEY", "")
+	b := &Bridge{store: storeUji(t)}
+	b.SetKunciOpenRouter("kunci-or")
+	if _, err := b.panggilAI(SetelanAI{Penyedia: penyediaOpenRouter}, []map[string]string{{"role": "user", "content": "hai"}}); err != nil {
+		t.Fatalf("panggilAI: %v", err)
+	}
+	reasoning, _ := badan["reasoning"].(map[string]any)
+	if reasoning["effort"] != "low" {
+		t.Fatalf("reasoning.effort = %v, badan = %v", reasoning, badan)
+	}
+	if mt, _ := badan["max_tokens"].(float64); mt < 1500 {
+		t.Fatalf("max_tokens terlalu kecil untuk model reasoning: %v", badan["max_tokens"])
+	}
+}
+
 func TestPanggilAIOpenRouterTanpaKunciDitolak(t *testing.T) {
 	var panggilan atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

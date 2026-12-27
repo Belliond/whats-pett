@@ -822,19 +822,29 @@ func (b *Bridge) panggilAI(s SetelanAI, pesan []map[string]string) (string, erro
 	switch s.Penyedia {
 	case penyediaOpenRouter, penyediaGroq:
 		alamat, model, bawaan, kunci := openrouterAlamatAI, s.ModelOpenRouter, aiModelOpenRouterBawaan, b.kunciOpenRouter()
+		var tambahan map[string]any
 		if s.Penyedia == penyediaGroq {
 			alamat, model, bawaan, kunci = groqAlamatAI, s.ModelGroq, aiModelGroqBawaan, b.kunciGroq()
+		} else {
+			// openrouter/auto bisa memilih model reasoning; dengan max_tokens 400
+			// seluruh jatah bisa habis untuk berpikir sehingga content kosong.
+			// Batasi effort dan sisakan ruang jawaban (model Anthropic wajib
+			// reasoning minimal 1024 token).
+			tambahan = map[string]any{
+				"max_tokens": 2048,
+				"reasoning":  map[string]any{"effort": "low"},
+			}
 		}
 		if kunci == "" {
 			return "", errors.New("kunci API belum diisi")
 		}
-		return b.panggilChatAI(alamat, model, bawaan, kunci, pesan)
+		return b.panggilChatAI(alamat, model, bawaan, kunci, pesan, tambahan)
 	}
-	return b.panggilChatAI(s.URL, s.Model, aiModelBawaan, b.kunciAI(), pesan)
+	return b.panggilChatAI(s.URL, s.Model, aiModelBawaan, b.kunciAI(), pesan, nil)
 }
 
 // panggilChatAI memanggil endpoint OpenAI-compatible /chat/completions.
-func (b *Bridge) panggilChatAI(alamat, model, modelBawaan, kunci string, pesan []map[string]string) (string, error) {
+func (b *Bridge) panggilChatAI(alamat, model, modelBawaan, kunci string, pesan []map[string]string, tambahan map[string]any) (string, error) {
 	base := strings.TrimRight(alamat, "/")
 	if base == "" {
 		return "", errors.New("alamat API belum diisi")
@@ -854,13 +864,17 @@ func (b *Bridge) panggilChatAI(alamat, model, modelBawaan, kunci string, pesan [
 	if model == "" {
 		model = modelBawaan
 	}
-	badan, err := json.Marshal(map[string]any{
+	isiBadan := map[string]any{
 		"model":       model,
 		"messages":    msgs,
 		"temperature": 0.7,
 		"max_tokens":  400,
 		"stream":      false,
-	})
+	}
+	for k, v := range tambahan {
+		isiBadan[k] = v
+	}
+	badan, err := json.Marshal(isiBadan)
 	if err != nil {
 		return "", err
 	}
