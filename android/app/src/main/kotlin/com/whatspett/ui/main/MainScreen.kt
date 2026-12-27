@@ -1045,7 +1045,7 @@ private fun Beranda(
     // tidak perlu menahan tampilan awal.
     LaunchedEffect(tab) {
         when (Tab.entries[tab]) {
-            Tab.KONTAK -> { onMuatKontak(); onMuatProfil() }
+            Tab.KONTAK -> { Whatspett.pindaiBukuTelepon(); onMuatKontak(); onMuatProfil() }
             Tab.SALURAN -> onMuatSaluran()
             Tab.STATUS -> onMuatStatus()
             Tab.PANGGL -> onMuatPanggilan()
@@ -1567,6 +1567,7 @@ private fun KepalaBeranda(
     onTutupCari: () -> Unit,
 ) {
     var menu by remember { mutableStateOf(false) }
+    var konfirmasiHapusSemua by remember { mutableStateOf(false) }
 
     Row(
         modifier = Modifier.fillMaxWidth().height(64.dp).padding(horizontal = 12.dp),
@@ -1613,9 +1614,36 @@ private fun KepalaBeranda(
                         leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
                         onClick = { menu = false; onSetelan() },
                     )
+                    DropdownMenuItem(
+                        text = { Text("Hapus semua chat", color = W_Bahaya) },
+                        leadingIcon = { Icon(Icons.Filled.Delete, contentDescription = null, tint = W_Bahaya) },
+                        onClick = { menu = false; konfirmasiHapusSemua = true },
+                    )
                 }
             }
         }
+    }
+    if (konfirmasiHapusSemua) {
+        AlertDialog(
+            onDismissRequest = { konfirmasiHapusSemua = false },
+            title = { Text("Hapus semua chat?") },
+            text = {
+                Text(
+                    "Semua pesan di setiap percakapan akan dihapus dari perangkat ini. " +
+                        "Daftar chat dan kontaknya tetap ada, kosong. " +
+                        "Percakapan di HP primer tidak terpengaruh.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    konfirmasiHapusSemua = false
+                    Whatspett.bersihkanSemuaChat()
+                }) { Text("Hapus", color = W_Bahaya) }
+            },
+            dismissButton = {
+                TextButton(onClick = { konfirmasiHapusSemua = false }) { Text("Batal") }
+            },
+        )
     }
 }
 
@@ -2886,6 +2914,7 @@ private fun LayarSetelan(
                         // muatKontak (DaftarKontak bisa lambat menanyakan
                         // pasangan LID ke server). Setelan sudah dimuat saat
                         // layar ini dibuka; selama belum, tombol Simpan mati.
+                        Whatspett.pindaiBukuTelepon()
                         Whatspett.muatKontak()
                         Whatspett.muatBalasOtomatis()
                         Whatspett.muatSetelanAI()

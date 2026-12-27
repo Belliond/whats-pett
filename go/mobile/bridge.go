@@ -2701,6 +2701,44 @@ func (b *Bridge) BersihkanChat(jid string) error {
 	return nil
 }
 
+// BersihkanSemuaChat membuang seluruh pesan di SEMUA percakapan
+// secara LOKAL, tetapi baris chat-nya (orang/grup) tetap ada di
+// daftar chat. Tidak ada yang dikirim ke WhatsApp.
+func (b *Bridge) BersihkanSemuaChat() error {
+	rows, err := b.store.db.Query(`
+		select jid from chat
+		union
+		select distinct chat_jid from pesan`)
+	if err != nil {
+		return err
+	}
+	var semua []string
+	for rows.Next() {
+		var jid string
+		if err := rows.Scan(&jid); err != nil {
+			rows.Close()
+			return err
+		}
+		if jid != "" {
+			semua = append(semua, jid)
+		}
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	media, err := b.store.bersihkanChat(semua)
+	if err != nil {
+		return err
+	}
+	for _, m := range media {
+		if m != "" {
+			_ = os.Remove(b.MediaPath(m))
+		}
+	}
+	return nil
+}
+
 // KirimReaksi mengirim reaksi dan mencatatnya secara lokal.
 func (b *Bridge) KirimReaksi(chat string, id string, emoji string) error {
 	// Reaksi harus menempel pada percakapan tempat pesannya

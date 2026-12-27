@@ -11,7 +11,9 @@
 //   1. Nomor dinormalkan lintas format (+62, 0, spasi, tanda hubung).
 //   2. Nama buku telepon menang atas nama WhatsApp.
 //   3. Nama yang dipilih pengguna (kustom) tetap menang atas semuanya.
-//   4. Nomor yang tidak dikenal tidak membuat baris baru.
+//   4. Kontak baru yang disimpan di buku telepon HP (dan belum pernah
+//      mengobrol) ikut masuk buku alamat sebagai kontak tersimpan,
+//      supaya bisa dipilih di daftar AI.
 //   5. Nama tersamar dan nomor layanan pendek ditolak.
 //   6. Nama percakapan ikut diperbarui.
 // =========================================================
@@ -104,8 +106,9 @@ func TestBukuTeleponTolakNamaTersamar(t *testing.T) {
 	}
 }
 
-// Impor hanya mengisi JID yang SUDAH dikenal, dan mencocokkan
-// nomor lintas format.
+// Impor mencocokkan nomor lintas format ke JID yang sudah dikenal,
+// DAN memasukkan kontak buku telepon yang belum dikenal sebagai baris
+// kontak baru.
 func TestImporBukuTeleponCocokkanNomor(t *testing.T) {
 	b := bridgeUji(t)
 
@@ -135,9 +138,43 @@ func TestImporBukuTeleponCocokkanNomor(t *testing.T) {
 	if got := b.store.namaKontak("6281000000006@s.whatsapp.net"); got != "Timmy Wijaya" {
 		t.Fatalf("nama tidak cocok: %q", got)
 	}
-	// Nomor yang tidak dikenal TIDAK boleh membuat baris baru.
-	if got := b.store.namaKontak("628999999999@s.whatsapp.net"); got != "" {
-		t.Fatalf("nomor asing dibuatkan baris: %q", got)
+	// Nomor yang belum pernah mengobrol tetapi tersimpan di buku
+	// telepon tetap harus muncul sebagai kontak tersimpan.
+	if got := b.store.namaKontak("6289999999999@s.whatsapp.net"); got != "Orang Asing" {
+		t.Fatalf("kontak baru buku telepon tidak dibuat: %q", got)
+	}
+}
+
+// Kontak baru yang disimpan di buku telepon HP harus muncul di daftar
+// kontak dengan penanda tersimpan, supaya bisa dipilih di daftar AI.
+func TestImporBukuTeleponKontakBaruTersimpan(t *testing.T) {
+	b := bridgeUji(t)
+	daftar := `[{"nama":"Sari Baru","nomor":"0812-1111-2222"}]`
+	for i := 0; i < 2; i++ {
+		if _, err := b.ImporBukuTelepon(daftar); err != nil {
+			t.Fatalf("ImporBukuTelepon: %v", err)
+		}
+	}
+
+	ks, err := b.store.daftarKontak()
+	if err != nil {
+		t.Fatalf("daftarKontak: %v", err)
+	}
+	jumlah := 0
+	for _, k := range ks {
+		if k.JID != "6281211112222@s.whatsapp.net" {
+			continue
+		}
+		jumlah++
+		if k.Nama != "Sari Baru" {
+			t.Fatalf("nama salah: %q", k.Nama)
+		}
+		if !k.Tersimpan {
+			t.Fatalf("kontak baru harus bertanda tersimpan: %+v", k)
+		}
+	}
+	if jumlah != 1 {
+		t.Fatalf("harus tepat 1 baris kontak baru (tanpa duplikat), dapat %d: %+v", jumlah, ks)
 	}
 }
 

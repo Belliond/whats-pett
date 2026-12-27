@@ -118,6 +118,7 @@ func (b *Bridge) ImporBukuTelepon(daftarJSON string) (string, error) {
 	}
 	var jidCocok []string
 	var namaCocok []string
+	cocok := make(map[string]bool)
 	for rows.Next() {
 		var jid string
 		if err := rows.Scan(&jid); err != nil {
@@ -133,10 +134,12 @@ func (b *Bridge) ImporBukuTelepon(daftarJSON string) (string, error) {
 		if i := strings.IndexByte(user, ':'); i >= 0 {
 			user = user[:i]
 		}
-		nama, ada := perNomor[normalNomor(user)]
+		nomor := normalNomor(user)
+		nama, ada := perNomor[nomor]
 		if !ada {
 			continue
 		}
+		cocok[nomor] = true
 		jidCocok = append(jidCocok, jid)
 		namaCocok = append(namaCocok, nama)
 	}
@@ -152,16 +155,32 @@ func (b *Bridge) ImporBukuTelepon(daftarJSON string) (string, error) {
 		}
 		jumlah++
 	}
+	// Kontak baru yang disimpan di buku telepon HP (dan belum pernah
+	// mengobrol) belum punya baris JID sama sekali. Buat barisnya
+	// supaya muncul di daftar kontak dan bisa dipilih di daftar AI.
+	baru := 0
+	for nomor, nama := range perNomor {
+		if cocok[nomor] {
+			continue
+		}
+		jid := nomor + "@s.whatsapp.net"
+		if err := b.store.simpanNamaBukuTelepon(jid, nama); err != nil {
+			continue
+		}
+		jumlah++
+		baru++
+	}
 
 	// Nama percakapan ikut disegarkan: judul chat diambil dari tabel
 	// `chat`, bukan dari `kontak`.
 	b.segarkanNamaChat()
 
 	out := map[string]any{
-		"ok":        true,
-		"jumlahHP":  len(perNomor),
-		"jumlahIsi": jumlah,
-		"jumlahJID": len(jidCocok),
+		"ok":         true,
+		"jumlahHP":   len(perNomor),
+		"jumlahIsi":  jumlah,
+		"jumlahJID":  len(jidCocok),
+		"jumlahBaru": baru,
 	}
 	return jadian(out)
 }

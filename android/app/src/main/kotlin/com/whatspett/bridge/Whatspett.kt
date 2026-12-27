@@ -1756,6 +1756,15 @@ object Whatspett : Listener {
     }
 
     /**
+     * Membaca ulang buku telepon HP di latar, supaya kontak yang
+     * baru disimpan di WhatsApp langsung muncul tanpa memulai ulang
+     * aplikasi. Diam saja bila izin kontak belum diberikan.
+     */
+    fun pindaiBukuTelepon() {
+        scope.launch { imporBukuTelepon() }
+    }
+
+    /**
      * Membaca seluruh nomor + nama dari buku telepon sebagai JSON.
      *
      * Hanya kontak yang punya nomor yang diambil. Nama diambil dari
@@ -2497,6 +2506,32 @@ object Whatspett : Listener {
                 }
             _keadaan.update { s ->
                 if (s.terbuka != jid) s
+                else s.copy(
+                    pesan = emptyList(),
+                    semat = emptyList(),
+                    infoPesanId = "",
+                    infoPesan = emptyList(),
+                )
+            }
+            segarkan()
+        }
+    }
+
+    /**
+     * Membuang seluruh pesan SEMUA percakapan LOKAL tetapi baris chat
+     * (orang/grup) tetap ada di daftar chat. HP primer tidak terpengaruh.
+     */
+    fun bersihkanSemuaChat() {
+        val b = jembatan ?: return
+        scope.launch {
+            runCatching { b.bersihkanSemuaChat() }
+                .onFailure {
+                    _keadaan.value = _keadaan.value.copy(
+                        galat = it.message ?: "gagal membersihkan semua chat",
+                    )
+                }
+            _keadaan.update { s ->
+                if (s.terbuka == null) s
                 else s.copy(
                     pesan = emptyList(),
                     semat = emptyList(),
