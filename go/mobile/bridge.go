@@ -148,6 +148,16 @@ type Bridge struct {
 	jaringMu sync.RWMutex
 	wifi     bool
 
+	// sambungMu menyerialkan percobaan sambung ulang (jaringan
+	// kembali, watchdog, keepalive timeout) supaya tidak ada dua
+	// Disconnect/Connect yang saling menimpa.
+	sambungMu sync.Mutex
+
+	// banSampai mencatat kapan ban sementara dari server berakhir;
+	// watchdog tidak boleh menyambung ulang sebelum itu.
+	banMu     sync.Mutex
+	banSampai time.Time
+
 	// --- Balasan otomatis AI --------------------------------
 	//
 	// aiJalan mencegah dua balasan berjalan bersamaan untuk satu
@@ -332,6 +342,10 @@ func Start(dataDir string, l Listener) (*Bridge, error) {
 	// Status yang lewat 24 jam sudah tidak ditampilkan; berkas
 	// medianya ikut dibuang supaya penyimpanan tidak menumpuk.
 	go b.bersihkanStatusLama()
+
+	// Jaring pengaman: sambung ulang kalau autoReconnect whatsmeow
+	// berhenti sendirian (lihat jagaSambungan).
+	go b.jagaSambungan()
 
 	// Server HTTP untuk laptop TIDAK dinyalakan di sini. Rutenya bisa
 	// membaca seluruh percakapan dan mengirim pesan atas nama pengguna,
@@ -526,6 +540,21 @@ func (b *Bridge) onEvent(evt any) {
 		b.handleUndecryptable(v)
 	case *events.HistorySync:
 		b.handleHistorySync(v)
+	case *events.KeepAliveTimeout:
+		b.catat(fmt.Sprintf("keepalive timeout ke-%d", v.ErrorCount))
+		if v.ErrorCount >= 2 {
+			// Soket setengah mati: jangan tunggu 3 menit seperti
+			// bawaan whatsmeow, sambung ulang saja.
+			go b.cobaSambungUlang("keepalive timeout - sambung ulang")
+		}
+	case *events.TemporaryBan:
+		b.catat("dibanned sementara: " + v.String())
+		b.banMu.Lock()
+		b.banSampai = time.Now().Add(v.Expire)
+		if v.Expire <= 0 {
+			b.banSampai = time.Now().Add(5 * time.Minute)
+		}
+		b.banMu.Unlock()
 	default:
 		// Kejadian lain (centang, mengetik, bintang, sematan,
 		// info grup, buku alamat, ...) ditangani di kejadian.go.
@@ -1989,6 +2018,58 @@ func (b *Bridge) JaringanHilang() {
 	b.catat("jaringan HP hilang")
 }
 
+// perluSambungUlang melaporkan apakah klien yang sudah tertaut
+// sedang tidak tersambung penuh. Klien kosong (belum tertaut) tidak
+// diurus di sini.
+func perluSambungUlang(c *whatsmeow.Client) bool {
+	return c != nil && c.Store != nil && c.Store.ID != nil &&
+		!(c.IsConnected() && c.IsLoggedIn())
+}
+
+func (b *Bridge) sedangDiban() bool {
+	b.banMu.Lock()
+	defer b.banMu.Unlock()
+	return time.Now().Before(b.banSampai)
+}
+
+// sambungUlangTerkunci memaksa sambungan baru: hentikan klien yang
+// ada (sekaligus membangunkan/menghentikan autoReconnect whatsmeow
+// yang sedang tidur), nolkan hitungan jedanya, lalu Connect sekarang.
+// Pemanggil wajib memegang sambungMu.
+func (b *Bridge) sambungUlangTerkunci(c *whatsmeow.Client, sebab string) {
+	b.catat(sebab)
+	c.Disconnect()
+	// shortcut: AutoReconnectErrors bukan atomik di whatsmeow; tulisan
+	// ini bisa bersaing dengan sisa loop autoReconnect, tetapi hanya
+	// memperpendek jeda sehingga aman dibiarkan tanpa kunci.
+	c.AutoReconnectErrors = 0
+	if err := c.Connect(); err != nil {
+		// Bukan catatGalat: saat HP memang offline kegagalan dial itu
+		// wajar dan tidak boleh menutupi layar dengan galat berulang.
+		b.catat("sambung ulang gagal: " + pesanGalat(err))
+	}
+}
+
+// cobaSambungUlang dipakai watchdog dan keepalive timeout: kalau
+// percobaan lain sedang berjalan, lewati dulu daripada menumpuk.
+func (b *Bridge) cobaSambungUlang(sebab string) {
+	if !b.sambungMu.TryLock() {
+		return
+	}
+	defer b.sambungMu.Unlock()
+	b.mu.Lock()
+	berhenti := b.stopped
+	b.mu.Unlock()
+	if berhenti || b.sedangDiban() {
+		return
+	}
+	c := b.klien()
+	if c == nil || c.Store == nil || c.Store.ID == nil {
+		return
+	}
+	b.sambungUlangTerkunci(c, sebab)
+}
+
 // JaringanKembali dipanggil Android saat internet HP tersedia lagi
 // (atau pindah jaringan) supaya sambungan tidak menunggu jeda
 // autoReconnect yang makin panjang.
@@ -2001,24 +2082,57 @@ func (b *Bridge) JaringanHilang() {
 // Disconnect (expected disconnect membangunkan WaitTimeoutCtx),
 // hitungannya dinolkan, lalu Connect mencoba sekarang juga.
 func (b *Bridge) JaringanKembali() {
+	b.sambungMu.Lock()
+	defer b.sambungMu.Unlock()
 	b.mu.Lock()
 	berhenti := b.stopped
 	b.mu.Unlock()
-	if berhenti {
+	if berhenti || b.sedangDiban() {
 		return
 	}
 	c := b.klien()
 	if c == nil || c.Store == nil || c.Store.ID == nil {
 		return
 	}
-	b.catat("jaringan HP kembali - sambung ulang sekarang")
-	c.Disconnect()
-	// shortcut: AutoReconnectErrors bukan atomik di whatsmeow; tulisan
-	// ini bisa bersaing dengan sisa loop autoReconnect, tetapi hanya
-	// memperpendek jeda sehingga aman dibiarkan tanpa kunci.
-	c.AutoReconnectErrors = 0
-	if err := c.Connect(); err != nil {
-		b.catatGalat("sambung ulang setelah jaringan kembali gagal: " + pesanGalat(err))
+	b.sambungUlangTerkunci(c, "jaringan HP kembali - sambung ulang sekarang")
+}
+
+// jagaSambungan adalah jaring pengaman sambungan. Apa pun yang
+// membuat autoReconnect whatsmeow berhenti (mis. connect failure yang
+// memanggil expectDisconnect, stream replaced, atau loop yang macet),
+// selama sesi masih tertaut dan belum tersambung penuh watchdog ini
+// mencoba lagi. Jeda 15 detik lalu berlipat sampai 60 detik supaya
+// tidak menghajar server saat HP memang sedang offline. Dijalankan
+// sekali per Bridge; berhenti setelah Stop.
+func (b *Bridge) jagaSambungan() {
+	jeda := 15 * time.Second
+	for {
+		time.Sleep(jeda)
+		b.mu.Lock()
+		berhenti := b.stopped
+		b.mu.Unlock()
+		if berhenti {
+			return
+		}
+		c := b.klien()
+		if !perluSambungUlang(c) || b.sedangDiban() {
+			jeda = 15 * time.Second
+			continue
+		}
+		if !b.sambungMu.TryLock() {
+			jeda = 5 * time.Second
+			continue
+		}
+		// Periksa ulang setelah dapat kunci: bisa saja baru
+		// tersambung oleh percobaan lain.
+		if perluSambungUlang(c) && !b.sedangDiban() {
+			b.sambungUlangTerkunci(c, "penjaga sambungan: belum tersambung - sambung ulang")
+		}
+		b.sambungMu.Unlock()
+		jeda *= 2
+		if jeda > 60*time.Second {
+			jeda = 60 * time.Second
+		}
 	}
 }
 

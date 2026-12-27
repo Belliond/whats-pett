@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.util.Log
 import com.whatspett.bridge.Whatspett
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -35,14 +36,25 @@ object Jaringan {
         siapSekarang: Boolean,
     ): Boolean = siapSekarang && (!siapSebelumnya || !jaringanSama)
 
+    /** Internet benar-benar bisa dipakai (bukan sekadar terhubung ke Wi-Fi). */
+    private fun siap(kemampuan: NetworkCapabilities?): Boolean =
+        kemampuan?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
+            kemampuan.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
     @Synchronized
-    private fun laporSiap(jaringan: Network, siap: Boolean) {
+    private fun laporSiap(jaringan: Network, siapSekarang: Boolean) {
         val sama = jaringan == jaringanAktif
-        if (siap && perluSambungUlang(sama, siapSebelumnya, siap)) {
-            Whatspett.jaringanKembali()
-        }
+        val pulih = siapSekarang && perluSambungUlang(sama, siapSebelumnya, siapSekarang)
+        val putus = !siapSekarang && siapSebelumnya && sama
         jaringanAktif = jaringan
-        siapSebelumnya = siap
+        siapSebelumnya = siapSekarang
+        if (pulih) {
+            Log.i(TAG, "internet tersedia lagi -> sambung ulang")
+            Whatspett.jaringanKembali()
+        } else if (putus) {
+            Log.i(TAG, "internet hilang")
+            Whatspett.jaringanHilang()
+        }
     }
 
     /** Mengembalikan true bila jaringan yang hilang adalah jaringan aktif. */
@@ -67,15 +79,12 @@ object Jaringan {
         val kemampuanAwal = awal?.let { cm.getNetworkCapabilities(it) }
         synchronized(this) {
             jaringanAktif = awal
-            siapSebelumnya = kemampuanAwal
-                ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            siapSebelumnya = siap(kemampuanAwal)
         }
 
         val kabar = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(jaringan: Network) {
-                val siap = cm.getNetworkCapabilities(jaringan)
-                    ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
-                laporSiap(jaringan, siap)
+                laporSiap(jaringan, siap(cm.getNetworkCapabilities(jaringan)))
             }
 
             override fun onCapabilitiesChanged(
@@ -85,14 +94,12 @@ object Jaringan {
                 Whatspett.aturJaringanWifi(
                     kemampuan.hasTransport(NetworkCapabilities.TRANSPORT_WIFI),
                 )
-                laporSiap(
-                    jaringan,
-                    kemampuan.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET),
-                )
+                laporSiap(jaringan, siap(kemampuan))
             }
 
             override fun onLost(jaringan: Network) {
                 if (laporHilang(jaringan)) {
+                    Log.i(TAG, "jaringan hilang")
                     Whatspett.aturJaringanWifi(false)
                     Whatspett.jaringanHilang()
                 }
@@ -101,4 +108,6 @@ object Jaringan {
         runCatching { cm.registerDefaultNetworkCallback(kabar) }
             .onFailure { terpasang.set(false) }
     }
+
+    private const val TAG = "WhatsPettJaringan"
 }

@@ -1200,3 +1200,29 @@ func TestSimpanSetelanAIPenyediaLainTidakTerhalangURLAHLama(t *testing.T) {
 		t.Fatalf("penolakan openai masih menulis status: %q", got)
 	}
 }
+
+// Aturan pesan yang belum bisa ditangani pemilik: asisten tidak
+// menawarkan meneruskan pesan (tidak ada tempat meneruskan), cukup
+// meyakinkan bahwa nanti pasti dibalas.
+func TestPromptAITidakMenawarkanMeneruskanPesan(t *testing.T) {
+	chat := "628111@s.whatsapp.net"
+	st := storeUji(t)
+	if _, err := st.simpanPesan(Pesan{
+		ChatJID: chat, ID: "a1", Pengirim: chat, DariSaya: false,
+		Teks: "tolong sampaikan ke dia", Jenis: "teks", Waktu: sekar(),
+	}, false); err != nil {
+		t.Fatalf("simpanPesan: %v", err)
+	}
+	b := &Bridge{store: st}
+	pesan, err := b.promptAI(chat, SetelanAI{Nama: "R", Status: "sibuk"})
+	if err != nil {
+		t.Fatalf("promptAI: %v", err)
+	}
+	sistem := pesan[0]["content"]
+	if strings.Contains(sistem, "tawarkan meneruskan") {
+		t.Fatalf("prompt masih menyuruh menawarkan meneruskan pesan: %s", sistem)
+	}
+	if !strings.Contains(sistem, "nanti kalo orangnya udah bisa bales pasti dibales kok") {
+		t.Fatalf("prompt tidak memuat kalimat pengganti: %s", sistem)
+	}
+}
